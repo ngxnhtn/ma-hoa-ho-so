@@ -1,0 +1,56 @@
+# Ẩn danh hồ sơ (ma-hoa-ho-so)
+
+Phần mềm offline che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay mỗi thông tin bằng một nhãn nhất quán.
+
+## Language
+
+**Hồ sơ** (`Case`):
+Tập hợp một hoặc nhiều **Tài liệu** dùng chung một bộ đánh số **Nhãn**. Mặc định mỗi Tài liệu là một Hồ sơ riêng.
+_Avoid_: dự án, project, vụ án (vụ án là khái niệm pháp lý, không phải đơn vị làm việc của phần mềm)
+
+**Tài liệu** (`Document`):
+Một file PDF scan đầu vào (ví dụ một bản án hoặc một cáo trạng).
+_Avoid_: file, văn bản
+
+**Thực thể** (`Entity`):
+Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đời thực, có thể xuất hiện nhiều lần trong Hồ sơ. Mỗi Thực thể có đúng một **Nhãn**.
+_Avoid_: đối tượng, tên
+
+**Loại thực thể** (`EntityType`):
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức.
+
+**Địa chỉ** (`Address`):
+Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
+
+**Lần nhắc** (`Mention`):
+Một lần Thực thể xuất hiện trong văn bản của Tài liệu, ví dụ một họ tên đầy đủ hoặc chỉ tên gọi.
+_Avoid_: occurrence, match
+
+**Vùng che** (`RedactionRegion`):
+Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay thì có thể không gắn với Lần nhắc nào.
+_Avoid_: box, highlight
+
+**Nhãn** (`Label`):
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Duy nhất trong một Hồ sơ.
+_Avoid_: tag, bí danh
+
+**Nhãn ghim** (`PinnedLabel`):
+Nhãn không bao giờ bị đánh số lại: Nhãn người dùng đã sửa tay, và mọi Nhãn đã từng xuất trong một Bản đã che. Các Nhãn còn lại được đánh số theo thứ tự xuất hiện đầu tiên, tiếp sau số lớn nhất đã ghim.
+
+**Cần duyệt** (`NeedsReview`):
+Cờ trên Lần nhắc hoặc trang mà phần mềm không chắc chắn (gom Thực thể mơ hồ, độ tin cậy OCR thấp), được đưa lên đầu khi Duyệt.
+
+**Giữ lại** (`Kept`):
+Trạng thái của một Thực thể được người duyệt chọn không che (ví dụ tên thẩm phán). Mặc định mọi Thực thể đều bị che.
+_Avoid_: whitelist, bỏ qua
+
+**Duyệt** (`Review`):
+Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Nhãn trước khi xuất.
+
+**Bản đã che** (`RedactedOutput`):
+PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Nhãn.
+_Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
+
+**Bảng đối chiếu** (`KeyTable`):
+Bảng ánh xạ Nhãn sang giá trị gốc của một Hồ sơ, lưu tách khỏi Bản đã che và không bao giờ được nhúng vào nó.
+_Avoid_: mapping, khoá
