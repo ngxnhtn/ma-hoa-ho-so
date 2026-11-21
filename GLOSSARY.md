@@ -17,7 +17,11 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Tòa án, Viện kiểm sát, và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh của Tòa án, Viện kiểm sát), và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
+
+**Khu vực** (`Jurisdiction`):
+Địa hạt của Tòa án, Viện kiểm sát: phần địa danh sau tên cơ quan ("khu vực 10 - Hà Nội", "thành phố Hà Nội"). Tòa án và Viện kiểm sát cùng khu vực là một Thực thể.
+_Avoid_: tòa án (khi nói về Thực thể này), địa hạt
 
 **Tên loại** (`category`):
 Tên người dùng đặt cho một Thực thể Loại Khác (ví dụ "Trường học"), dùng làm phần chữ của Nhãn: `Trường học #1`.
@@ -34,7 +38,7 @@ Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che
 _Avoid_: box, highlight
 
 **Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Tòa án, Viện kiểm sát đánh chữ cái theo cấp: `Tòa án khu vực A`, `VKS tỉnh A`. Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `tỉnh A` (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A"). Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
 
 **Nhãn tuỳ chỉnh** (`custom_label`):

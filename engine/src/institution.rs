@@ -1,16 +1,17 @@
-//! Tòa án và Viện kiểm sát: nhận ra các cách viết của cùng một cơ quan, xác
-//! định cấp (khu vực hay tỉnh), và Nhãn chữ cái ("Tòa án khu vực A").
+//! Khu vực của Tòa án, Viện kiểm sát: phần địa danh sau tên cơ quan ("khu vực
+//! 10 - Hà Nội", "thành phố Hà Nội"). Nhận ra các cách viết của cùng một khu
+//! vực, xác định cấp, và Nhãn chữ cái ("khu vực A", "tỉnh A"). Tên cơ quan
+//! ("Tòa án nhân dân") vẫn để nhìn thấy; Tòa án và VKS cùng khu vực chung Nhãn.
 
-use crate::{EntityType, fold};
+use crate::fold;
+use crate::search::levenshtein;
 
-/// Dấu hiệu tên cơ quan (dạng bỏ dấu, dài trước) theo Loại thực thể.
-pub(crate) const CUES: &[(EntityType, &[&[&str]])] = &[
-    (EntityType::Court, &[&["toa", "an", "nhan", "dan"], &["tand"]]),
-    (EntityType::Procuracy, &[&["vien", "kiem", "sat", "nhan", "dan"], &["vksnd"]]),
-];
+/// Dấu hiệu tên cơ quan đứng trước địa danh (dạng bỏ dấu, dài trước).
+pub(crate) const CUES: &[&[&str]] =
+    &[&["toa", "an", "nhan", "dan"], &["vien", "kiem", "sat", "nhan", "dan"], &["tand"], &["vksnd"]];
 
-/// Chữ đầu tên cơ quan, bỏ đi khi lấy địa danh (kể cả cách viết tắt, viết thiếu
-/// "nhân dân" như "Tòa án tỉnh …", "VKS tỉnh …").
+/// Chữ đầu tên cơ quan, bỏ đi khi lấy địa danh: giá trị cũ (dữ liệu chuẩn lưu
+/// cả tên cơ quan) hoặc người dùng chọn cả cụm "Tòa án tỉnh …".
 const NAME_WORDS: &[&str] = &["toa", "an", "nhan", "dan", "tand", "vien", "kiem", "sat", "vksnd", "vks"];
 
 /// Thành phố trực thuộc trung ương: Tòa án, VKS ở đây là cấp tỉnh.
@@ -31,15 +32,7 @@ impl Level {
     }
 }
 
-pub(crate) fn is_institution(t: EntityType) -> bool {
-    matches!(t, EntityType::Court | EntityType::Procuracy)
-}
-
-fn short_name(t: EntityType) -> &'static str {
-    if t == EntityType::Court { "Tòa án" } else { "VKS" }
-}
-
-/// Phần địa danh sau tên cơ quan: "khu vuc 10 ha noi", "tinh bac ninh".
+/// Địa danh, bỏ dấu và dấu câu: "khu vuc 10 ha noi", "tinh bac ninh".
 fn location(value: &str) -> Vec<String> {
     let words: Vec<String> =
         fold(value).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect();
@@ -55,8 +48,8 @@ fn normalized_location(value: &str) -> Vec<String> {
         loc.splice(0..1, ["thanh".to_string(), "pho".to_string()]);
     }
     if loc.len() >= 2 && loc[0] == "thanh" && loc[1] == "pho" {
-        let rest = loc[2..].join(" ");
-        if let Some(city) = CENTRAL_CITIES.iter().find(|c| rest == **c || rest.starts_with(&format!("{c} "))) {
+        let rest = loc[2..].to_vec();
+        if let Some(city) = CENTRAL_CITIES.iter().find(|c| starts_with_city(&rest, c)) {
             loc.truncate(2);
             loc.extend(city.split(' ').map(String::from));
         }
@@ -64,7 +57,17 @@ fn normalized_location(value: &str) -> Vec<String> {
     loc
 }
 
-/// Khoá gộp các cách viết của cùng một cơ quan ("TÒA ÁN NHÂN DÂN KHU VỰC 10- HÀ
+/// Địa danh bắt đầu bằng tên thành phố `city`; mỗi chữ từ 3 ký tự được sai một
+/// ký tự vì OCR ("Hà Nôl"), chữ ngắn hơn phải khớp đúng.
+fn starts_with_city(words: &[String], city: &str) -> bool {
+    let city: Vec<&str> = city.split(' ').collect();
+    words.len() >= city.len()
+        && words.iter().zip(&city).all(|(w, c)| {
+            w == c || (c.chars().count() >= 3 && levenshtein(w, c) <= 1)
+        })
+}
+
+/// Khoá gộp các cách viết của cùng một khu vực ("TÒA ÁN NHÂN DÂN KHU VỰC 10- HÀ
 /// NỘI", "TAND khu vực 10", "… khu vực 10 thành phố Hà Nội", "TAND TP Hà Nội").
 /// Cấp khu vực: chỉ so số khu vực, vì tên tỉnh lúc có lúc không (một Hồ sơ hầu
 /// như không có hai "khu vực 10" của hai tỉnh). Cấp khác: so địa danh đã chuẩn hoá.
@@ -90,9 +93,10 @@ fn level(value: &str) -> Level {
     }
 }
 
-/// Nhãn thứ `n` (từ 1) của cơ quan: "Tòa án khu vực A", "VKS tỉnh B".
-pub(crate) fn label(entity_type: EntityType, value: &str, n: usize) -> String {
-    format!("{} {} {}", short_name(entity_type), level(value).name(), letters(n))
+/// Nhãn thứ `n` (từ 1) của khu vực: "khu vực A", "tỉnh B" (viết thường vì
+/// đứng giữa câu: "Tòa án nhân dân khu vực A").
+pub(crate) fn label(value: &str, n: usize) -> String {
+    format!("{} {}", level(value).name(), letters(n))
 }
 
 /// 1 → A, 26 → Z, 27 → AA.

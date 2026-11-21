@@ -355,8 +355,8 @@ fn birth_cue_start(toks: &[Tok], i: usize) -> bool {
     i == 0 || t.sep.contains([',', ';', ':', '(', '\n']) || toks[i - 1].is_capitalized()
 }
 
-/// Một Đề xuất tìm được: Loại và các đoạn token (thường một đoạn; tên cơ quan
-/// ở tiêu đề hai cột có thể gồm hai đoạn ở hai dòng).
+/// Một Đề xuất tìm được: Loại và các đoạn token (một Lần nhắc có thể gồm nhiều
+/// đoạn không liền nhau).
 type Found = (EntityType, Vec<Range<usize>>);
 
 fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
@@ -459,17 +459,19 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     }
 
     // Tòa án, Viện kiểm sát: tên kèm địa danh ("… khu vực 10 - Hà Nội", "… tỉnh Bắc Ninh").
-    for (entity_type, cues) in institution::CUES {
-        let Some(j) = any_cue_at(toks, i, cues) else { continue };
+    // Khu vực: địa danh sau "Tòa án nhân dân/Viện kiểm sát nhân dân/TAND/VKSND";
+    // tên cơ quan vẫn để nhìn thấy.
+    if let Some(j) = any_cue_at(toks, i, institution::CUES) {
         if let Some(end) = location_end(toks, j, false) {
-            let name = i..end;
-            found.push((*entity_type, vec![name]));
+            let place = j..end;
+            found.push((Jurisdiction, vec![place]));
         } else if toks[i].is_all_caps()
             && let Some(k) = (j..toks.len()).find(|&k| toks[k].new_line())
             && let Some(end) = location_end(toks, k, true)
         {
             // Tiêu đề hai cột: "TÒA ÁN NHÂN DÂN  CỘNG HÒA…" / "KHU VỰC 10- HÀ NỘI  Độc lập…".
-            found.push((*entity_type, vec![i..j, k..end]));
+            let place = k..end;
+            found.push((Jurisdiction, vec![place]));
         }
     }
 

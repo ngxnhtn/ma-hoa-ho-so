@@ -71,7 +71,7 @@ fn court_members_are_found_after_ong_and_ba() {
             (Person, "Khuất Đăng Cường".into()),
             (Person, "Nguyễn Văn Miến".into()),
             (Person, "Tạ Ngọc Anh".into()),
-            (Court, "Tòa án nhân dân khu vực 10 Hà Nội".into()),
+            (Jurisdiction, "khu vực 10 Hà Nội".into()),
             (Person, "Lê Thị Hoa".into()),
         ]
     );
@@ -359,10 +359,14 @@ fn a_licence_plate_wrapped_after_its_dash_is_caught_whole() {
     assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
 }
 
-// --- Tòa án, Viện kiểm sát (ticket 14) ---
+// --- Khu vực của Tòa án, Viện kiểm sát (ticket 14): chỉ che địa danh ---
+
+fn jurisdictions(f: &[(EntityType, String)]) -> Vec<&str> {
+    f.iter().filter(|(t, _)| *t == Jurisdiction).map(|(_, s)| s.as_str()).collect()
+}
 
 #[test]
-fn court_and_procuracy_names_with_their_location_are_found_in_every_spelling() {
+fn only_the_location_after_a_court_or_procuracy_name_is_suggested() {
     let f = found(&[
         "TÒA ÁN NHÂN DÂN",
         "KHU VỰC 10- HÀ NỘI",
@@ -371,16 +375,9 @@ fn court_and_procuracy_names_with_their_location_are_found_in_every_spelling() {
         "Bản án bị kháng cáo lên Tòa án nhân dân thành phố Hà Nội; VKSND tỉnh Bắc Ninh đã nhận.",
     ]);
 
-    let institutions: Vec<_> = f.iter().filter(|(t, _)| matches!(t, Court | Procuracy)).cloned().collect();
     assert_eq!(
-        institutions,
-        [
-            (Court, "TÒA ÁN NHÂN DÂN KHU VỰC 10 HÀ NỘI".into()),
-            (Court, "Tòa án nhân dân khu vực 10 Hà Nội".into()),
-            (Procuracy, "Viện kiểm sát nhân dân Khu Vực 10 Hà Nội".into()),
-            (Court, "Tòa án nhân dân thành phố Hà Nội".into()),
-            (Procuracy, "VKSND tỉnh Bắc Ninh".into()),
-        ]
+        jurisdictions(&f),
+        ["KHU VỰC 10 HÀ NỘI", "khu vực 10 Hà Nội", "Khu Vực 10 Hà Nội", "thành phố Hà Nội", "tỉnh Bắc Ninh"]
     );
 }
 
@@ -388,38 +385,35 @@ fn court_and_procuracy_names_with_their_location_are_found_in_every_spelling() {
 fn a_court_without_a_location_is_not_suggested() {
     let f = found(&["theo quy định của Tòa án nhân dân tối cao và các Tòa án nhân dân"]);
 
-    assert!(f.iter().all(|(t, _)| *t != Court), "{f:?}");
+    assert!(jurisdictions(&f).is_empty(), "{f:?}");
 }
 
 #[test]
 fn a_court_province_wrapped_after_a_dash_is_covered() {
     let f = found(&["Viện kiểm sát nhân dân khu vực 10 -", "Hà Nội truy tố bị cáo."]);
 
-    assert_eq!(f, [(Procuracy, "Viện kiểm sát nhân dân khu vực 10 Hà Nội".into())]);
+    assert_eq!(f, [(Jurisdiction, "khu vực 10 Hà Nội".into())]);
 }
 
 #[test]
-fn a_court_header_beside_the_national_motto_is_caught_with_the_line_below() {
+fn a_court_header_beside_the_national_motto_has_its_location_line_covered() {
     // Bản scan thật: OCR đọc hai cột tiêu đề thành cùng một dòng.
     let f = found(&["TÒA ÁN NHÂN DÂN CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "KHU VỰC 10- HÀ NỘI Độc lập - Tự do - Hạnh phúc"]);
 
-    let courts: Vec<_> = f.iter().filter(|(t, _)| *t == Court).cloned().collect();
-    assert_eq!(courts, [(Court, "TÒA ÁN NHÂN DÂN KHU VỰC 10 HÀ NỘI".into())]);
+    assert_eq!(jurisdictions(&f), ["KHU VỰC 10 HÀ NỘI"]);
 }
 
 #[test]
-fn court_names_are_covered_whole_in_other_spellings() {
+fn court_locations_are_covered_whole_in_other_spellings() {
     let cases: &[(&[&str], &str)] = &[
-        (&["Tòa án nhân dân khu vực 10, thành phố Hà Nội xét xử"], "Tòa án nhân dân khu vực 10 thành phố Hà Nội"),
-        (&["Viện kiểm sát nhân dân khu vực 10", "Hà Nội truy tố"], "Viện kiểm sát nhân dân khu vực 10 Hà Nội"),
-        (&["Tòa án nhân dân tỉnh Bà Rịa - Vũng Tàu xét xử"], "Tòa án nhân dân tỉnh Bà Rịa Vũng Tàu"),
-        (&["TÒA ÁN NHÂN DÂN TỈNH", "BẮC NINH"], "TÒA ÁN NHÂN DÂN TỈNH BẮC NINH"),
-        (&["kháng cáo lên TAND TP. Hồ Chí Minh để"], "TAND TP Hồ Chí Minh"),
-        (&["chuyển TAND TP.HCM xử"], "TAND TP HCM"),
+        (&["Tòa án nhân dân khu vực 10, thành phố Hà Nội xét xử"], "khu vực 10 thành phố Hà Nội"),
+        (&["Viện kiểm sát nhân dân khu vực 10", "Hà Nội truy tố"], "khu vực 10 Hà Nội"),
+        (&["Tòa án nhân dân tỉnh Bà Rịa - Vũng Tàu xét xử"], "tỉnh Bà Rịa Vũng Tàu"),
+        (&["TÒA ÁN NHÂN DÂN TỈNH", "BẮC NINH"], "TỈNH BẮC NINH"),
+        (&["kháng cáo lên TAND TP. Hồ Chí Minh để"], "TP Hồ Chí Minh"),
+        (&["chuyển TAND TP.HCM xử"], "TP HCM"),
     ];
     for (lines, expected) in cases {
-        let f = found(lines);
-        let got: Vec<_> = f.iter().filter(|(t, _)| matches!(t, Court | Procuracy)).map(|(_, s)| s.as_str()).collect();
-        assert_eq!(got, [*expected], "{lines:?}");
+        assert_eq!(jurisdictions(&found(lines)), [*expected], "{lines:?}");
     }
 }

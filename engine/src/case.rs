@@ -27,16 +27,17 @@ pub enum EntityType {
     LicensePlate,
     BankAccount,
     Organization,
-    /// Tòa án: Nhãn chữ cái theo cấp ("Tòa án khu vực A").
-    Court,
-    /// Viện kiểm sát: Nhãn chữ cái theo cấp ("VKS khu vực A").
-    Procuracy,
+    /// Khu vực của Tòa án, Viện kiểm sát (phần địa danh sau "Tòa án nhân dân",
+    /// "Viện kiểm sát nhân dân"): Nhãn chữ cái theo cấp ("khu vực A", "tỉnh A").
+    /// Dữ liệu chuẩn cũ ghi "Court"/"Procuracy" vẫn đọc được.
+    #[serde(alias = "Court", alias = "Procuracy")]
+    Jurisdiction,
     /// Loại người dùng tự đặt tên (xem `LabeledEntity::category`).
     Other,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 11] = [
+    pub const ALL: [EntityType; 10] = [
         Self::Person,
         Self::Address,
         Self::IdNumber,
@@ -45,8 +46,7 @@ impl EntityType {
         Self::LicensePlate,
         Self::BankAccount,
         Self::Organization,
-        Self::Court,
-        Self::Procuracy,
+        Self::Jurisdiction,
         Self::Other,
     ];
 
@@ -66,8 +66,7 @@ impl EntityType {
             Self::LicensePlate => "Biển số",
             Self::BankAccount => "Tài khoản",
             Self::Organization => "Tổ chức",
-            Self::Court => "Tòa án",
-            Self::Procuracy => "Viện kiểm sát",
+            Self::Jurisdiction => "Khu vực",
             Self::Other => "Khác",
         }
     }
@@ -129,10 +128,10 @@ struct Entity {
     mentions: Vec<Mention>,
 }
 
-/// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn. Tòa án, Viện
-/// kiểm sát: so phần địa danh, bỏ dấu và dấu câu (cùng cơ quan viết nhiều kiểu).
+/// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn. Khu vực: so
+/// địa danh đã chuẩn hoá (cùng một khu vực viết nhiều kiểu).
 fn value_key(entity_type: EntityType, value: &str) -> String {
-    if institution::is_institution(entity_type) {
+    if entity_type == EntityType::Jurisdiction {
         institution::key(value)
     } else {
         value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -140,10 +139,10 @@ fn value_key(entity_type: EntityType, value: &str) -> String {
 }
 
 /// Nhãn tự động thứ `n` (từ 1) của Thực thể: "Người #n", "<tên loại> #n",
-/// hoặc chữ cái cho Tòa án, Viện kiểm sát.
+/// hoặc chữ cái cho Khu vực ("khu vực A").
 fn automatic_label(e: &Entity, n: usize) -> String {
-    if institution::is_institution(e.entity_type) {
-        institution::label(e.entity_type, &e.value, n)
+    if e.entity_type == EntityType::Jurisdiction {
+        institution::label(&e.value, n)
     } else {
         format!("{} #{n}", e.category.as_deref().unwrap_or(e.entity_type.label_prefix()))
     }
