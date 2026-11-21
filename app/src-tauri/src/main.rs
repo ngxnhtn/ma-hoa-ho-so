@@ -207,6 +207,22 @@ fn case_view(session: State<Session>) -> CmdResult<CaseView> {
     with_case(&session, |c| Ok(view(c)))
 }
 
+/// Một từ OCR trên trang, để dựng lớp chữ bôi đen được.
+#[derive(Serialize)]
+struct WordView {
+    index: usize,
+    text: String,
+    bbox: engine::Rect,
+}
+
+#[tauri::command]
+fn page_words(page: usize, session: State<Session>) -> CmdResult<Vec<WordView>> {
+    with_case(&session, |c| {
+        let words = c.text().pages.get(page).map_or(&[][..], |p| &p.words[..]);
+        Ok(words.iter().enumerate().map(|(index, w)| WordView { index, text: w.text.clone(), bbox: w.bbox }).collect())
+    })
+}
+
 #[tauri::command]
 fn search(query: String, options: SearchOptions, session: State<Session>) -> CmdResult<Vec<SearchResult>> {
     with_case(&session, |c| Ok(c.search(&query, options)))
@@ -394,6 +410,7 @@ fn main() {
             entity_types,
             case_view,
             search,
+            page_words,
             add_mentions,
             add_region,
             remove_mention,

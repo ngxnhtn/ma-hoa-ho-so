@@ -21,11 +21,12 @@ Mỗi Thực thể chỉ đánh dấu một lần, với mọi Lần nhắc gắ
 ## Cách làm trong app
 
 1. **Bỏ chọn "Tự đề xuất khi mở"** ở thanh trên cùng, rồi mở Tài liệu và chờ OCR xong. Dữ liệu chuẩn là thước đo cho nhận diện tự động, nên không được bắt đầu từ chính các Đề xuất của nó.
-2. **Tìm để che**: gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Loại) hoặc Thực thể có sẵn.
-3. **Chỗ OCR đọc sai quá xa** (không tìm được): kéo chuột vẽ Vùng che, rồi ở cột phải "Gắn Vùng che" vào Thực thể.
-4. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, chọn "Bỏ Lần nhắc này".
-5. Xem lại từng trang, rồi bấm **Dữ liệu chuẩn → Lưu…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
-6. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **Dữ liệu chuẩn → Mở để sửa…**.
+2. **Bôi đen chữ** trên trang rồi chọn trong menu hiện ra: "Thêm vào" Thực thể có sẵn, "Tạo mới" theo Loại, hoặc "Tìm mọi chỗ giống thế này".
+3. **Tìm để che**: gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Loại) hoặc Thực thể có sẵn.
+4. **Chỗ OCR đọc sai quá xa** (không bôi đen hay tìm được): **giữ Shift** và kéo chuột vẽ Vùng che, rồi ở cột phải "Gắn Vùng che" vào Thực thể.
+5. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, chọn "Bỏ Lần nhắc này".
+6. Xem lại từng trang, rồi bấm **Dữ liệu chuẩn → Lưu…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
+7. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **Dữ liệu chuẩn → Mở để sửa…**.
 
 ## Đo
 

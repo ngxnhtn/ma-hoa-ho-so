@@ -143,3 +143,25 @@ fn mention_regions_are_recomputed_from_the_ocr_words_not_trusted_from_the_caller
 
     assert_eq!(case.entities()[0].mentions[0].regions, expected);
 }
+
+#[test]
+fn a_selection_spanning_two_lines_becomes_one_mention_covering_whole_words() {
+    // Bôi đen từ giữa "đẻ:Khuất" (dòng 1) tới giữa "Bình," (dòng 2), như khi kéo chuột trên trang.
+    let mut case = Case::new(doc(&["Mẹ đẻ:Khuất Thị", "Bình, sinh năm 1963"]));
+    let selection = engine::Mention {
+        text: String::new(),
+        spans: vec![
+            engine::WordSpan { page: 0, word: 1, chars: 3..8 },
+            engine::WordSpan { page: 0, word: 2, chars: 0..3 },
+            engine::WordSpan { page: 0, word: 3, chars: 0..4 },
+        ],
+        regions: vec![],
+    };
+
+    case.add_mentions(Target::New { entity_type: EntityType::Person, value: "Khuất Thị Bình".into() }, vec![selection])
+        .unwrap();
+
+    let m = &case.entities()[0].mentions[0];
+    assert_eq!(m.text, "Khuất Thị Bình");
+    assert_eq!(m.regions.len(), 2, "mỗi dòng một Vùng che, phủ trọn từ OCR");
+}

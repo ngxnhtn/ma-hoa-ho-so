@@ -10,7 +10,7 @@
 
 **Blocked by:** 03, 13
 
-**Status:** ready-for-agent
+**Status:** done (chờ kiểm tra tay)
 
 - [ ] Bôi đen chữ trên trang, kể cả qua nhiều dòng, rồi gắn vào Thực thể có sẵn hoặc mới chỉ với 2 lần bấm
 - [ ] Shift + kéo vẽ Vùng che; không Shift thì bôi đen chữ

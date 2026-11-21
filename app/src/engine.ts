@@ -115,6 +115,15 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = () => invoke<CaseView>("case_view");
+
+/** Một từ OCR trên trang. */
+export interface WordView {
+  index: number;
+  text: string;
+  bbox: Rect;
+}
+
+export const pageWords = (page: number) => invoke<WordView[]>("page_words", { page });
 export const search = (query: string, options: SearchOptions) => invoke<SearchResult[]>("search", { query, options });
 /** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
 export interface NewEntityDetails {

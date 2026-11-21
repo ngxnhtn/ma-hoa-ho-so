@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <title>Ẩn danh hồ sơ</title>
+    <style>
+      /* Lớp chữ OCR: chữ trong suốt, chỉ thấy phần bôi đen. */
+      .text-layer span { color: transparent; }
+      .text-layer span::selection { background: rgba(37, 99, 235, 0.35); color: transparent; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

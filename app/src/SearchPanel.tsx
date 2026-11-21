@@ -1,5 +1,5 @@
 // Tìm để che hàng loạt: tìm, chọn/bỏ từng kết quả, gắn vào một Thực thể có sẵn hoặc mới.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TargetPicker } from "./TargetPicker";
 import type {
   EntityId,
@@ -21,6 +21,8 @@ interface Props {
   onApply(target: Target, mentions: Mention[], details?: NewEntityDetails): Promise<void>;
   /** Kết quả đang hiển thị (để tô trên trang) và bấm vào một kết quả. */
   onResults(results: SearchResult[]): void;
+  /** Yêu cầu tìm từ nơi khác (ví dụ "Tìm mọi chỗ giống thế này" khi bôi đen). */
+  request: { text: string; nonce: number } | null;
   onGoTo(page: number): void;
 }
 
@@ -32,15 +34,22 @@ export function SearchPanel(p: Props) {
   const [searched, setSearched] = useState("");
   const [message, setMessage] = useState("");
 
-  async function runSearch() {
-    if (!query.trim()) return;
-    const found = await p.onSearch(query, options);
+  async function runSearch(text = query) {
+    if (!text.trim()) return;
+    const found = await p.onSearch(text, options);
     show(found);
     // Mặc định chọn mọi kết quả chưa thuộc Thực thể nào: che thừa thì bỏ được, sót mới nguy hiểm.
     setChosen(new Set(freeIndices(found)));
-    setSearched(query.trim());
+    setSearched(text.trim());
     setMessage(found.length ? "" : "Không tìm thấy.");
   }
+
+  useEffect(() => {
+    if (!p.request) return;
+    setQuery(p.request.text);
+    void runSearch(p.request.text);
+    // Chỉ chạy khi có yêu cầu mới (nonce đổi), không chạy lại khi gõ.
+  }, [p.request?.nonce]);
 
   async function apply(target: Target, details?: NewEntityDetails) {
     const mentions = results.filter((_, i) => chosen.has(i)).map((r) => r.mention);

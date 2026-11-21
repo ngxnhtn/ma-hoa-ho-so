@@ -6,6 +6,8 @@ import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthPanel } from "./GroundTruthPanel";
 import { PageImages } from "./pageImages";
+import { TextLayer, type Selection } from "./TextLayer";
+import { SelectionMenu } from "./SelectionMenu";
 import {
   addMentions,
   addRegion,
@@ -18,12 +20,16 @@ import {
   removeEntity,
   removeMention,
   onExportProgress,
+  pageWords,
   setCustomLabel,
   setKept,
   search,
   type CaseView,
   type EntityTypeInfo,
+  type EntityId,
+  type Mention,
   type MentionRef,
+  type WordView,
   type NewEntityDetails,
   type Target,
   type PageInfo,
@@ -54,6 +60,15 @@ export function App() {
   const [regions, setRegions] = useState<EditableRegion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
+  /** Từ OCR của trang đang xem (lớp chữ bôi đen được). */
+  const [words, setWords] = useState<WordView[]>([]);
+  /** Đang giữ Shift: chuột dùng để vẽ, sửa Vùng che thay vì bôi đen chữ. */
+  const [shiftHeld, setShiftHeld] = useState(false);
+  /** Menu sau khi bôi đen chữ. */
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; selection: Selection } | null>(null);
+  /** Thực thể vừa dùng, gần nhất trước (cho menu "Thêm vào"). */
+  const [recent, setRecent] = useState<EntityId[]>([]);
+  const [searchRequest, setSearchRequest] = useState<{ text: string; nonce: number } | null>(null);
   const [status, setStatus] = useState("");
   const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
   const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
@@ -130,6 +145,31 @@ export function App() {
     return () => void unlisten.then((u) => u());
   }, []);
 
+  useEffect(() => {
+    if (ocr.state !== "done") return setWords([]);
+    let cancelled = false;
+    pageWords(page)
+      .then((w) => !cancelled && setWords(w))
+      .catch(() => !cancelled && setWords([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [ocr.state, page, path]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(true);
+    const up = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(false);
+    const blur = () => setShiftHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+
   const goToPage = useCallback(
     (delta: number) => setPage((p) => Math.min(Math.max(p + delta, 0), pages.length - 1)),
     [pages.length],
@@ -199,6 +239,34 @@ export function App() {
     }
   }
 
+  /** Gắn Lần nhắc vào Thực thể và nhớ Thực thể đó là "vừa dùng". */
+  async function addAndRemember(target: Target, mentions: Mention[], details?: NewEntityDetails) {
+    const before = new Set(caseState.entities.map((e) => e.id));
+    const view = await addMentions(target, mentions, details);
+    setCase(view);
+    const used = "Existing" in target ? target.Existing : view.entities.find((e) => !before.has(e.id))?.id;
+    if (used !== undefined) setRecent((r) => [used, ...r.filter((x) => x !== used)].slice(0, 20));
+  }
+
+  /** Đoạn chữ bôi đen thành Lần nhắc (engine dựng lại chữ và Vùng che từ đoạn ký tự). */
+  function selectionMention(sel: Selection): Mention {
+    return {
+      text: sel.text,
+      spans: sel.spans.map((s) => ({ page, word: s.word, chars: { start: s.start, end: s.end } })),
+      regions: [],
+    };
+  }
+
+  /** Bấm (không kéo) trên lớp chữ: chọn Vùng che vẽ tay hoặc Lần nhắc tại đó. */
+  function clickAt(pt: { x: number; y: number }) {
+    const inside = (r: { x: number; y: number; width: number; height: number }) =>
+      pt.x >= r.x && pt.x <= r.x + r.width && pt.y >= r.y && pt.y <= r.y + r.height;
+    const manual = onPage.find(inside);
+    const mention = caseState.regions.find((r) => r.region.page === page && r.mention && inside(r.region));
+    setSelectedId(manual?.id ?? null);
+    setSelectedMention(manual ? null : (mention?.mention ?? null));
+  }
+
   async function attachSelected(target: Target, details?: NewEntityDetails) {
     const region = regions.find((r) => r.id === selectedId);
     if (!region) return;
@@ -258,7 +326,7 @@ export function App() {
               Xoá Vùng che
             </button>
             <span style={{ color: "#555" }}>
-              {regions.length} Vùng che vẽ tay ({onPage.length} trên trang này)
+              {regions.length} Vùng che vẽ tay ({onPage.length} trên trang này) · Bôi đen chữ để che · Giữ Shift để vẽ
             </span>
           </>
         )}
@@ -266,7 +334,7 @@ export function App() {
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
         <main style={{ flex: 1, overflow: "auto", background: "#eee", padding: 16 }}>
           {info ? (
-            <div style={{ width: "fit-content", margin: "0 auto" }}>
+            <div style={{ width: "fit-content", margin: "0 auto", position: "relative" }}>
               <PageCanvas
                 page={page}
                 info={info}
@@ -283,11 +351,22 @@ export function App() {
                 onAdd={(r) => setRegions((rs) => [...rs, r])}
                 onChange={(r) => setRegions((rs) => rs.map((x) => (x.id === r.id ? r : x)))}
               />
+              {words.length > 0 && imageUrl && (
+                <TextLayer
+                  words={words}
+                  scale={scale}
+                  width={info.width_pt * scale}
+                  height={info.height_pt * scale}
+                  passThrough={shiftHeld}
+                  onSelect={(selection, at) => setMenu({ selection, at })}
+                  onClick={clickAt}
+                />
+              )}
             </div>
           ) : (
             <p style={{ textAlign: "center", color: "#666" }}>
-              Mở một Tài liệu PDF scan. Tìm tên để che hàng loạt, hoặc kéo chuột trên trang để vẽ Vùng che, rồi xuất
-              Bản đã che.
+              Mở một Tài liệu PDF scan. Khi OCR xong: bôi đen chữ trên trang để che, hoặc tìm để che hàng loạt; giữ
+              Shift và kéo để vẽ Vùng che. Rồi xuất Bản đã che.
             </p>
           )}
         </main>
@@ -318,7 +397,8 @@ export function App() {
               entityTypes={types}
               entities={caseState.entities}
               onSearch={search}
-              onApply={async (target, mentions, details) => setCase(await addMentions(target, mentions, details))}
+              onApply={addAndRemember}
+              request={searchRequest}
               onResults={setResults}
               onGoTo={setPage}
             />
@@ -340,6 +420,21 @@ export function App() {
           </aside>
         )}
       </div>
+      {menu && (
+        <SelectionMenu
+          at={menu.at}
+          text={menu.selection.text}
+          entityTypes={types}
+          entities={caseState.entities}
+          recent={recent}
+          onAdd={(target, details) => addAndRemember(target, [selectionMention(menu.selection)], details)}
+          onSearch={(text) => setSearchRequest({ text, nonce: Date.now() })}
+          onClose={() => {
+            setMenu(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+        />
+      )}
       <footer style={{ padding: "4px 8px", borderTop: "1px solid #ddd", fontSize: 13, display: "flex", gap: 16 }}>
         <span>{status}</span>
         {ocr.state === "running" && (
