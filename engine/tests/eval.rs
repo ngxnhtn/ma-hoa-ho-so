@@ -1,6 +1,6 @@
 //! Chấm điểm đề xuất tự động so với dữ liệu chuẩn.
 
-use engine::{EntityType, GroundTruth, Mention, Rect, RedactionRegion, Suggestion, TruthEntity, score};
+use engine::{EntityType, GroundTruth, Mention, Rect, RedactionRegion, Suggestion, TruthEntity, misses, score};
 
 fn region(page: usize, x: f32, y: f32, width: f32, height: f32) -> RedactionRegion {
     RedactionRegion { page, rect: Rect { x, y, width, height } }
@@ -126,4 +126,20 @@ fn suggestions_count_with_the_same_margin_they_get_when_exported() {
     let card = score(&truth(&[(Person, &[&[with_margin]])]), &[suggest(Person, &[word])]);
 
     assert_eq!(card.row(Person).covered, 1);
+}
+
+#[test]
+fn misses_lists_uncovered_truth_mentions_and_whether_their_entity_was_found_elsewhere() {
+    let later = region(1, 100.0, 300.0, 40.0, 10.0);
+    let address = region(0, 100.0, 200.0, 200.0, 10.0);
+    let off = region(0, 400.0, 500.0, 50.0, 10.0);
+    let truth = truth(&[(Person, &[&[NAME], &[later]]), (Address, &[&[address]])]);
+    let suggestions = [suggest(Person, &[NAME]), suggest(Person, &[off])];
+
+    let m = misses(&truth, &suggestions);
+
+    let missed: Vec<_> = m.missed.iter().map(|x| (x.entity_type, x.mention.regions[0], x.entity_found)).collect();
+    assert_eq!(missed, [(Person, later, true), (Address, address, false)]);
+    let wrong: Vec<_> = m.wrong.iter().map(|s| s.mention.regions[0]).collect();
+    assert_eq!(wrong, [off]);
 }

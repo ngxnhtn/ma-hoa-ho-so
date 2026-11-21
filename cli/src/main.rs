@@ -65,6 +65,11 @@ enum Command {
     Eval {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
+        /// In thêm từng Lần nhắc chuẩn bị sót và từng đề xuất thừa, kèm dòng chứa
+        /// nó đã che chữ (như `ocr --masked`), để tìm nguyên nhân mà không lộ
+        /// thông tin.
+        #[arg(long)]
+        missed: bool,
         #[command(flatten)]
         ocr: OcrArgs,
     },
@@ -114,7 +119,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let text = engine.ocr_document(&read(&input)?, &ocr.tesseract(), &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
-        Command::Eval { paths, ocr } => eval::run(&engine, &ocr.tesseract(), &paths)?,
+        Command::Eval { paths, missed, ocr } => eval::run(&engine, &ocr.tesseract(), &paths, missed)?,
         Command::Verify { redacted, values, ocr } => {
             let values = read_values(&values)?;
             let leaks = engine.find_leaks(&read(&redacted)?, &values, &ocr.tesseract())?;

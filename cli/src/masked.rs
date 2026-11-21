@@ -74,6 +74,11 @@ struct Tok {
 }
 
 fn mask_line(words: &[&str]) -> String {
+    mask_words(words).join(" ")
+}
+
+/// Từng từ của một dòng, đã che chữ. Xét cả dòng vì cụm nhãn cố định nối hai từ.
+pub fn mask_words(words: &[&str]) -> Vec<String> {
     let mut toks: Vec<Tok> = Vec::new();
     let mut shapes: Vec<Vec<Part>> = Vec::new();
     for (wi, w) in words.iter().enumerate() {
@@ -110,7 +115,7 @@ fn mask_line(words: &[&str]) -> String {
         }
         out.push(s);
     }
-    out.join(" ")
+    out
 }
 
 fn keep_token(toks: &[Tok], i: usize) -> bool {

@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::case::MENTION_PADDING_PT;
-use crate::{EntityType, GroundTruth, Rect, RedactionRegion, Suggestion};
+use crate::{EntityType, GroundTruth, Mention, Rect, RedactionRegion, Suggestion};
 
 const COVERED: f32 = 0.9;
 const CORRECT: f32 = 0.5;
@@ -85,24 +85,9 @@ impl Scorecard {
 
 pub fn score(truth: &GroundTruth, suggestions: &[Suggestion]) -> Scorecard {
     let mut rows: BTreeMap<EntityType, TypeScore> = BTreeMap::new();
-    // Đề xuất được tính như khi xuất: có lề quanh khung từ OCR.
-    let padded: Vec<(EntityType, RedactionRegion)> = suggestions
-        .iter()
-        .flat_map(|s| {
-            s.mention.regions.iter().map(|r| {
-                let rect = Rect {
-                    x: r.rect.x - MENTION_PADDING_PT,
-                    y: r.rect.y - MENTION_PADDING_PT,
-                    width: r.rect.width + 2.0 * MENTION_PADDING_PT,
-                    height: r.rect.height + 2.0 * MENTION_PADDING_PT,
-                };
-                (s.entity_type, RedactionRegion { page: r.page, rect })
-            })
-        })
-        .collect();
+    let padded = padded(suggestions);
     let all: Vec<&RedactionRegion> = padded.iter().map(|(_, r)| r).collect();
-    let truth_regions: Vec<&RedactionRegion> =
-        truth.entities.iter().flat_map(|e| e.mentions.iter().flat_map(|m| &m.regions)).collect();
+    let truth_regions = truth_regions(truth);
 
     for e in &truth.entities {
         let same: Vec<&RedactionRegion> =
@@ -126,6 +111,60 @@ pub fn score(truth: &GroundTruth, suggestions: &[Suggestion]) -> Scorecard {
         }
     }
     Scorecard { rows }
+}
+
+/// Chỗ nhận diện tự động làm chưa đúng, để tìm nguyên nhân.
+pub struct Misses<'a> {
+    /// Lần nhắc chuẩn chưa được che (bất kể Loại), theo thứ tự trong dữ liệu chuẩn.
+    pub missed: Vec<Missed<'a>>,
+    /// Đề xuất không "đúng" (xem đầu module).
+    pub wrong: Vec<&'a Suggestion>,
+}
+
+pub struct Missed<'a> {
+    pub entity_type: EntityType,
+    pub mention: &'a Mention,
+    /// Thực thể có Lần nhắc khác đã được che: tìm theo Thực thể đã biết thì
+    /// có thể ra Lần nhắc này.
+    pub entity_found: bool,
+}
+
+pub fn misses<'a>(truth: &'a GroundTruth, suggestions: &'a [Suggestion]) -> Misses<'a> {
+    let padded = padded(suggestions);
+    let all: Vec<&RedactionRegion> = padded.iter().map(|(_, r)| r).collect();
+    let mut missed = Vec::new();
+    for e in &truth.entities {
+        let covered: Vec<bool> = e.mentions.iter().map(|m| every_line_covered(&m.regions, &all)).collect();
+        let entity_found = covered.contains(&true);
+        for (m, _) in e.mentions.iter().zip(&covered).filter(|(_, c)| !**c) {
+            missed.push(Missed { entity_type: e.entity_type, mention: m, entity_found });
+        }
+    }
+    let truth_regions = truth_regions(truth);
+    let wrong = suggestions.iter().filter(|s| coverage(&s.mention.regions, &truth_regions) < CORRECT).collect();
+    Misses { missed, wrong }
+}
+
+/// Vùng che của các đề xuất như khi xuất: có lề quanh khung từ OCR.
+fn padded(suggestions: &[Suggestion]) -> Vec<(EntityType, RedactionRegion)> {
+    suggestions
+        .iter()
+        .flat_map(|s| {
+            s.mention.regions.iter().map(|r| {
+                let rect = Rect {
+                    x: r.rect.x - MENTION_PADDING_PT,
+                    y: r.rect.y - MENTION_PADDING_PT,
+                    width: r.rect.width + 2.0 * MENTION_PADDING_PT,
+                    height: r.rect.height + 2.0 * MENTION_PADDING_PT,
+                };
+                (s.entity_type, RedactionRegion { page: r.page, rect })
+            })
+        })
+        .collect()
+}
+
+fn truth_regions(truth: &GroundTruth) -> Vec<&RedactionRegion> {
+    truth.entities.iter().flat_map(|e| e.mentions.iter().flat_map(|m| &m.regions)).collect()
 }
 
 fn every_line_covered(target: &[RedactionRegion], cover: &[&RedactionRegion]) -> bool {

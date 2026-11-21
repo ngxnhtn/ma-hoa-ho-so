@@ -22,7 +22,7 @@ mod truth;
 mod verify;
 
 pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
-pub use eval::{Scorecard, TypeScore, score};
+pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use search::{Mention, SearchOptions, WordSpan, search};

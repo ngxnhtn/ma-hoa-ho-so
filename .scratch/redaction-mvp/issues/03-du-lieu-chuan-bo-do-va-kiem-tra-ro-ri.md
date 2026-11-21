@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** in-progress (chờ người dùng đánh dấu dữ liệu chuẩn cho 6 Tài liệu)
+**Status:** done
 
-- [ ] Ground truth cho 6 file đã được người dùng duyệt
-- [ ] `cli eval` in bảng độ phủ/độ chính xác theo Loại; chạy được trên cả thư mục
-- [ ] `cli verify` trả mã lỗi khác 0 khi tìm thấy rò rỉ, có test với một file cố ý che thiếu
-- [ ] Không có dữ liệu thật nào bị đưa vào git
+- [x] Ground truth cho 6 file đã được người dùng duyệt (2026-11-22; một file còn Khu vực kiểu cũ, xem ticket 04)
+- [x] `cli eval` in bảng độ phủ/độ chính xác theo Loại; chạy được trên cả thư mục
+- [x] `cli verify` trả mã lỗi khác 0 khi tìm thấy rò rỉ, có test với một file cố ý che thiếu
+- [x] Không có dữ liệu thật nào bị đưa vào git

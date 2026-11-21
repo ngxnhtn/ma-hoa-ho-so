@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use engine::{
-    DocumentText, Engine, GroundTruth, OcrEngine, Scorecard, TypeScore, document_sibling, ground_truth_path,
-    is_redacted_output, score, suggest,
+    DocumentText, Engine, GroundTruth, Mention, OcrEngine, Scorecard, TypeScore, document_sibling,
+    ground_truth_path, is_redacted_output, misses, score, suggest,
 };
 use serde::{Deserialize, Serialize};
 
-pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf]) -> anyhow::Result<()> {
+pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
     let mut total = Scorecard::default();
     let mut scored = 0;
     for pdf in documents(paths)? {
@@ -22,9 +22,14 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf]) -> anyhow::R
         let truth = GroundTruth::from_json(&std::fs::read(&truth_path)?)
             .with_context(|| truth_path.display().to_string())?;
         let text = ocr_cached(engine, ocr, &pdf)?.normalized();
-        let card = score(&truth.clipped_to_words(&text), &suggest(&text));
+        let truth = truth.clipped_to_words(&text);
+        let suggestions = suggest(&text);
+        let card = score(&truth, &suggestions);
         println!("== {name}");
         print_table(&card);
+        if show_misses {
+            print_misses(&truth, &suggestions, &text);
+        }
         total.merge(&card);
         scored += 1;
     }
@@ -126,4 +131,63 @@ fn print_row(label: &str, s: &TypeScore) {
 
 fn percent(r: Option<f32>) -> String {
     r.map_or("—".into(), |r| format!("{:.1}%", r * 100.0))
+}
+
+/// Mỗi dòng: `sót`/`thừa`, Loại, trang, rồi dòng chứa Lần nhắc đã che chữ, Lần
+/// nhắc nằm trong `⟦ ⟧`. Với Lần nhắc bị sót, `+` nghĩa là Thực thể của nó đã
+/// được che ở chỗ khác.
+fn print_misses(truth: &GroundTruth, suggestions: &[engine::Suggestion], text: &DocumentText) {
+    let m = misses(truth, suggestions);
+    for x in &m.missed {
+        let found = if x.entity_found { "+" } else { "-" };
+        println!("sót  {found} {:<9} {}", x.entity_type.label_prefix(), in_context(x.mention, text));
+    }
+    for s in &m.wrong {
+        println!("thừa   {:<9} {}", s.entity_type.label_prefix(), in_context(&s.mention, text));
+    }
+    println!();
+}
+
+/// "tr N | <dòng>" đã che chữ. Lần nhắc ở đầu dòng thì kèm cuối dòng trước.
+fn in_context(m: &Mention, text: &DocumentText) -> String {
+    let Some(first) = m.spans.first() else {
+        let page = m.regions.first().map_or(0, |r| r.page);
+        return format!("tr {:>2} | (Vùng che vẽ tay)", page + 1);
+    };
+    let page = &text.pages[first.page];
+    let line_of = |i: usize| page.words[i].line;
+    let words_of = |line: u32| -> Vec<usize> { (0..page.words.len()).filter(|&i| line_of(i) == line).collect() };
+    let masked_line = |idx: &[usize]| -> Vec<String> {
+        crate::masked::mask_words(&idx.iter().map(|&i| page.words[i].text.as_str()).collect::<Vec<_>>())
+    };
+    let inside = |i: usize| m.spans.iter().any(|s| s.page == first.page && s.word == i);
+
+    let line = words_of(line_of(first.word));
+    let mut out = String::new();
+    if line.first() == Some(&first.word) && first.word > 0 {
+        let prev = words_of(line_of(first.word - 1));
+        let tail = masked_line(&prev);
+        out.push_str(&tail[tail.len().saturating_sub(5)..].join(" "));
+        out.push_str(" ⏎ ");
+    }
+    let masked = masked_line(&line);
+    let mut open = false;
+    for (k, (&i, w)) in line.iter().zip(&masked).enumerate() {
+        if k > 0 {
+            out.push(' ');
+        }
+        if inside(i) && !open {
+            out.push('⟦');
+            open = true;
+        }
+        out.push_str(w);
+        let next_inside = line.get(k + 1).is_some_and(|&j| inside(j));
+        if open && !next_inside {
+            out.push('⟧');
+            open = false;
+        }
+    }
+    let lines = m.spans.iter().map(|s| (s.page, text.pages[s.page].words[s.word].line)).collect::<std::collections::BTreeSet<_>>();
+    let more = if lines.len() > 1 { format!(" (+{} dòng)", lines.len() - 1) } else { String::new() };
+    format!("tr {:>2} | {out}{more}", first.page + 1)
 }
