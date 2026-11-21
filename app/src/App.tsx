@@ -6,7 +6,7 @@ import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthPanel } from "./GroundTruthPanel";
 import { PageImages } from "./pageImages";
-import { TextLayer, type Selection } from "./TextLayer";
+import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
 import {
   addMentions,
@@ -65,7 +65,9 @@ export function App() {
   /** Đang giữ Shift: chuột dùng để vẽ, sửa Vùng che thay vì bôi đen chữ. */
   const [shiftHeld, setShiftHeld] = useState(false);
   /** Menu sau khi bôi đen chữ. */
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; selection: Selection } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; page: number; selection: TextSelection } | null>(
+    null,
+  );
   /** Thực thể vừa dùng, gần nhất trước (cho menu "Thêm vào"). */
   const [recent, setRecent] = useState<EntityId[]>([]);
   const [searchRequest, setSearchRequest] = useState<{ text: string; nonce: number } | null>(null);
@@ -74,6 +76,8 @@ export function App() {
   const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
   /** Có thay đổi chưa lưu (chưa xuất Bản đã che hay lưu dữ liệu chuẩn). */
   const [dirty, setDirty] = useState(false);
+  /** Đếm số lần sửa, để biết có sửa gì trong lúc đang xuất không. */
+  const revision = useRef(0);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
@@ -92,7 +96,10 @@ export function App() {
   const setCase = useCallback((v: CaseView, changed = true) => {
     setCaseState(v);
     setSelectedMention(null);
-    if (changed) setDirty(true);
+    if (changed) {
+      setDirty(true);
+      revision.current += 1;
+    }
   }, []);
 
   const applyOcr = useCallback((g: number, next: Ocr) => {
@@ -139,6 +146,14 @@ export function App() {
       cancelled = true;
     };
   }, [path, pages, page]);
+
+  // Vùng che vẽ tay đổi cũng là sửa.
+  useEffect(() => {
+    revision.current += 1;
+  }, [regions]);
+
+  // Lật trang thì đóng menu bôi đen (đoạn chữ đã chọn thuộc trang cũ).
+  useEffect(() => setMenu(null), [page, path]);
 
   useEffect(() => {
     const unlisten = onExportProgress((p) => setExporting(p));
@@ -210,6 +225,8 @@ export function App() {
       setSelectedMention(null);
       setCase(EMPTY_CASE, false);
       setDirty(false);
+      setRecent([]);
+      setSearchRequest(null);
       setResults([]);
       if (early) applyOcr(opened.generation, early);
       else setOcr({ state: "running", done: 0, total: opened.pages.length });
@@ -228,9 +245,11 @@ export function App() {
     if (!output) return;
     setStatus("");
     setExporting({ done: 0, total: pages.length });
+    const startedAt = revision.current;
     try {
       await exportRedacted(regions, output);
-      setDirty(false);
+      // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa lưu.
+      if (revision.current === startedAt) setDirty(false);
       setStatus(`Đã xuất Bản đã che: ${output}`);
     } catch (e) {
       setStatus(`Xuất thất bại: ${e}`);
@@ -249,10 +268,11 @@ export function App() {
   }
 
   /** Đoạn chữ bôi đen thành Lần nhắc (engine dựng lại chữ và Vùng che từ đoạn ký tự). */
-  function selectionMention(sel: Selection): Mention {
+  /** Đoạn chữ bôi đen trên trang `onPage` thành Lần nhắc. */
+  function selectionMention(sel: TextSelection, onPage: number): Mention {
     return {
       text: sel.text,
-      spans: sel.spans.map((s) => ({ page, word: s.word, chars: { start: s.start, end: s.end } })),
+      spans: sel.spans.map((s) => ({ page: onPage, word: s.word, chars: { start: s.start, end: s.end } })),
       regions: [],
     };
   }
@@ -358,7 +378,7 @@ export function App() {
                   width={info.width_pt * scale}
                   height={info.height_pt * scale}
                   passThrough={shiftHeld}
-                  onSelect={(selection, at) => setMenu({ selection, at })}
+                  onSelect={(selection, at) => setMenu({ selection, at, page })}
                   onClick={clickAt}
                 />
               )}
@@ -415,7 +435,10 @@ export function App() {
               caseReady={ocr.state === "done"}
               unattached={regions.length}
               onSaved={() => setDirty(false)}
-              onOpened={(v) => setCase(v, false)}
+              onOpened={(v) => {
+                setCase(v, false);
+                setRecent([]);
+              }}
             />
           </aside>
         )}
@@ -427,7 +450,7 @@ export function App() {
           entityTypes={types}
           entities={caseState.entities}
           recent={recent}
-          onAdd={(target, details) => addAndRemember(target, [selectionMention(menu.selection)], details)}
+          onAdd={(target, details) => addAndRemember(target, [selectionMention(menu.selection, menu.page)], details)}
           onSearch={(text) => setSearchRequest({ text, nonce: Date.now() })}
           onClose={() => {
             setMenu(null);
@@ -437,6 +460,12 @@ export function App() {
       )}
       <footer style={{ padding: "4px 8px", borderTop: "1px solid #ddd", fontSize: 13, display: "flex", gap: 16 }}>
         <span>{status}</span>
+        {exporting && (
+          <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            Đang xuất trang {exporting.done}/{exporting.total}…
+            <progress value={exporting.done} max={Math.max(exporting.total, 1)} />
+          </span>
+        )}
         {ocr.state === "running" && (
           <span>
             Đang OCR {ocr.done}/{ocr.total} trang…

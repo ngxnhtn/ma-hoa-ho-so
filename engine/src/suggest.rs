@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::institution::{COURT_CUES, PROCURACY_CUES};
+use crate::institution;
 use crate::search::{mention_from_spans, merge_spans};
 use crate::{DocumentText, EntityType, Mention, fold};
 
@@ -29,12 +29,13 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
     let mut out = Vec::new();
     for page in 0..text.pages.len() {
         let toks = tokens(text, page);
-        let mut found: Vec<(EntityType, Range<usize>)> = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
         for i in 0..toks.len() {
             rules_at(&toks, i, &mut found);
         }
-        for (entity_type, range) in drop_overlaps(found) {
-            let spans = merge_spans(toks[range].iter().map(|t| (t.page, t.word, t.chars.clone())));
+        for (entity_type, parts) in drop_overlaps(found) {
+            let tokens = parts.into_iter().flat_map(|r| toks[r].iter());
+            let spans = merge_spans(tokens.map(|t| (t.page, t.word, t.chars.clone())));
             out.push(Suggestion { entity_type, mention: mention_from_spans(text, spans) });
         }
     }
@@ -83,17 +84,6 @@ impl Tok {
 
     fn new_line(&self) -> bool {
         self.sep.contains('\n')
-    }
-
-    /// Nối với chữ trước trong tên một địa danh: chỉ dấu cách trên cùng dòng; chữ
-    /// đầu tiên (`first`) được phép sau dấu gạch, kể cả gạch cuối dòng.
-    fn in_place_run(&self, first: bool) -> bool {
-        let marks: String = self.sep.chars().filter(|c| !c.is_whitespace()).collect();
-        match marks.as_str() {
-            "" => !self.new_line(),
-            "-" | "–" => first,
-            _ => false,
-        }
     }
 
     /// Nối với token trước trong một dãy số mà OCR có thể chèn dấu cách
@@ -365,7 +355,11 @@ fn birth_cue_start(toks: &[Tok], i: usize) -> bool {
     i == 0 || t.sep.contains([',', ';', ':', '(', '\n']) || toks[i - 1].is_capitalized()
 }
 
-fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>) {
+/// Một Đề xuất tìm được: Loại và các đoạn token (thường một đoạn; tên cơ quan
+/// ở tiêu đề hai cột có thể gồm hai đoạn ở hai dòng).
+type Found = (EntityType, Vec<Range<usize>>);
+
+fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     use EntityType::*;
     let t = &toks[i];
 
@@ -373,7 +367,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
     if is_honorific(t)
         && let Some(r) = name_at(toks, i + 1)
     {
-        found.push((Person, r));
+        found.push((Person, vec![r]));
     }
     // Người: dấu hiệu ("Bị cáo:", "Mẹ đẻ:", "Vợ:"…) + (kính ngữ) + tên.
     let name_cue = any_cue_at(toks, i, NAME_CUES)
@@ -381,7 +375,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
     if let Some(j) = name_cue
         && let Some(r) = name_at(toks, skip_honorific(toks, j))
     {
-        found.push((Person, r));
+        found.push((Person, vec![r]));
     }
     // Người: mục đánh số đầu dòng "1/ Tên, …" (không nhận đề mục viết hoa "1. VỀ TỘI DANH").
     if t.is_number()
@@ -393,7 +387,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         && toks.get(r.end).is_some_and(|after| after.sep.contains([',', '(']))
         && !toks[r.clone()].iter().all(Tok::is_all_caps)
     {
-        found.push((Person, r));
+        found.push((Person, vec![r]));
     }
     // Người: tên đứng ngay trước ", sinh năm/ngày".
     if t.folded == "sinh"
@@ -401,7 +395,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         && toks.get(i + 1).is_some_and(|n| n.folded == "nam" || n.folded == "ngay")
         && let Some(r) = name_before(toks, i)
     {
-        found.push((Person, r));
+        found.push((Person, vec![r]));
     }
 
     // Ngày sinh: "sinh năm 1986", "sinh ngày / ngày sinh dd/mm/yyyy hoặc dd tháng mm năm yyyy";
@@ -419,11 +413,11 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
     };
     if let Some(r) = birth {
         let place = r.end;
-        found.push((BirthDate, r));
+        found.push((BirthDate, vec![r]));
         if toks.get(place).is_some_and(|n| n.folded == "tai" && n.joined_by_space())
             && let Some(a) = address_at(toks, place + 1)
         {
-            found.push((Address, a));
+            found.push((Address, vec![a]));
         }
     }
 
@@ -432,44 +426,50 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         && colon_after(toks, j)
         && let Some(r) = address_at(toks, j)
     {
-        found.push((Address, r));
+        found.push((Address, vec![r]));
     }
     if let Some(j) = any_cue_at(toks, i, ADDRESS_CUES_NO_COLON)
         && let Some(r) = address_at(toks, j)
     {
-        found.push((Address, r));
+        found.push((Address, vec![r]));
     }
 
     // Giấy tờ: số giam, CCCD/CMND/hộ chiếu.
     if let Some(j) = cue_at(toks, i, &["so", "giam"])
         && let Some(r) = number_at(toks, j, 2, 20)
     {
-        found.push((IdNumber, r));
+        found.push((IdNumber, vec![r]));
     }
     if let Some(j) = any_cue_at(toks, i, ID_CUES)
         && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 12)
     {
-        found.push((IdNumber, r));
+        found.push((IdNumber, vec![r]));
     }
 
     // Tài khoản, biển số.
     if let Some(j) = any_cue_at(toks, i, ACCOUNT_CUES)
         && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 20)
     {
-        found.push((BankAccount, r));
+        found.push((BankAccount, vec![r]));
     }
     if let Some(j) = any_cue_at(toks, i, PLATE_CUES)
         && let Some(r) = plate_at(toks, skip_word(toks, j, &["xe"]))
     {
-        found.push((LicensePlate, r));
+        found.push((LicensePlate, vec![r]));
     }
 
     // Tòa án, Viện kiểm sát: tên kèm địa danh ("… khu vực 10 - Hà Nội", "… tỉnh Bắc Ninh").
-    for (entity_type, cues) in [(Court, COURT_CUES), (Procuracy, PROCURACY_CUES)] {
-        if let Some(j) = any_cue_at(toks, i, cues)
-            && let Some(end) = institution_location_end(toks, j)
+    for (entity_type, cues) in institution::CUES {
+        let Some(j) = any_cue_at(toks, i, cues) else { continue };
+        if let Some(end) = location_end(toks, j, false) {
+            let name = i..end;
+            found.push((*entity_type, vec![name]));
+        } else if toks[i].is_all_caps()
+            && let Some(k) = (j..toks.len()).find(|&k| toks[k].new_line())
+            && let Some(end) = location_end(toks, k, true)
         {
-            found.push((entity_type, i..end));
+            // Tiêu đề hai cột: "TÒA ÁN NHÂN DÂN  CỘNG HÒA…" / "KHU VỰC 10- HÀ NỘI  Độc lập…".
+            found.push((*entity_type, vec![i..j, k..end]));
         }
     }
 
@@ -477,7 +477,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
     if let Some(j) = any_cue_at(toks, i, ORG_CUES)
         && let Some(r) = organization_at(toks, i, j)
     {
-        found.push((Organization, r));
+        found.push((Organization, vec![r]));
     }
 
     // Liên lạc: số điện thoại, email (không cần dấu hiệu).
@@ -485,12 +485,12 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         && !cue_ends_at(toks, i, NOT_PHONE_CUES)
         && let Some(r) = phone_at(toks, i)
     {
-        found.push((Contact, r));
+        found.push((Contact, vec![r]));
     }
     if (i == 0 || toks[i - 1].word != t.word)
         && let Some(r) = email_at(toks, i)
     {
-        found.push((Contact, r));
+        found.push((Contact, vec![r]));
     }
 }
 
@@ -632,45 +632,82 @@ fn organization_at(toks: &[Tok], cue_start: usize, j: usize) -> Option<Range<usi
     toks[j..k].iter().any(Tok::is_capitalized).then_some(cue_start..k)
 }
 
-/// Địa danh sau tên cơ quan: "khu vực 10 - Hà Nội", "tỉnh/thành phố/huyện X".
-/// Trả về vị trí ngay sau địa danh; không có địa danh thì `None` ("Tòa án nhân
-/// dân tối cao" hay "các Tòa án nhân dân" không chỉ ra cơ quan cụ thể nào).
-fn institution_location_end(toks: &[Tok], j: usize) -> Option<usize> {
+/// Địa danh sau tên cơ quan: "khu vực 10 - Hà Nội", "khu vực 10, thành phố Hà
+/// Nội", "tỉnh/thành phố/TP./huyện X". Trả về vị trí ngay sau địa danh; không có
+/// địa danh thì `None` ("Tòa án nhân dân tối cao" hay "các Tòa án nhân dân"
+/// không chỉ ra cơ quan cụ thể nào). `at_line_start`: địa danh bắt đầu ở đầu
+/// một dòng khác (tiêu đề hai cột).
+fn location_end(toks: &[Tok], j: usize, at_line_start: bool) -> Option<usize> {
+    const DIVISIONS: &[&[&str]] = &[&["thanh", "pho"], &["thi", "xa"], &["tinh"], &["tp"], &["huyen"], &["quan"]];
     let first = toks.get(j)?;
-    if !first.joined_by_space() {
+    if !(at_line_start || first.joined_by_space()) {
         return None;
     }
-    const DIVISIONS: &[&[&str]] = &[&["thanh", "pho"], &["thi", "xa"], &["tinh"], &["tp"], &["huyen"], &["quan"]];
-    let after_number = if let Some(k) = cue_at(toks, j, &["khu", "vuc"]) {
+    let (place_start, region_number) = if let Some(k) = cue_at(toks, j, &["khu", "vuc"]) {
         toks.get(k).filter(|t| t.is_number() && t.joined_by_space())?;
-        Some(k + 1)
+        // Sau số khu vực có thể có tên tỉnh, kèm hoặc không kèm "thành phố/tỉnh".
+        let after = k + 1;
+        let division =
+            toks.get(after).filter(|t| marks_in(t, &["", ",", "-"])).and_then(|_| any_cue_at(toks, after, DIVISIONS));
+        (division.unwrap_or(after), true)
     } else {
-        None
+        (any_cue_at(toks, j, DIVISIONS)?, false)
     };
-    // Sau số khu vực có thể có tên tỉnh, kèm hoặc không kèm "thành phố/tỉnh".
-    let place_start = match after_number {
-        Some(k) => any_cue_at(toks, k, DIVISIONS).filter(|_| toks[k].in_place_run(true)).unwrap_or(k),
-        None => any_cue_at(toks, j, DIVISIONS)?,
-    };
-    // Địa danh: chữ viết hoa đầu liền nhau; chữ đầu có thể sau dấu gạch, kể cả
-    // dấu gạch cuối dòng ("khu vực 10 -" xuống dòng "Hà Nội").
-    let mut end = place_start;
-    while end < toks.len() && end - place_start < 4 && toks[end].is_capitalized() && toks[end].in_place_run(end == place_start)
+    let end = place_name_end(toks, place_start);
+    (end > place_start || region_number).then_some(end)
+}
+
+/// Tên địa danh bắt đầu ở `start`: chữ viết hoa đầu, cùng kiểu chữ (viết hoa
+/// toàn bộ hay chỉ chữ đầu) để không nuốt chữ của cột bên cạnh ("HÀ NỘI Độc
+/// lập"). Chữ đầu có thể sau dấu gạch, phẩy, chấm, hoặc ở dòng sau; chữ sau nối
+/// bằng dấu cách hoặc gạch ("Bà Rịa - Vũng Tàu"), dừng trước dấu hiệu trường.
+fn place_name_end(toks: &[Tok], start: usize) -> usize {
+    let Some(first) = toks.get(start) else { return start };
+    let first_ok = first.is_capitalized()
+        && marks_in(first, &["", "-", "–", ".", ","])
+        && !starts_field(toks, start)
+        && !(first.new_line() && is_not_name(first));
+    if !first_ok {
+        return start;
+    }
+    let mut end = start + 1;
+    while end < toks.len()
+        && end - start < 5
+        && toks[end].is_capitalized()
+        && toks[end].is_all_caps() == first.is_all_caps()
+        && !toks[end].new_line()
+        && marks_in(&toks[end], &["", "-", "–"])
+        && !starts_field(toks, end)
     {
         end += 1;
     }
-    (end > place_start || after_number.is_some()).then_some(end)
+    end
+}
+
+/// Dấu câu (bỏ dấu cách, xuống dòng) đứng trước token là một trong `allowed`.
+fn marks_in(t: &Tok, allowed: &[&str]) -> bool {
+    let marks: String = t.sep.chars().filter(|c| !c.is_whitespace()).collect();
+    allowed.contains(&marks.as_str())
 }
 
 /// Bỏ các Đề xuất chồng nhau: giữ Đề xuất bắt đầu sớm hơn, rồi dài hơn.
-fn drop_overlaps(mut found: Vec<(EntityType, Range<usize>)>) -> Vec<(EntityType, Range<usize>)> {
-    found.sort_by_key(|(_, r)| (r.start, std::cmp::Reverse(r.end)));
-    let mut out: Vec<(EntityType, Range<usize>)> = Vec::new();
-    for (t, r) in found {
-        if r.is_empty() || out.iter().any(|(_, o)| o.start < r.end && r.start < o.end) {
+fn drop_overlaps(mut found: Vec<Found>) -> Vec<Found> {
+    let span = |parts: &[Range<usize>]| {
+        (parts.iter().map(|r| r.start).min().unwrap_or(0), parts.iter().map(|r| r.len()).sum::<usize>())
+    };
+    found.sort_by_key(|(_, parts)| {
+        let (start, len) = span(parts);
+        (start, std::cmp::Reverse(len))
+    });
+    let overlaps = |a: &[Range<usize>], b: &[Range<usize>]| {
+        a.iter().any(|x| b.iter().any(|y| x.start < y.end && y.start < x.end))
+    };
+    let mut out: Vec<Found> = Vec::new();
+    for (t, parts) in found {
+        if parts.iter().all(Range::is_empty) || out.iter().any(|(_, o)| overlaps(o, &parts)) {
             continue;
         }
-        out.push((t, r));
+        out.push((t, parts));
     }
     out
 }

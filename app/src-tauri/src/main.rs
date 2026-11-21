@@ -66,10 +66,11 @@ struct OpenedDocument {
 /// không bắt đầu từ chính kết quả cần đo).
 #[tauri::command]
 async fn open_document(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
-    in_background(app, move |app| open_document_now(path, suggest, app)).await
+    in_background(app, move |app| load_and_start_ocr(path, suggest, app)).await
 }
 
-fn open_document_now(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
+/// Đọc Tài liệu, đặt làm Tài liệu đang mở, và chạy OCR ở một luồng riêng.
+fn load_and_start_ocr(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
     let session = app.state::<Session>();
     let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
     let pages = app.state::<Engine>().pages(&pdf).map_err(to_message)?;
@@ -120,7 +121,7 @@ fn open_document_now(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<
 #[tauri::command]
 async fn render_page(index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
     in_background(app, move |app| {
-        let pdf = app.state::<Session>().0.lock().unwrap().pdf.clone().ok_or(NO_DOCUMENT)?;
+        let pdf = current_pdf(&app)?;
         let img = app.state::<Engine>().render_page(&pdf, index, dpi).map_err(to_message)?;
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, VIEW_JPEG_QUALITY)
@@ -132,6 +133,10 @@ async fn render_page(index: usize, dpi: f32, app: AppHandle) -> CmdResult<Respon
 }
 
 const VIEW_JPEG_QUALITY: u8 = 85;
+
+fn current_pdf(app: &AppHandle) -> CmdResult<Arc<Vec<u8>>> {
+    app.state::<Session>().0.lock().unwrap().pdf.clone().ok_or_else(|| NO_DOCUMENT.to_string())
+}
 
 /// Chạy việc nặng (dựng trang, OCR, xuất) ngoài luồng chính của cửa sổ, để
 /// giao diện không bị đứng.
@@ -235,12 +240,7 @@ fn add_mentions(
     details: Option<NewEntityDetails>,
     session: State<Session>,
 ) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        let is_new = matches!(target, Target::New { .. });
-        let id = c.add_mentions(target, mentions).map_err(to_message)?;
-        apply_details(c, id, is_new, details)?;
-        Ok(view(c))
-    })
+    with_case(&session, |c| attach(c, target, details, |c, t| c.add_mentions(t, mentions)))
 }
 
 /// Gắn một Vùng che vẽ tay vào Thực thể.
@@ -251,12 +251,7 @@ fn add_region(
     details: Option<NewEntityDetails>,
     session: State<Session>,
 ) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        let is_new = matches!(target, Target::New { .. });
-        let id = c.add_region(target, region).map_err(to_message)?;
-        apply_details(c, id, is_new, details)?;
-        Ok(view(c))
-    })
+    with_case(&session, |c| attach(c, target, details, |c, t| c.add_region(t, region)))
 }
 
 /// Chi tiết cho Thực thể mới: tên loại (Loại Khác) và Nhãn tuỳ chỉnh.
@@ -266,17 +261,25 @@ struct NewEntityDetails {
     custom_label: Option<String>,
 }
 
-fn apply_details(c: &mut Case, id: EntityId, is_new: bool, details: Option<NewEntityDetails>) -> CmdResult<()> {
-    let Some(d) = details.filter(|_| is_new) else { return Ok(()) };
-    if let Some(category) = d.category {
-        c.set_category(id, &category).map_err(to_message)?;
+/// Gắn vào Thực thể; với Thực thể mới thì kiểm tra Nhãn tuỳ chỉnh trước khi tạo
+/// (không tạo rồi mới xoá), rồi đặt tên loại và Nhãn.
+fn attach(
+    c: &mut Case,
+    target: Target,
+    details: Option<NewEntityDetails>,
+    add: impl FnOnce(&mut Case, Target) -> engine::Result<EntityId>,
+) -> CmdResult<CaseView> {
+    let details = details.filter(|_| matches!(target, Target::New { .. })).unwrap_or_default();
+    let custom = details.custom_label.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    if let Some(label) = custom {
+        c.check_label_free(None, label).map_err(to_message)?;
     }
-    if let Err(e) = c.set_custom_label(id, d.custom_label.as_deref()) {
-        // Thực thể đã tạo nhưng Nhãn trùng: bỏ Thực thể để không lẫn với Thực thể kia.
-        c.remove_entity(id);
-        return Err(to_message(e));
+    let id = add(c, target).map_err(to_message)?;
+    if let Some(category) = &details.category {
+        c.set_category(id, category).map_err(to_message)?;
     }
-    Ok(())
+    c.set_custom_label(id, custom).map_err(to_message)?;
+    Ok(view(c))
 }
 
 #[tauri::command]
@@ -356,7 +359,7 @@ fn default_output_path(input: PathBuf) -> PathBuf {
 /// chỉ có Vùng che vẽ tay và không có lớp chữ.
 #[tauri::command]
 async fn export_redacted(regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
-    in_background(app, move |app| export_now(regions, output, app)).await
+    in_background(app, move |app| write_redacted_output(regions, output, app)).await
 }
 
 #[derive(Clone, Serialize)]
@@ -365,7 +368,7 @@ struct ExportProgress {
     total: usize,
 }
 
-fn export_now(regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
+fn write_redacted_output(regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
     let (pdf, plan) = {
         let session = app.state::<Session>();
         let s = session.0.lock().unwrap();

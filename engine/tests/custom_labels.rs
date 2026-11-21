@@ -61,14 +61,37 @@ fn a_custom_label_is_used_verbatim_and_takes_no_number() {
 }
 
 #[test]
-fn automatic_numbers_skip_a_number_taken_by_a_custom_label() {
+fn a_custom_label_cannot_copy_another_entitys_automatic_label() {
     let mut case = Case::new(doc(&["An rồi Bình"]));
     add_entity(&mut case, "An", EntityType::Person);
     let binh = add_entity(&mut case, "Bình", EntityType::Person);
 
-    case.set_custom_label(binh, Some("Người #1")).unwrap();
+    assert!(matches!(case.set_custom_label(binh, Some("Người #1")), Err(engine::Error::DuplicateLabel(_))));
+}
 
-    assert_eq!(labels(&case), [("Người #2".into(), "An".into()), ("Người #1".into(), "Bình".into())]);
+#[test]
+fn automatic_numbers_skip_a_number_kept_by_a_custom_label() {
+    let mut case = Case::new(doc(&["An rồi Bình rồi Chi"]));
+    add_entity(&mut case, "An", EntityType::Person);
+    let binh = add_entity(&mut case, "Bình", EntityType::Person);
+    case.set_custom_label(binh, Some("Người #2")).unwrap(); // ghim số hiện tại của Bình
+    add_entity(&mut case, "Chi", EntityType::Person);
+
+    assert_eq!(
+        labels(&case),
+        [("Người #1".into(), "An".into()), ("Người #2".into(), "Bình".into()), ("Người #3".into(), "Chi".into())]
+    );
+}
+
+#[test]
+fn a_kept_entitys_custom_label_does_not_block_others() {
+    let mut case = Case::new(doc(&["An rồi Bình"]));
+    let an = add_entity(&mut case, "An", EntityType::Person);
+    let binh = add_entity(&mut case, "Bình", EntityType::Person);
+    case.set_custom_label(an, Some("Nhân chứng")).unwrap();
+    case.set_kept(an, true).unwrap();
+
+    assert!(case.set_custom_label(binh, Some("Nhân chứng")).is_ok());
 }
 
 #[test]

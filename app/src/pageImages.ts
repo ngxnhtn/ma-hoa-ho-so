@@ -5,6 +5,8 @@ import { renderPage } from "./engine";
 export class PageImages {
   private pending = new Map<number, Promise<string>>();
   private ready = new Map<number, string>();
+  /** Tăng mỗi lần `clear()`: ảnh dựng xong muộn của Tài liệu cũ bị bỏ. */
+  private epoch = 0;
 
   constructor(
     private readonly dpi: number,
@@ -20,11 +22,19 @@ export class PageImages {
   get(page: number): Promise<string> {
     let p = this.pending.get(page);
     if (!p) {
-      p = renderPage(page, this.dpi);
-      this.pending.set(page, p);
-      p.then(
-        (url) => this.ready.set(page, url),
-        () => this.pending.delete(page),
+      const epoch = this.epoch;
+      const request = renderPage(page, this.dpi);
+      p = request;
+      this.pending.set(page, request);
+      request.then(
+        (url) => {
+          // Đã mở Tài liệu khác, hoặc trang đã bị bỏ khỏi bộ nhớ trong lúc dựng.
+          if (epoch !== this.epoch || this.pending.get(page) !== request) URL.revokeObjectURL(url);
+          else this.ready.set(page, url);
+        },
+        () => {
+          if (this.pending.get(page) === request) this.pending.delete(page);
+        },
       );
       this.evict(page);
     }
@@ -37,6 +47,7 @@ export class PageImages {
   }
 
   clear() {
+    this.epoch += 1;
     for (const url of this.ready.values()) URL.revokeObjectURL(url);
     this.pending.clear();
     this.ready.clear();

@@ -132,18 +132,20 @@ struct Entity {
 /// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn. Tòa án, Viện
 /// kiểm sát: so phần địa danh, bỏ dấu và dấu câu (cùng cơ quan viết nhiều kiểu).
 fn value_key(entity_type: EntityType, value: &str) -> String {
-    match entity_type {
-        EntityType::Court | EntityType::Procuracy => institution::key(value),
-        _ => value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase(),
+    if institution::is_institution(entity_type) {
+        institution::key(value)
+    } else {
+        value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
     }
 }
 
 /// Nhãn tự động thứ `n` (từ 1) của Thực thể: "Người #n", "<tên loại> #n",
 /// hoặc chữ cái cho Tòa án, Viện kiểm sát.
 fn automatic_label(e: &Entity, n: usize) -> String {
-    match e.entity_type {
-        EntityType::Court | EntityType::Procuracy => institution::label(e.entity_type, &e.value, n),
-        t => format!("{} #{n}", e.category.as_deref().unwrap_or(t.label_prefix())),
+    if institution::is_institution(e.entity_type) {
+        institution::label(e.entity_type, &e.value, n)
+    } else {
+        format!("{} #{n}", e.category.as_deref().unwrap_or(e.entity_type.label_prefix()))
     }
 }
 
@@ -200,7 +202,7 @@ impl Case {
                 .collect();
             if !mentions.is_empty() {
                 let id = case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
-                let entity = case.entities.iter_mut().find(|x| x.id == id).expect("vừa tạo");
+                let entity = case.entity_mut(id).expect("vừa tạo");
                 entity.category = e.category.clone();
                 entity.custom_label = e.custom_label.clone();
             }
@@ -262,16 +264,21 @@ impl Case {
 
     /// Đặt Nhãn tuỳ chỉnh (chữ hiện nguyên văn trên Bản đã che, không đánh
     /// số); `None` hoặc chữ rỗng thì quay về Nhãn tự động. Không được trùng
-    /// Nhãn tuỳ chỉnh của Thực thể khác.
+    /// Nhãn hiện tại của Thực thể khác (tự động hay tuỳ chỉnh); Thực thể Giữ
+    /// lại không có Nhãn nên không chặn.
     pub fn set_custom_label(&mut self, id: EntityId, label: Option<&str>) -> Result<()> {
         let label = label.map(str::trim).filter(|l| !l.is_empty()).map(String::from);
-        if let Some(l) = &label
-            && self.entities.iter().any(|e| e.id != id && e.custom_label.as_ref() == Some(l))
-        {
-            return Err(Error::DuplicateLabel(l.clone()));
+        if let Some(l) = &label {
+            self.check_label_free(Some(id), l)?;
         }
         self.entity_mut(id)?.custom_label = label;
         Ok(())
+    }
+
+    /// Nhãn `label` chưa được Thực thể nào (ngoài `except`) dùng.
+    pub fn check_label_free(&self, except: Option<EntityId>, label: &str) -> Result<()> {
+        let clash = self.entities().iter().any(|e| Some(e.id) != except && e.label.as_deref() == Some(label));
+        if clash { Err(Error::DuplicateLabel(label.to_string())) } else { Ok(()) }
     }
 
     /// Đặt tên loại cho Thực thể Loại Khác ("Trường học" → Nhãn "Trường học #1").
@@ -287,8 +294,7 @@ impl Case {
 
     /// Bật/tắt Giữ lại cho một Thực thể.
     pub fn set_kept(&mut self, id: EntityId, kept: bool) -> Result<()> {
-        let e = self.entities.iter_mut().find(|e| e.id == id).ok_or(Error::UnknownEntity(id))?;
-        e.kept = kept;
+        self.entity_mut(id)?.kept = kept;
         Ok(())
     }
 

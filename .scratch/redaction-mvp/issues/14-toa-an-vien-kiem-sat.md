@@ -13,3 +13,9 @@ Tự Đề xuất mọi chỗ xuất hiện "Tòa án nhân dân / TAND / Viện
 - [ ] "Tòa án nhân dân khu vực 10 - Hà Nội" (mọi cách viết) → một Thực thể, Nhãn "Tòa án khu vực A"
 - [ ] VKS tương tự; cấp tỉnh có Nhãn riêng
 - [ ] Test: luật nhận diện, gộp các cách viết, đánh chữ cái
+
+## Để lại sau review
+
+- OCR đọc sai số khu vực ở dòng tiêu đề (ví dụ một chữ số) tạo thành Thực thể riêng ("Tòa án khu vực B"). Không tự gộp các số gần giống nhau vì có thể là hai Tòa khác nhau thật; người dùng xoá Thực thể đó rồi bôi đen tiêu đề và "Thêm vào" Thực thể đúng (gộp Thực thể thuộc ticket 05).
+- Tòa cấp huyện/quận/thị xã (cách gọi cũ) được đánh Nhãn cấp khu vực.
+- Một chữ viết hoa đứng ngay sau địa danh (ví dụ "Hà Nội Quyết định") có thể bị che theo; khoá gộp và cấp vẫn đúng.

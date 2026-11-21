@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { WordView } from "./engine";
 
-export interface Selection {
+export interface TextSelection {
   /** Đoạn ký tự (theo ký tự Unicode) trong từng từ OCR, theo thứ tự đọc. */
   spans: { word: number; start: number; end: number }[];
   /** Chữ đã chọn, các từ cách nhau một dấu cách. */
@@ -19,7 +19,7 @@ interface Props {
   height: number;
   /** Đang giữ Shift: nhường chuột cho việc vẽ, sửa Vùng che. */
   passThrough: boolean;
-  onSelect(sel: Selection, at: { x: number; y: number }): void;
+  onSelect(sel: TextSelection, at: { x: number; y: number }): void;
   /** Bấm không kéo, toạ độ tính bằng điểm PDF. */
   onClick(pt: { x: number; y: number }): void;
 }
@@ -53,7 +53,7 @@ export function TextLayer(p: Props) {
       return;
     }
     const range = sel.getRangeAt(0);
-    const spans: Selection["spans"] = [];
+    const spans: TextSelection["spans"] = [];
     const parts: string[] = [];
     for (const el of ref.current!.querySelectorAll<HTMLSpanElement>("span[data-w]")) {
       if (!range.intersectsNode(el)) continue;

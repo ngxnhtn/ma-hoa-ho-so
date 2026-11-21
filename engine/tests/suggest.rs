@@ -397,3 +397,29 @@ fn a_court_province_wrapped_after_a_dash_is_covered() {
 
     assert_eq!(f, [(Procuracy, "Viện kiểm sát nhân dân khu vực 10 Hà Nội".into())]);
 }
+
+#[test]
+fn a_court_header_beside_the_national_motto_is_caught_with_the_line_below() {
+    // Bản scan thật: OCR đọc hai cột tiêu đề thành cùng một dòng.
+    let f = found(&["TÒA ÁN NHÂN DÂN CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", "KHU VỰC 10- HÀ NỘI Độc lập - Tự do - Hạnh phúc"]);
+
+    let courts: Vec<_> = f.iter().filter(|(t, _)| *t == Court).cloned().collect();
+    assert_eq!(courts, [(Court, "TÒA ÁN NHÂN DÂN KHU VỰC 10 HÀ NỘI".into())]);
+}
+
+#[test]
+fn court_names_are_covered_whole_in_other_spellings() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["Tòa án nhân dân khu vực 10, thành phố Hà Nội xét xử"], "Tòa án nhân dân khu vực 10 thành phố Hà Nội"),
+        (&["Viện kiểm sát nhân dân khu vực 10", "Hà Nội truy tố"], "Viện kiểm sát nhân dân khu vực 10 Hà Nội"),
+        (&["Tòa án nhân dân tỉnh Bà Rịa - Vũng Tàu xét xử"], "Tòa án nhân dân tỉnh Bà Rịa Vũng Tàu"),
+        (&["TÒA ÁN NHÂN DÂN TỈNH", "BẮC NINH"], "TÒA ÁN NHÂN DÂN TỈNH BẮC NINH"),
+        (&["kháng cáo lên TAND TP. Hồ Chí Minh để"], "TAND TP Hồ Chí Minh"),
+        (&["chuyển TAND TP.HCM xử"], "TAND TP HCM"),
+    ];
+    for (lines, expected) in cases {
+        let f = found(lines);
+        let got: Vec<_> = f.iter().filter(|(t, _)| matches!(t, Court | Procuracy)).map(|(_, s)| s.as_str()).collect();
+        assert_eq!(got, [*expected], "{lines:?}");
+    }
+}

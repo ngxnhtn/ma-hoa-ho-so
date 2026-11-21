@@ -3,49 +3,96 @@
 
 use crate::{EntityType, fold};
 
-/// Dấu hiệu tên cơ quan (dạng bỏ dấu), dài trước.
-pub(crate) const COURT_CUES: &[&[&str]] = &[&["toa", "an", "nhan", "dan"], &["tand"]];
-pub(crate) const PROCURACY_CUES: &[&[&str]] = &[&["vien", "kiem", "sat", "nhan", "dan"], &["vksnd"]];
+/// Dấu hiệu tên cơ quan (dạng bỏ dấu, dài trước) theo Loại thực thể.
+pub(crate) const CUES: &[(EntityType, &[&[&str]])] = &[
+    (EntityType::Court, &[&["toa", "an", "nhan", "dan"], &["tand"]]),
+    (EntityType::Procuracy, &[&["vien", "kiem", "sat", "nhan", "dan"], &["vksnd"]]),
+];
 
-fn words(value: &str) -> Vec<String> {
-    fold(value).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+/// Chữ đầu tên cơ quan, bỏ đi khi lấy địa danh (kể cả cách viết tắt, viết thiếu
+/// "nhân dân" như "Tòa án tỉnh …", "VKS tỉnh …").
+const NAME_WORDS: &[&str] = &["toa", "an", "nhan", "dan", "tand", "vien", "kiem", "sat", "vksnd", "vks"];
+
+/// Thành phố trực thuộc trung ương: Tòa án, VKS ở đây là cấp tỉnh.
+const CENTRAL_CITIES: &[&str] = &["ha noi", "ho chi minh", "hcm", "hai phong", "da nang", "can tho", "hue"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Region,
+    Province,
 }
 
-/// Phần địa danh sau dấu hiệu: "khu vuc 10 ha noi", "thanh pho ha noi".
-fn location(value: &str) -> Vec<String> {
-    let w = words(value);
-    for cue in COURT_CUES.iter().chain(PROCURACY_CUES) {
-        if w.len() >= cue.len() && w.iter().zip(cue.iter()).all(|(a, b)| a == b) {
-            return w[cue.len()..].to_vec();
+impl Level {
+    fn name(self) -> &'static str {
+        match self {
+            Level::Region => "khu vực",
+            Level::Province => "tỉnh",
         }
     }
-    w
+}
+
+pub(crate) fn is_institution(t: EntityType) -> bool {
+    matches!(t, EntityType::Court | EntityType::Procuracy)
+}
+
+fn short_name(t: EntityType) -> &'static str {
+    if t == EntityType::Court { "Tòa án" } else { "VKS" }
+}
+
+/// Phần địa danh sau tên cơ quan: "khu vuc 10 ha noi", "tinh bac ninh".
+fn location(value: &str) -> Vec<String> {
+    let words: Vec<String> =
+        fold(value).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect();
+    let skip = words.iter().take_while(|w| NAME_WORDS.contains(&w.as_str())).count();
+    words[skip..].to_vec()
+}
+
+/// Địa danh đã chuẩn hoá: "tp" viết thành "thanh pho"; thành phố trực thuộc
+/// trung ương cắt đúng tên thành phố (bỏ chữ viết hoa thừa phía sau như "Quyết").
+fn normalized_location(value: &str) -> Vec<String> {
+    let mut loc = location(value);
+    if loc.first().is_some_and(|w| w == "tp") {
+        loc.splice(0..1, ["thanh".to_string(), "pho".to_string()]);
+    }
+    if loc.len() >= 2 && loc[0] == "thanh" && loc[1] == "pho" {
+        let rest = loc[2..].join(" ");
+        if let Some(city) = CENTRAL_CITIES.iter().find(|c| rest == **c || rest.starts_with(&format!("{c} "))) {
+            loc.truncate(2);
+            loc.extend(city.split(' ').map(String::from));
+        }
+    }
+    loc
 }
 
 /// Khoá gộp các cách viết của cùng một cơ quan ("TÒA ÁN NHÂN DÂN KHU VỰC 10- HÀ
-/// NỘI", "TAND khu vực 10", "… khu vực 10 thành phố Hà Nội"). Cấp khu vực: chỉ
-/// so số khu vực, vì tên tỉnh lúc có lúc không (một Hồ sơ hầu như không có hai
-/// "khu vực 10" của hai tỉnh). Cấp khác: so cả địa danh, bỏ dấu, bỏ dấu câu.
+/// NỘI", "TAND khu vực 10", "… khu vực 10 thành phố Hà Nội", "TAND TP Hà Nội").
+/// Cấp khu vực: chỉ so số khu vực, vì tên tỉnh lúc có lúc không (một Hồ sơ hầu
+/// như không có hai "khu vực 10" của hai tỉnh). Cấp khác: so địa danh đã chuẩn hoá.
 pub(crate) fn key(value: &str) -> String {
-    let loc = location(value);
+    let loc = normalized_location(value);
     match loc.as_slice() {
         [khu, vuc, number, ..] if khu == "khu" && vuc == "vuc" => format!("khu vuc {number}"),
         _ => loc.join(" "),
     }
 }
 
-/// Cấp của cơ quan theo địa danh: tỉnh/thành phố trực thuộc trung ương hay khu vực.
-fn level(value: &str) -> &'static str {
-    match location(value).first().map(String::as_str) {
-        Some("tinh" | "thanh" | "tp") => "tỉnh",
-        _ => "khu vực",
+/// Cấp theo địa danh: tỉnh, hoặc thành phố trực thuộc trung ương, là cấp tỉnh;
+/// còn lại (khu vực, huyện, thành phố thuộc tỉnh…) là cấp khu vực.
+fn level(value: &str) -> Level {
+    let loc = normalized_location(value);
+    let city = loc.get(2..).map(|r| r.join(" ")).unwrap_or_default();
+    match loc.first().map(String::as_str) {
+        Some("tinh") => Level::Province,
+        Some("thanh") if loc.get(1).is_some_and(|w| w == "pho") && CENTRAL_CITIES.contains(&city.as_str()) => {
+            Level::Province
+        }
+        _ => Level::Region,
     }
 }
 
 /// Nhãn thứ `n` (từ 1) của cơ quan: "Tòa án khu vực A", "VKS tỉnh B".
 pub(crate) fn label(entity_type: EntityType, value: &str, n: usize) -> String {
-    let short = if entity_type == EntityType::Court { "Tòa án" } else { "VKS" };
-    format!("{short} {} {}", level(value), letters(n))
+    format!("{} {} {}", short_name(entity_type), level(value).name(), letters(n))
 }
 
 /// 1 → A, 26 → Z, 27 → AA.

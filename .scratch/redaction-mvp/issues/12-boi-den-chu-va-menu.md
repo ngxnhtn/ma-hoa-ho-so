@@ -6,7 +6,7 @@
 - **Tuỳ chỉnh…**: hộp thoại chọn Loại (kể cả Khác có tên tự đặt), sửa giá trị gốc, đặt Nhãn tuỳ chỉnh.
 - **Tìm mọi chỗ giống thế này**: đưa chữ vào ô Tìm để che hàng loạt.
 
-**Giữ Shift khi kéo** thì vẽ Vùng che (chọn, kéo, sửa Vùng che cũng giữ Shift). Bấm (không kéo) lên Vùng che của Thực thể thì chọn Lần nhắc đó.
+**Giữ Shift khi kéo** thì vẽ Vùng che (kéo, sửa Vùng che cũng giữ Shift). Bấm (không kéo) lên Vùng che vẽ tay thì chọn nó (để gắn vào Thực thể); bấm lên Vùng che của Thực thể thì chọn Lần nhắc đó.
 
 **Blocked by:** 03, 13
 

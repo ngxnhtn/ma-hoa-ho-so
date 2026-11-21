@@ -19,6 +19,9 @@ _Avoid_: đối tượng, tên
 **Loại thực thể** (`EntityType`):
 Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Tòa án, Viện kiểm sát, và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
 
+**Tên loại** (`category`):
+Tên người dùng đặt cho một Thực thể Loại Khác (ví dụ "Trường học"), dùng làm phần chữ của Nhãn: `Trường học #1`.
+
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
 
