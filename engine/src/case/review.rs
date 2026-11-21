@@ -1,11 +1,11 @@
-//! Duyệt: gộp, tách, đổi Loại Thực thể, bỏ cờ Cần duyệt.
+//! Duyệt: gộp, tách, đổi Loại thực thể, bỏ cờ Cần duyệt.
 
-use super::{Case, Entity, EntityId, MentionRef, Origin};
+use super::{Case, EntityId, MentionRef, Origin};
 use crate::{EntityType, Error, Mention, Result};
 
 impl Case {
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
-    /// biến mất. Người dùng đã quyết định, nên các Lần nhắc chuyển đi hết Cần duyệt.
+    /// biến mất. Cờ Cần duyệt giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
     pub fn merge(&mut self, from: EntityId, into: EntityId) -> Result<()> {
         self.index_of(into)?;
         if from == into {
@@ -17,6 +17,7 @@ impl Case {
 
     /// Tách các Lần nhắc ở vị trí `indices` của `from` thành một Thực thể mới
     /// cùng Loại, Tên loại và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
+    /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Cần duyệt.
     pub fn split(&mut self, from: EntityId, indices: &[usize]) -> Result<EntityId> {
         let i = self.index_of(from)?;
         if indices.is_empty() {
@@ -39,6 +40,7 @@ impl Case {
         entity.category = category;
         entity.kept = kept;
         let id = entity.id;
+        self.confirm(&moved);
         self.receive(id, moved)?;
         Ok(id)
     }
@@ -56,26 +58,24 @@ impl Case {
     /// Người dùng xác nhận Lần nhắc đúng là của Thực thể này: bỏ cờ Cần duyệt.
     pub fn mark_reviewed(&mut self, at: MentionRef) -> Result<()> {
         let e = &self.entities[self.index_of(at.entity)?];
-        let m = e.mentions.get(at.index).ok_or(Error::InvalidMention)?;
-        let position = self.position(m);
-        self.needs_review.remove(&position);
+        let m = e.mentions.get(at.index).ok_or(Error::InvalidMention)?.clone();
+        self.confirm(std::slice::from_ref(&m));
         Ok(())
     }
 
-    /// Gắn các Lần nhắc (đã tách khỏi Thực thể cũ) vào `into`, bỏ cờ Cần duyệt.
-    fn receive(&mut self, into: EntityId, mentions: Vec<Mention>) -> Result<()> {
-        for m in &mentions {
-            self.needs_review.remove(&self.position(m));
+    /// Người dùng đã quyết định các Lần nhắc này thuộc Thực thể nào.
+    fn confirm(&mut self, mentions: &[Mention]) {
+        for m in mentions {
+            let at = self.position(m);
+            self.needs_review.remove(&at);
+            self.confirmed.insert(at);
         }
-        let i = self.index_of(into)?;
-        let mut all = std::mem::take(&mut self.entities[i].mentions);
-        all.extend(mentions);
-        all.sort_by_key(|m| self.position(m));
-        self.entities[i].mentions = all;
-        Ok(())
     }
 
-    fn index_of(&self, id: EntityId) -> Result<usize> {
-        self.entities.iter().position(|e: &Entity| e.id == id).ok_or(Error::UnknownEntity(id))
+    /// Gắn các Lần nhắc (đã tách khỏi Thực thể cũ) vào `into`.
+    fn receive(&mut self, into: EntityId, mentions: Vec<Mention>) -> Result<()> {
+        let i = self.index_of(into)?;
+        self.add_in_order(i, mentions);
+        Ok(())
     }
 }

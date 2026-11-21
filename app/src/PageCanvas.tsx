@@ -24,7 +24,7 @@ interface Props {
   /** Vùng che của các kết quả tìm kiếm trên trang này. */
   hitRegions: RedactionRegion[];
   /** Vị trí Lần nhắc của Thực thể Giữ lại trên trang này: viền nét đứt, không che. */
-  keptRegions: RedactionRegion[];
+  keptRegions: LabeledRegion[];
   selectedId: string | null;
   onSelect(id: string | null): void;
   /** Lần nhắc đang chọn (bấm vào Vùng che của Thực thể). */
@@ -114,9 +114,24 @@ export function PageCanvas(p: Props) {
             }}
           />
         ))}
-        {p.keptRegions.map((r, i) => (
-          <Rect key={`k${i}`} {...toScreen(r, s)} stroke="#16a34a" strokeWidth={1.5} dash={[4, 3]} listening={false} />
-        ))}
+        {p.keptRegions.map((r, i) => {
+          const focused = r.mention !== null && r.mention.entity === p.focusedEntity;
+          return (
+            <Rect
+              key={`k${i}`}
+              {...toScreen(r.region, s)}
+              stroke={sameMention(r.mention, p.selectedMention) ? "#e11d48" : focused ? "#f59e0b" : "#16a34a"}
+              strokeWidth={focused ? 2.5 : 1.5}
+              dash={[4, 3]}
+              fill="rgba(22,163,74,0.05)"
+              onMouseDown={(e) => {
+                e.cancelBubble = true;
+                p.onSelect(null);
+                p.onSelectMention(r.mention);
+              }}
+            />
+          );
+        })}
         {p.hitRegions.map((r, i) => (
           <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
         ))}

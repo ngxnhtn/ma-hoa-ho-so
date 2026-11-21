@@ -107,7 +107,7 @@ export interface CaseView {
   entities: EntityView[];
   regions: LabeledRegion[];
   /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
-  kept_regions: RedactionRegion[];
+  kept_regions: LabeledRegion[];
 }
 
 export interface OpenedDocument {
@@ -142,8 +142,9 @@ export interface NewEntityDetails {
   custom_label?: string;
 }
 
-export const addMentions = (target: Target, mentions: Mention[], details?: NewEntityDetails) =>
-  invoke<CaseView>("add_mentions", { target, mentions, details: details ?? null });
+/** `declined`: kết quả tìm kiếm đã bỏ chọn, để Lan truyền không gắn vào đó. */
+export const addMentions = (target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]) =>
+  invoke<CaseView>("add_mentions", { target, mentions, details: details ?? null, declined: declined ?? null });
 export const setCustomLabel = (id: EntityId, label: string | null) =>
   invoke<CaseView>("set_custom_label", { id, label });
 export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });

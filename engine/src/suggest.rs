@@ -46,20 +46,13 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
     out
 }
 
-/// Một chữ viết hoa đứng riêng: có thể là tên gọi của một người ("bị cáo Thanh").
-pub(crate) struct LoneWord {
-    pub page: usize,
-    pub word: usize,
-    pub chars: Range<usize>,
-    pub text: String,
-}
-
-/// Các chữ viết hoa đứng riêng trong Tài liệu, theo thứ tự đọc: không liền
+/// Các chữ viết hoa đứng riêng trong Tài liệu (có thể là Tên gọi của một người:
+/// "bị cáo Thanh"), mỗi chữ một Lần nhắc, theo thứ tự đọc: không liền
 /// (cùng dòng, chỉ cách dấu cách) với chữ viết hoa khác ("Việt Nam", "Hà Nội";
 /// trừ kính ngữ, xưng hô, quan hệ đứng trước: "Anh Thanh", "Bố Thành"), không phải đầu một từ ghép
 /// quen thuộc ("Thành phố", "An ninh"), không phải giá trị của trường khác
 /// ("Giới tính: Nam").
-pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<LoneWord> {
+pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<Mention> {
     let mut out = Vec::new();
     for page in 0..text.pages.len() {
         let toks = tokens(text, page);
@@ -76,26 +69,33 @@ pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<LoneWord> {
             });
             let next = toks.get(k + 1).filter(|n| attached(n));
             let capital_after = next.is_some_and(Tok::is_capitalized);
-            let compound = next.is_some_and(|n| COMPOUNDS.contains(&format!("{} {}", t.folded, n.folded).as_str()));
+            let compound = next.is_some() && any_cue_at(&toks, k, COMPOUNDS).is_some();
+            let direction = before.is_some_and(|b| DIRECTION_WORDS.contains(&b.text.as_str()));
             let field_value = t.sep.contains(':') && cue_ends_at(&toks, k, OTHER_FIELD_CUES);
-            if (t.is_capitalized() || t.is_all_caps()) && !capital_before && !capital_after && !compound && !field_value {
-                out.push(LoneWord { page, word: t.word, chars: t.chars.clone(), text: t.text.clone() });
+            if (t.is_capitalized() || t.is_all_caps()) && !capital_before && !capital_after && !compound && !field_value && !direction {
+                let spans = merge_spans(std::iter::once((page, t.word, t.chars.clone())));
+                out.push(mention_from_spans(text, spans));
             }
         }
     }
     out
 }
 
+/// Chữ (viết thường, nguyên dấu) đứng trước tên phương hướng, vùng ("miền Nam", "phía Bắc").
+const DIRECTION_WORDS: &[&str] = &["miền", "phía", "hướng", "vùng"];
+
 /// Từ chỉ quan hệ (nguyên dấu) đứng trước tên gọi viết hoa đầu câu ("Bố Thành").
 const RELATIVES: &[&str] = &["bố", "mẹ", "cha", "vợ", "chồng", "con"];
 
 /// Từ ghép (bỏ dấu) mở đầu bằng một chữ hay làm tên người: viết hoa ở đầu câu
 /// thì không phải tên gọi.
-const COMPOUNDS: &[&str] = &[
-    "thanh pho", "thanh vien", "thanh lap", "thanh toan", "thanh khan", "thanh ly", "an ninh", "an toan", "an phi",
-    "binh thuong", "binh dang", "hoa giai", "hoa binh", "phuc tham", "loi dung", "loi ich", "tam ly", "nam gioi",
-    "hai quan", "minh bach", "quang cao", "dung cu", "hung khi", "nghia vu", "tien an", "tien su", "trung binh",
-    "trung tam", "trung thuc", "chinh quyen", "chinh sach", "kim loai", "cong an", "cong ty", "cong dan",
+const COMPOUNDS: &[&[&str]] = &[
+    &["thanh", "pho"], &["thanh", "vien"], &["thanh", "lap"], &["thanh", "toan"], &["thanh", "khan"],
+    &["thanh", "ly"], &["an", "ninh"], &["an", "toan"], &["an", "phi"], &["binh", "thuong"], &["binh", "dang"],
+    &["hoa", "giai"], &["hoa", "binh"], &["phuc", "tham"], &["loi", "dung"], &["loi", "ich"], &["tam", "ly"],
+    &["nam", "gioi"], &["hai", "quan"], &["minh", "bach"], &["quang", "cao"], &["dung", "cu"], &["hung", "khi"],
+    &["nghia", "vu"], &["tien", "an"], &["tien", "su"], &["trung", "binh"], &["trung", "tam"], &["trung", "thuc"],
+    &["chinh", "quyen"], &["chinh", "sach"], &["kim", "loai"], &["cong", "an"], &["cong", "ty"], &["cong", "dan"],
 ];
 
 // ---------------------------------------------------------------------------
@@ -454,7 +454,8 @@ const TITLES: &[&[&str]] = &[
 ];
 
 /// Từ xưng hô (viết thường, nguyên dấu) đứng trước tên người giữa câu. Viết hoa
-/// thì không nhận, vì "Anh" đầu câu có thể là tên.
+/// thì không mở đầu một tên mới, vì "Anh" đầu câu có thể là tên; nhưng đứng trước
+/// một Tên gọi ("Anh Thanh") thì vẫn được.
 const KINSHIP: &[&str] = &["anh", "chị", "em", "cháu", "ông", "bà", "cô", "chú", "bác", "cậu", "dì"];
 
 /// Tên đứng ngay trước token `i` ("Nguyễn Văn A, sinh năm"): cho phép tên một

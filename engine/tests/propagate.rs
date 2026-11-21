@@ -131,7 +131,7 @@ fn a_misread_full_name_matching_two_people_needs_review_but_exact_spellings_stay
 }
 
 #[test]
-fn other_types_spread_by_their_whole_value_numbers_exactly_and_birth_dates_not_at_all() {
+fn other_types_propagate_by_their_whole_value_numbers_exactly_and_birth_dates_not_at_all() {
     let mut case = case(&[
         "Điện thoại: 0912345678; còn số 0912345679 là của người khác. Sinh năm 1990.",
         "Gọi 0912345678 nhiều lần; trú tại thôn Đông, xã Tân Lập; về thôn Đông, xã Tân Lập; năm 1990 đã",
@@ -162,7 +162,7 @@ fn a_suggested_lone_given_name_joins_the_one_person_with_that_full_name() {
 }
 
 #[test]
-fn a_mention_the_user_removed_is_not_spread_to_again() {
+fn a_mention_the_user_removed_is_not_propagated_to_again() {
     let mut case = case(&["Bị cáo: Lê Văn Bình; Bình thường thì Bình đi làm."]);
     let binh = add_first(&mut case, "Lê Văn Bình", Person);
     case.propagate();
@@ -175,7 +175,7 @@ fn a_mention_the_user_removed_is_not_spread_to_again() {
 }
 
 #[test]
-fn one_word_names_spread_only_as_capitalised_lone_words_with_exact_diacritics() {
+fn one_word_names_propagate_only_as_capitalised_lone_words_with_exact_diacritics() {
     let mut case = case(&["Bị cáo: Hiện; ông Trọng đến. Điện thoại của Hiện ở trong túi, điện thoại của trọng tài."]);
     let hien = add_first(&mut case, "Hiện", Person);
     let trong = add_first(&mut case, "Trọng", Person);
@@ -187,7 +187,7 @@ fn one_word_names_spread_only_as_capitalised_lone_words_with_exact_diacritics() 
 }
 
 #[test]
-fn short_values_and_matches_with_other_capitalisation_do_not_spread() {
+fn short_values_and_matches_with_other_capitalisation_do_not_propagate() {
     let mut case = case(&[
         "Quyết định số 15 ngày 15 tháng 3; sinh tại Hà Nội; Công an xã Tân Lập; vì xã hội và xã tân lập;",
         "về Hà Nội ngày 15; Công an xã Tân Lập đến.",
@@ -201,4 +201,70 @@ fn short_values_and_matches_with_other_capitalisation_do_not_spread() {
     assert_eq!(mentions_of(&case, number), ["15"]);
     assert_eq!(mentions_of(&case, city), ["Hà Nội"]);
     assert_eq!(mentions_of(&case, ward), ["xã Tân Lập", "xã Tân Lập"]);
+}
+
+#[test]
+fn a_second_person_with_the_same_given_name_flags_given_names_already_assigned() {
+    let mut case = case(&["Bị cáo Nguyễn Văn Hùng; Hùng khai.", "Bị hại Trần Mạnh Hùng; Hùng đến."]);
+    let nguyen = add_first(&mut case, "Nguyễn Văn Hùng", Person);
+    case.propagate();
+    assert_eq!(flagged(&case, nguyen), [("Nguyễn Văn Hùng".into(), false), ("Hùng".into(), false), ("Hùng".into(), false)]);
+
+    add_first(&mut case, "Trần Mạnh Hùng", Person);
+    case.propagate();
+
+    assert!(flagged(&case, nguyen).iter().filter(|(t, _)| t == "Hùng").all(|(_, review)| *review), "{:?}", flagged(&case, nguyen));
+}
+
+#[test]
+fn a_confirmed_given_name_stays_confirmed_when_propagating_again() {
+    let mut case = case(&["Bị cáo Nguyễn Văn Hùng gặp Trần Mạnh Hùng.", "Hùng bỏ chạy."]);
+    add_first(&mut case, "Nguyễn Văn Hùng", Person);
+    let tran = add_first(&mut case, "Trần Mạnh Hùng", Person);
+    case.propagate();
+    case.mark_reviewed(engine::MentionRef { entity: tran, index: 1 }).unwrap();
+
+    case.propagate();
+
+    assert_eq!(flagged(&case, tran), [("Trần Mạnh Hùng".into(), false), ("Hùng".into(), false)]);
+}
+
+#[test]
+fn search_results_the_user_declined_are_not_propagated_to() {
+    let mut case = case(&["Nguyễn Văn Hùng và Nguyễn Văn Hưng."]);
+    let opts = engine::SearchOptions { ignore_diacritics: true, ocr_tolerant: false };
+    let mut hits = case.search("Nguyễn Văn Hùng", opts).into_iter().map(|r| r.mention);
+    let (first, second) = (hits.next().unwrap(), hits.next().unwrap());
+    case.decline(vec![second]);
+    let hung = case.add_mentions(Target::New { entity_type: Person, value: first.text.clone() }, vec![first]).unwrap();
+
+    case.propagate();
+
+    assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng"]);
+}
+
+#[test]
+fn a_kept_or_relabelled_lone_given_name_is_not_absorbed() {
+    let mut case = case(&["Bị cáo: Nguyễn Văn Hùng;", "anh Hùng về; ông Tuấn và Nguyễn Anh Tuấn."]);
+    let s = engine::suggest(case.text());
+    case.apply_suggestions(s);
+    let id = |case: &Case, v: &str| case.entities().into_iter().find(|e| e.value == v).unwrap().id;
+    case.set_kept(id(&case, "Hùng"), true).unwrap();
+    case.set_custom_label(id(&case, "Tuấn"), Some("Anh T")).unwrap();
+    add_first(&mut case, "Nguyễn Anh Tuấn", Person);
+
+    case.propagate();
+
+    let values: Vec<_> = case.entities().into_iter().map(|e| e.value).collect();
+    assert!(values.contains(&"Hùng".to_string()) && values.contains(&"Tuấn".to_string()), "{values:?}");
+}
+
+#[test]
+fn a_compass_direction_is_not_a_given_name() {
+    let mut case = case(&["Bị cáo: Lê Văn Nam; về miền Nam rồi đi phía Nam; Nam khai."]);
+    let nam = add_first(&mut case, "Lê Văn Nam", Person);
+
+    case.propagate();
+
+    assert_eq!(mentions_of(&case, nam), ["Lê Văn Nam", "Nam"]);
 }

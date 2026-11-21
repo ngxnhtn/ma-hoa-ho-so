@@ -102,9 +102,7 @@ fn load_and_start_ocr(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult
             Ok(text) => {
                 let mut case = Case::new(text);
                 if suggest {
-                    let suggestions = engine::suggest(case.text());
-                    case.apply_suggestions(suggestions);
-                    case.propagate();
+                    case.suggest_and_propagate();
                 }
                 s.case = Some(case);
                 None
@@ -191,7 +189,7 @@ struct MentionView {
 struct CaseView {
     entities: Vec<EntityView>,
     regions: Vec<LabeledRegion>,
-    kept_regions: Vec<RedactionRegion>,
+    kept_regions: Vec<LabeledRegion>,
 }
 
 fn view(case: &Case) -> CaseView {
@@ -219,6 +217,14 @@ fn view(case: &Case) -> CaseView {
         })
         .collect();
     CaseView { entities, regions: case.redaction_plan(&[]).regions, kept_regions: case.kept_regions() }
+}
+
+/// Sửa Hồ sơ rồi trả về màn Duyệt mới.
+fn change(session: &Session, f: impl FnOnce(&mut Case) -> engine::Result<()>) -> CmdResult<CaseView> {
+    with_case(session, |c| {
+        f(c).map_err(to_message)?;
+        Ok(view(c))
+    })
 }
 
 fn with_case<T>(session: &Session, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {
@@ -253,13 +259,18 @@ fn search(query: String, options: SearchOptions, session: State<Session>) -> Cmd
 }
 
 #[tauri::command]
+/// `declined`: các kết quả tìm kiếm người dùng đã bỏ chọn, để Lan truyền không gắn vào đó.
 fn add_mentions(
     target: Target,
     mentions: Vec<Mention>,
     details: Option<NewEntityDetails>,
+    declined: Option<Vec<Mention>>,
     session: State<Session>,
 ) -> CmdResult<CaseView> {
-    with_case(&session, |c| attach(c, target, details, |c, t| c.add_mentions(t, mentions)))
+    with_case(&session, |c| {
+        c.decline(declined.unwrap_or_default());
+        attach(c, target, details, |c, t| c.add_mentions(t, mentions))
+    })
 }
 
 /// Gắn một Vùng che vẽ tay vào Thực thể.
@@ -309,36 +320,24 @@ fn attach(
 /// Gộp Thực thể `from` vào `into`.
 #[tauri::command]
 fn merge_entities(from: EntityId, into: EntityId, session: State<Session>) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        c.merge(from, into).map_err(to_message)?;
-        Ok(view(c))
-    })
+    change(&session, |c| c.merge(from, into))
 }
 
 /// Tách các Lần nhắc ở vị trí `indices` của Thực thể `id` thành Thực thể mới.
 #[tauri::command]
 fn split_entity(id: EntityId, indices: Vec<usize>, session: State<Session>) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        c.split(id, &indices).map_err(to_message)?;
-        Ok(view(c))
-    })
+    change(&session, |c| c.split(id, &indices).map(|_| ()))
 }
 
 #[tauri::command]
 fn set_entity_type(id: EntityId, entity_type: EntityType, session: State<Session>) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        c.set_entity_type(id, entity_type).map_err(to_message)?;
-        Ok(view(c))
-    })
+    change(&session, |c| c.set_entity_type(id, entity_type))
 }
 
 /// Xác nhận một Lần nhắc Cần duyệt đúng là của Thực thể đó.
 #[tauri::command]
 fn mark_reviewed(at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        c.mark_reviewed(at).map_err(to_message)?;
-        Ok(view(c))
-    })
+    change(&session, |c| c.mark_reviewed(at))
 }
 
 #[tauri::command]

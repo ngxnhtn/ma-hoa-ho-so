@@ -183,13 +183,16 @@ pub struct Case {
     next_id: u64,
     /// Vị trí các Lần nhắc Cần duyệt.
     needs_review: BTreeSet<Position>,
+    /// Vị trí các Lần nhắc người dùng đã quyết định thuộc Thực thể nào (xác nhận,
+    /// tách): Lan truyền không gắn lại cờ Cần duyệt cho chúng.
+    confirmed: BTreeSet<Position>,
     /// Lần nhắc người dùng đã bỏ: lan truyền không gắn lại vào chỗ đó.
     rejected: Vec<Mention>,
 }
 
 impl Case {
     pub fn new(text: DocumentText) -> Self {
-        Self { text: text.normalized(), entities: Vec::new(), next_id: 1, needs_review: BTreeSet::new(), rejected: Vec::new() }
+        Self { text: text.normalized(), entities: Vec::new(), next_id: 1, needs_review: BTreeSet::new(), confirmed: BTreeSet::new(), rejected: Vec::new() }
     }
 
     /// Văn bản OCR của Tài liệu (dạng NFC).
@@ -281,12 +284,26 @@ impl Case {
         }
     }
 
-    /// Vùng che của các Lần nhắc thuộc Thực thể Giữ lại (để đánh dấu khi Duyệt, không che).
-    pub fn kept_regions(&self) -> Vec<RedactionRegion> {
+    /// Đề xuất của nhận diện bằng luật thành Thực thể, rồi Lan truyền: như khi
+    /// mở Tài liệu với "Tự đề xuất khi mở".
+    pub fn suggest_and_propagate(&mut self) {
+        let suggestions = crate::suggest(&self.text);
+        self.apply_suggestions(suggestions);
+        self.propagate();
+    }
+
+    /// Vùng che của các Lần nhắc thuộc Thực thể Giữ lại (để đánh dấu khi Duyệt,
+    /// không che), kèm Lần nhắc sở hữu, không có Nhãn.
+    pub fn kept_regions(&self) -> Vec<LabeledRegion> {
         self.entities
             .iter()
             .filter(|e| e.kept)
-            .flat_map(|e| e.mentions.iter().flat_map(|m| m.regions.iter().copied()))
+            .flat_map(|e| {
+                e.mentions.iter().enumerate().flat_map(move |(index, m)| {
+                    let mention = Some(MentionRef { entity: e.id, index });
+                    m.regions.iter().map(move |r| LabeledRegion { region: *r, label: None, mention })
+                })
+            })
             .collect()
     }
 
@@ -314,6 +331,10 @@ impl Case {
         let category = category.trim();
         self.entity_mut(id)?.category = (!category.is_empty()).then(|| category.to_string());
         Ok(())
+    }
+
+    fn index_of(&self, id: EntityId) -> Result<usize> {
+        self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))
     }
 
     fn entity_mut(&mut self, id: EntityId) -> Result<&mut Entity> {
@@ -382,7 +403,7 @@ impl Case {
 
     /// Bỏ một Lần nhắc; Thực thể không còn Lần nhắc nào thì bị bỏ theo.
     pub fn remove_mention(&mut self, at: MentionRef) -> Result<()> {
-        let i = self.entities.iter().position(|e| e.id == at.entity).ok_or(Error::UnknownEntity(at.entity))?;
+        let i = self.index_of(at.entity)?;
         let e = &mut self.entities[i];
         if at.index >= e.mentions.len() {
             return Err(Error::InvalidMention);
@@ -402,12 +423,25 @@ impl Case {
         self.reject(removed);
     }
 
+    /// Các chỗ người dùng không muốn gắn (kết quả tìm kiếm đã bỏ chọn): Lan
+    /// truyền không gắn vào đó.
+    pub fn decline(&mut self, mentions: Vec<Mention>) {
+        self.rejected.extend(mentions);
+    }
+
     /// Ghi nhớ các Lần nhắc người dùng đã bỏ, và bỏ cờ Cần duyệt của chúng.
     fn reject(&mut self, mentions: Vec<Mention>) {
-        for m in &mentions {
-            self.needs_review.remove(&self.position(m));
-        }
+        self.forget_review(&mentions);
         self.rejected.extend(mentions);
+    }
+
+    /// Bỏ cờ Cần duyệt và dấu đã xác nhận của các Lần nhắc.
+    fn forget_review(&mut self, mentions: &[Mention]) {
+        for m in mentions {
+            let at = self.position(m);
+            self.needs_review.remove(&at);
+            self.confirmed.remove(&at);
+        }
     }
 
     /// Các Thực thể theo Loại, rồi theo số Nhãn. Nhãn đánh số theo thứ tự xuất
@@ -477,22 +511,24 @@ impl Case {
 
     fn attach(&mut self, target: Target, mentions: Vec<Mention>) -> Result<EntityId> {
         let index = match target {
-            Target::Existing(id) => {
-                self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))?
-            }
+            Target::Existing(id) => self.index_of(id)?,
             Target::New { entity_type, value } => {
                 self.insert(entity_type, value, Vec::new(), Origin::User);
                 self.entities.len() - 1
             }
         };
+        self.add_in_order(index, mentions);
+        let id = self.entities[index].id;
+        self.entities.retain(|e| !e.mentions.is_empty());
+        Ok(id)
+    }
+
+    /// Thêm các Lần nhắc vào Thực thể thứ `index`, giữ thứ tự đọc.
+    fn add_in_order(&mut self, index: usize, mentions: Vec<Mention>) {
         let mut all = std::mem::take(&mut self.entities[index].mentions);
         all.extend(mentions);
         all.sort_by_key(|m| self.position(m));
-        let entity = &mut self.entities[index];
-        entity.mentions = all;
-        let id = entity.id;
-        self.entities.retain(|e| !e.mentions.is_empty());
-        Ok(id)
+        self.entities[index].mentions = all;
     }
 
     /// Thêm Thực thể mới (chưa Giữ lại, chưa có Tên loại hay Nhãn tuỳ chỉnh) và

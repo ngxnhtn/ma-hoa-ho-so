@@ -36,8 +36,8 @@ Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi
 Một lần Thực thể xuất hiện trong văn bản của Tài liệu, ví dụ một họ tên đầy đủ hoặc chỉ tên gọi.
 _Avoid_: occurrence, match
 
-**Tên gọi** (`given name`):
-Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Chỉ được coi là Lần nhắc của một người khi Hồ sơ có đúng một người mang tên gọi đó; nhiều người trùng tên gọi thì Lần nhắc đó **Cần duyệt**.
+**Tên gọi**:
+Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Hồ sơ có đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc thuộc người được nhắc gần nhất phía trước và **Cần duyệt**.
 _Avoid_: tên ngắn, tên riêng
 
 **Lan truyền** (`propagate`):
@@ -59,7 +59,7 @@ _Avoid_: nhãn riêng, alias
 Nhãn không bao giờ bị đánh số lại: Nhãn người dùng đã sửa tay, và mọi Nhãn đã từng xuất trong một Bản đã che. Các Nhãn còn lại được đánh số theo thứ tự xuất hiện đầu tiên, tiếp sau số lớn nhất đã ghim.
 
 **Cần duyệt** (`NeedsReview`):
-Cờ trên Lần nhắc hoặc trang mà phần mềm không chắc chắn (gom Thực thể mơ hồ, độ tin cậy OCR thấp), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc chuyển Lần nhắc sang Thực thể khác (gộp, tách).
+Cờ trên Lần nhắc hoặc trang mà phần mềm không chắc chắn (gom Thực thể mơ hồ, độ tin cậy OCR thấp), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.
 
 **Giữ lại** (`Kept`):
 Trạng thái của một Thực thể được người duyệt chọn không che (ví dụ tên thẩm phán). Mặc định mọi Thực thể đều bị che.

@@ -266,9 +266,9 @@ export function App() {
   }
 
   /** Gắn Lần nhắc vào Thực thể và nhớ Thực thể đó là "vừa dùng". */
-  async function addAndRemember(target: Target, mentions: Mention[], details?: NewEntityDetails) {
+  async function addAndRemember(target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]) {
     const before = new Set(caseState.entities.map((e) => e.id));
-    const view = await addMentions(target, mentions, details);
+    const view = await addMentions(target, mentions, details, declined);
     setCase(view);
     const used = "Existing" in target ? target.Existing : view.entities.find((e) => !before.has(e.id))?.id;
     if (used !== undefined) setRecent((r) => [used, ...r.filter((x) => x !== used)].slice(0, 20));
@@ -370,7 +370,7 @@ export function App() {
                 regions={onPage}
                 entityRegions={caseState.regions.filter((r) => r.region.page === page)}
                 hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
-                keptRegions={caseState.kept_regions.filter((r) => r.page === page)}
+                keptRegions={caseState.kept_regions.filter((r) => r.region.page === page)}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}

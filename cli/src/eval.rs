@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use engine::{
     Case, DocumentText, Engine, GroundTruth, Mention, OcrEngine, Scorecard, Suggestion, TypeScore, document_sibling,
-    ground_truth_path, is_redacted_output, misses, score, suggest,
+    ground_truth_path, is_redacted_output, misses, score,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +23,7 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses:
             .with_context(|| truth_path.display().to_string())?;
         let text = ocr_cached(engine, ocr, &pdf)?.normalized();
         let truth = truth.clipped_to_words(&text);
-        let suggestions = suggested_and_spread(text.clone());
+        let suggestions = suggested_and_propagated(text.clone());
         let card = score(&truth, &suggestions);
         println!("== {name}");
         print_table(&card);
@@ -40,13 +40,11 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses:
     Ok(())
 }
 
-/// Đề xuất như khi mở Tài liệu trong app: Đề xuất của luật, rồi lan truyền.
+/// Đề xuất như khi mở Tài liệu trong app: Đề xuất của luật, rồi Lan truyền.
 /// Mỗi Lần nhắc của mỗi Thực thể là một Đề xuất để chấm.
-fn suggested_and_spread(text: DocumentText) -> Vec<Suggestion> {
+fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
     let mut case = Case::new(text);
-    let s = suggest(case.text());
-    case.apply_suggestions(s);
-    case.propagate();
+    case.suggest_and_propagate();
     case.entities()
         .into_iter()
         .flat_map(|e| {

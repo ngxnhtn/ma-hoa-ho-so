@@ -18,7 +18,8 @@ interface Props {
   entityTypes: EntityTypeInfo[];
   entities: EntityView[];
   onSearch(query: string, options: SearchOptions): Promise<SearchResult[]>;
-  onApply(target: Target, mentions: Mention[], details?: NewEntityDetails): Promise<void>;
+  /** `declined`: kết quả chưa thuộc Thực thể nào mà người dùng đã bỏ chọn. */
+  onApply(target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]): Promise<void>;
   /** Kết quả đang hiển thị (để tô trên trang) và bấm vào một kết quả. */
   onResults(results: SearchResult[]): void;
   /** Yêu cầu tìm từ nơi khác (ví dụ "Tìm mọi chỗ giống thế này" khi bôi đen). */
@@ -54,7 +55,8 @@ export function SearchPanel(p: Props) {
   async function apply(target: Target, details?: NewEntityDetails) {
     const mentions = results.filter((_, i) => chosen.has(i)).map((r) => r.mention);
     if (mentions.length === 0) return;
-    await p.onApply(target, mentions, details);
+    const declined = results.filter((r, i) => !chosen.has(i) && r.taken_by === null).map((r) => r.mention);
+    await p.onApply(target, mentions, details, declined);
     setMessage(`Đã che ${mentions.length} Lần nhắc.`);
     show([]);
     setChosen(new Set());

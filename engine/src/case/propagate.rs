@@ -2,7 +2,6 @@
 //! Tài liệu, chịu lỗi OCR.
 
 use super::{Case, Entity, EntityId, Origin, Position};
-use crate::search::{mention_from_spans, merge_spans};
 use crate::suggest::lone_capitalized_words;
 use crate::{EntityType, Mention, SearchOptions, search};
 
@@ -24,6 +23,25 @@ impl Case {
         self.apply_claims(claims);
         let claims = self.given_name_claims();
         self.apply_claims(claims);
+        self.flag_shared_given_names();
+    }
+
+    /// Tên gọi đứng riêng của Người mà nay nhiều người cùng mang (ví dụ người
+    /// dùng vừa tạo thêm một "… Hùng"): Cần duyệt, trừ chỗ người dùng đã quyết định.
+    fn flag_shared_given_names(&mut self) {
+        let people = self.people_by_given_name();
+        let shared = |word: &str| people.iter().filter(|(_, g)| g == word).count() > 1;
+        let mut flagged = Vec::new();
+        for e in self.entities.iter().filter(|e| e.entity_type == EntityType::Person) {
+            for m in &e.mentions {
+                let word = m.text.trim().to_lowercase();
+                let at = self.position(m);
+                if !word.contains(char::is_whitespace) && shared(&word) && !self.confirmed.contains(&at) {
+                    flagged.push(at);
+                }
+            }
+        }
+        self.needs_review.extend(flagged);
     }
 
     /// Mọi Người, kèm tên gọi (chữ cuối, viết thường).
@@ -49,9 +67,12 @@ impl Case {
     /// tên gọi đứng riêng.
     fn absorb_lone_given_names(&mut self) -> Vec<Claim> {
         let people = self.full_name_holders();
+        // Thực thể người dùng đã đụng tới (Giữ lại, Nhãn tuỳ chỉnh) thì để nguyên.
         let lone = |e: &Entity| {
             e.entity_type == EntityType::Person
                 && e.origin == Origin::Suggestion
+                && !e.kept
+                && e.custom_label.is_none()
                 && e.value.split_whitespace().count() == 1
                 && people.iter().any(|(id, g)| *id != e.id && *g == e.value.to_lowercase())
         };
@@ -74,7 +95,7 @@ impl Case {
     fn full_value_claims(&self) -> Vec<Claim> {
         // Mỗi chỗ khớp: các Thực thể khớp, và Thực thể khớp đúng chữ (nếu có).
         let mut places: Vec<(Mention, Vec<EntityId>, Option<EntityId>)> = Vec::new();
-        for e in self.entities.iter().filter(|e| spreads_by_value(e)) {
+        for e in self.entities.iter().filter(|e| propagates_by_value(e)) {
             // Số (điện thoại, giấy tờ…) phải khớp đúng: sai một chữ số là số khác.
             let numeric = e.value.chars().any(|c| c.is_ascii_digit());
             let opts = SearchOptions { ignore_diacritics: true, ocr_tolerant: !numeric };
@@ -112,11 +133,9 @@ impl Case {
         let people = self.people_by_given_name();
         lone_capitalized_words(&self.text)
             .into_iter()
-            .filter(|w| people.iter().any(|(_, g)| *g == w.text.to_lowercase()))
-            .map(|w| {
-                let given = w.text.to_lowercase();
-                let mention = mention_from_spans(&self.text, merge_spans(std::iter::once((w.page, w.word, w.chars))));
-                self.given_name_claim(&people, &given, mention)
+            .filter_map(|mention| {
+                let given = mention.text.to_lowercase();
+                people.iter().any(|(_, g)| *g == given).then(|| self.given_name_claim(&people, &given, mention))
             })
             .collect()
     }
@@ -151,17 +170,13 @@ impl Case {
             if taken || self.rejected.iter().any(|r| self.same_place(r, &c.mention)) {
                 continue;
             }
-            let Some(i) = self.entities.iter().position(|e| e.id == c.entity) else { continue };
+            let Ok(i) = self.index_of(c.entity) else { continue };
             if c.needs_review {
                 self.needs_review.insert(self.position(&c.mention));
             }
-            self.entities[i].mentions.push(c.mention);
+            self.add_in_order(i, vec![c.mention]);
         }
-        for i in 0..self.entities.len() {
-            let mut mentions = std::mem::take(&mut self.entities[i].mentions);
-            mentions.sort_by_key(|m| self.position(m));
-            self.entities[i].mentions = mentions;
-        }
+
     }
 }
 
@@ -177,7 +192,7 @@ fn same_words(a: &str, b: &str) -> bool {
 /// người có thể trùng ngày); Người chỉ có một chữ (đi theo đường tên gọi, vì tìm
 /// chịu lỗi thì "Hiện" khớp cả "điện"); Địa chỉ dưới ba chữ ("Hà Nội" có ở khắp
 /// nơi); giá trị dưới bốn ký tự ("15").
-fn spreads_by_value(e: &Entity) -> bool {
+fn propagates_by_value(e: &Entity) -> bool {
     let words = e.value.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
     let chars = e.value.chars().filter(|c| c.is_alphanumeric()).count();
     let enough_words = match e.entity_type {

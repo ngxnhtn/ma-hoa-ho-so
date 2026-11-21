@@ -1,4 +1,4 @@
-//! Gộp, tách, đổi Loại Thực thể và bỏ cờ Cần duyệt khi Duyệt.
+//! Gộp, tách, đổi Loại thực thể và bỏ cờ Cần duyệt khi Duyệt.
 
 mod common;
 
@@ -91,4 +91,24 @@ fn bad_indices_and_unknown_entities_are_rejected() {
     assert!(case.merge(EntityId(99), an).is_err());
     assert!(case.set_entity_type(EntityId(99), Address).is_err());
     assert!(case.mark_reviewed(MentionRef { entity: an, index: 5 }).is_err());
+}
+
+#[test]
+fn merging_keeps_flags_that_nobody_resolved() {
+    let mut case = case(&["Bị cáo Nguyễn Văn Hùng gặp bị hại Trần Mạnh Hùng.", "Hùng bỏ chạy; Mạnh Hùng ngã."]);
+    let first = |case: &Case, q: &str| case.search(q, EXACT).into_iter().next().unwrap().mention;
+    for q in ["Nguyễn Văn Hùng", "Trần Mạnh Hùng"] {
+        let m = first(&case, q);
+        case.add_mentions(engine::Target::New { entity_type: Person, value: q.into() }, vec![m]).unwrap();
+    }
+    case.propagate();
+    let id = |case: &Case, v: &str| case.entities().into_iter().find(|e| e.value == v).unwrap().id;
+    let m = case.search("Mạnh Hùng", EXACT).into_iter().find(|r| r.taken_by.is_none()).unwrap().mention;
+    let duplicate = case.add_mentions(engine::Target::New { entity_type: Person, value: "Mạnh Hùng".into() }, vec![m]).unwrap();
+
+    case.merge(id(&case, "Trần Mạnh Hùng"), duplicate).unwrap();
+
+    let e = case.entities().into_iter().find(|e| e.id == duplicate).unwrap();
+    let flags: Vec<_> = e.mentions.iter().map(|m| m.text.as_str()).zip(e.needs_review).collect();
+    assert!(flags.contains(&("Hùng", true)), "{flags:?}");
 }
