@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine::{
-    Case, EntityId, EntityType, Engine, LabeledRegion, Mention, PageInfo, RedactionPlan, RedactionRegion,
-    SearchOptions, SearchResult, Target, Tesseract,
+    Case, EntityId, EntityType, Engine, GroundTruth, LabeledRegion, Mention, MentionRef, PageInfo, RedactionPlan,
+    RedactionRegion, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -19,6 +19,8 @@ struct Session(Mutex<SessionState>);
 
 #[derive(Default)]
 struct SessionState {
+    /// Đường dẫn Tài liệu đang mở.
+    path: Option<PathBuf>,
     pdf: Option<Arc<Vec<u8>>>,
     /// Tăng mỗi lần mở Tài liệu, để bỏ kết quả OCR của Tài liệu cũ.
     generation: u64,
@@ -69,6 +71,7 @@ fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: 
         s.cancel_ocr.store(true, Ordering::SeqCst);
         s.cancel_ocr = cancel.clone();
         s.generation += 1;
+        s.path = Some(path.clone());
         s.pdf = Some(pdf.clone());
         s.case = None;
         s.generation
@@ -177,6 +180,59 @@ fn add_mentions(target: Target, mentions: Vec<Mention>, session: State<Session>)
     })
 }
 
+/// Gắn một Vùng che vẽ tay vào Thực thể.
+#[tauri::command]
+fn add_region(target: Target, region: RedactionRegion, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.add_region(target, region).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+#[tauri::command]
+fn remove_mention(at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.remove_mention(at).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+#[tauri::command]
+fn default_ground_truth_path(input: PathBuf) -> PathBuf {
+    engine::ground_truth_path(&input)
+}
+
+fn document_name(path: &std::path::Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Lưu các Thực thể của Hồ sơ thành dữ liệu chuẩn của Tài liệu đang mở.
+#[tauri::command]
+fn save_ground_truth(output: PathBuf, session: State<Session>) -> CmdResult<()> {
+    let s = session.0.lock().unwrap();
+    let path = s.path.as_ref().ok_or(NO_DOCUMENT)?;
+    let case = s.case.as_ref().ok_or(NO_CASE)?;
+    let json = serde_json::to_vec_pretty(&case.ground_truth(&document_name(path))).map_err(to_message)?;
+    std::fs::write(output, json).map_err(to_message)
+}
+
+/// Mở dữ liệu chuẩn của Tài liệu đang mở để sửa tiếp (thay các Thực thể hiện có).
+#[tauri::command]
+fn open_ground_truth(input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
+    let truth: GroundTruth = serde_json::from_slice(&std::fs::read(&input).map_err(to_message)?)
+        .map_err(|e| format!("dữ liệu chuẩn không hợp lệ: {e}"))?;
+    let mut s = session.0.lock().unwrap();
+    let current = document_name(s.path.as_ref().ok_or(NO_DOCUMENT)?);
+    if truth.document != current {
+        return Err(format!("đây là dữ liệu chuẩn của {}, không phải của {current}", truth.document));
+    }
+    let case = s.case.as_ref().ok_or(NO_CASE)?;
+    let reopened = Case::from_ground_truth(case.text().clone(), &truth);
+    let v = view(&reopened);
+    s.case = Some(reopened);
+    Ok(v)
+}
+
 #[tauri::command]
 fn remove_entity(id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     with_case(&session, |c| {
@@ -240,7 +296,12 @@ fn main() {
             case_view,
             search,
             add_mentions,
+            add_region,
+            remove_mention,
             remove_entity,
+            default_ground_truth_path,
+            save_ground_truth,
+            open_ground_truth,
             default_output_path,
             export_redacted
         ])

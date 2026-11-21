@@ -1,0 +1,39 @@
+# Đánh dấu dữ liệu chuẩn
+
+Dữ liệu chuẩn là danh sách **mọi** Thực thể cần che trong một Tài liệu, cùng **mọi** Lần nhắc của chúng. Đây là thước đo cho nhận diện tự động (`hoso eval`), nên cần đầy đủ và chính xác hơn mức một lần Duyệt bình thường. File nằm cạnh Tài liệu (`pdfs/<tên>.truth.json`) và không bao giờ được commit.
+
+## Đánh dấu những gì
+
+Đánh dấu mọi thứ phần mềm **nên che theo mặc định**:
+
+- **Người**: kể cả người tiến hành tố tụng (thẩm phán, hội thẩm, thư ký, kiểm sát viên…), vì mặc định là che hết rồi bỏ che khi Duyệt.
+- **Địa chỉ**: cả cụm, kể cả tỉnh/thành.
+- **Giấy tờ**: CCCD/CMND/hộ chiếu, số giam.
+- **Ngày sinh**: cả "sinh năm".
+- **Liên lạc, Biển số, Tài khoản, Tổ chức** (tổ chức của đương sự).
+
+Không đánh dấu: số bản án/thụ lý/quyết định, ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
+
+Mỗi Thực thể chỉ đánh dấu một lần, với mọi Lần nhắc gắn vào cùng một Thực thể. Ví dụ "Khuất Văn T", "bị cáo T" và tên bị OCR đọc sai đều thuộc cùng một Người. Như vậy bộ đo kiểm tra được cả việc gom Thực thể (ticket 05).
+
+## Cách làm trong app
+
+1. Mở Tài liệu, chờ OCR xong.
+2. **Tìm để che**: gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Loại) hoặc Thực thể có sẵn.
+3. **Chỗ OCR đọc sai quá xa** (không tìm được): kéo chuột vẽ Vùng che, rồi ở cột phải "Gắn Vùng che" vào Thực thể.
+4. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, chọn "Bỏ Lần nhắc này".
+5. Xem lại từng trang, rồi bấm **Dữ liệu chuẩn → Lưu…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
+6. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **Dữ liệu chuẩn → Mở để sửa…**.
+
+## Đo
+
+```sh
+PDFIUM_LIB_DIR=vendor/pdfium/lib TESSDATA_DIR=vendor/tessdata cargo run -q -p hoso -- eval pdfs
+```
+
+Kiểm tra rò rỉ một Bản đã che:
+
+```sh
+PDFIUM_LIB_DIR=vendor/pdfium/lib TESSDATA_DIR=vendor/tessdata \
+  cargo run -q -p hoso -- verify pdfs/<tên>_da-che.pdf --values pdfs/<tên>.truth.json
+```

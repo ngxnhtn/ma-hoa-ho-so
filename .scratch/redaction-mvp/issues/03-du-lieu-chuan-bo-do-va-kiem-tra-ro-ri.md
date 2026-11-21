@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** in-progress (chờ người dùng đánh dấu dữ liệu chuẩn cho 6 file)
 
 - [ ] Ground truth cho 6 file đã được người dùng duyệt
 - [ ] `cli eval` in bảng độ phủ/độ chính xác theo Loại; chạy được trên cả thư mục

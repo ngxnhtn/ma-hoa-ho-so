@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::mention_from_spans;
-use crate::{DocumentText, Error, Mention, RedactionRegion, Result, SearchOptions, label, search};
+use crate::text::word_core;
+use crate::{
+    DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, TruthEntity, label, search,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -78,19 +81,24 @@ pub struct LabeledEntity {
     pub mentions: Vec<Mention>,
 }
 
+/// Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc (theo thứ tự đọc).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MentionRef {
+    pub entity: EntityId,
+    pub index: usize,
+}
+
 #[derive(Debug, Clone)]
 struct Entity {
     id: EntityId,
     entity_type: EntityType,
     value: String,
+    /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
 }
 
-impl Entity {
-    fn first_appearance(&self) -> (usize, usize, usize) {
-        self.mentions.iter().map(Mention::reading_position).min().unwrap_or((usize::MAX, usize::MAX, 0))
-    }
-}
+/// Vị trí trong thứ tự đọc: (trang, chỉ số từ, ký tự).
+type Position = (usize, usize, usize);
 
 /// Lề quanh khung OCR của Lần nhắc: che thừa một chút để không lộ mép chữ, dấu.
 const MENTION_PADDING_PT: f32 = 1.0;
@@ -107,12 +115,51 @@ impl Case {
         Self { text: text.normalized(), entities: Vec::new(), next_id: 1 }
     }
 
+    /// Văn bản OCR của Tài liệu (dạng NFC).
+    pub fn text(&self) -> &DocumentText {
+        &self.text
+    }
+
+    /// Mở lại Hồ sơ từ dữ liệu chuẩn. Lần nhắc giữ nguyên Vùng che đã lưu; các
+    /// đoạn ký tự OCR chỉ được giữ khi vẫn khớp với văn bản OCR hiện tại.
+    pub fn from_ground_truth(text: DocumentText, truth: &GroundTruth) -> Self {
+        let mut case = Self::new(text);
+        for e in &truth.entities {
+            let mentions = e
+                .mentions
+                .iter()
+                .map(|m| {
+                    let still_valid = case.validate(m).is_ok()
+                        && mention_from_spans(&case.text, m.spans.clone()).regions == m.regions;
+                    if still_valid { m.clone() } else { Mention { spans: Vec::new(), ..m.clone() } }
+                })
+                .collect();
+            case.insert(e.entity_type, e.value.clone(), mentions);
+        }
+        case
+    }
+
+    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể theo thứ tự Nhãn.
+    pub fn ground_truth(&self, document: &str) -> GroundTruth {
+        GroundTruth {
+            document: document.to_string(),
+            entities: self
+                .entities()
+                .into_iter()
+                .map(|e| TruthEntity { entity_type: e.entity_type, value: e.value, mentions: e.mentions })
+                .collect(),
+        }
+    }
+
     pub fn search(&self, query: &str, opts: SearchOptions) -> Vec<SearchResult> {
         search(&self.text, query, opts)
             .into_iter()
             .map(|mention| {
-                let taken_by =
-                    self.entities.iter().find(|e| e.mentions.iter().any(|m| m.overlaps(&mention))).map(|e| e.id);
+                let taken_by = self
+                    .entities
+                    .iter()
+                    .find(|e| e.mentions.iter().any(|m| same_place(m, &mention)))
+                    .map(|e| e.id);
                 SearchResult { mention, taken_by }
             })
             .collect()
@@ -129,26 +176,41 @@ impl Case {
         let fresh: Vec<Mention> = mentions
             .into_iter()
             .map(|m| mention_from_spans(&self.text, m.spans))
-            .filter(|m| !self.entities.iter().any(|e| e.mentions.iter().any(|o| o.overlaps(m))))
+            .filter(|m| !self.entities.iter().any(|e| e.mentions.iter().any(|o| same_place(o, m))))
             .collect();
+        self.attach(target, fresh)
+    }
 
-        let index = match target {
-            Target::Existing(id) => {
-                self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))?
-            }
-            Target::New { entity_type, value } => {
-                let id = EntityId(self.next_id);
-                self.next_id += 1;
-                self.entities.push(Entity { id, entity_type, value, mentions: Vec::new() });
-                self.entities.len() - 1
-            }
-        };
-        let entity = &mut self.entities[index];
-        entity.mentions.extend(fresh);
-        entity.mentions.sort_by_key(Mention::reading_position);
-        let id = entity.id;
-        self.entities.retain(|e| !e.mentions.is_empty());
-        Ok(id)
+    /// Gắn một Vùng che vẽ tay vào Thực thể, thành một Lần nhắc không có đoạn
+    /// ký tự OCR (dùng khi OCR đọc sai quá xa để tìm được).
+    pub fn add_region(&mut self, target: Target, region: RedactionRegion) -> Result<EntityId> {
+        let page = self
+            .text
+            .pages
+            .get(region.page)
+            .ok_or(Error::PageOutOfRange { page: region.page, pages: self.text.pages.len() })?;
+        let under: Vec<&str> = page
+            .words
+            .iter()
+            .filter(|w| word_core(&w.bbox).intersects(&region.rect))
+            .map(|w| w.text.as_str())
+            .collect();
+        let mention = Mention { text: under.join(" "), spans: Vec::new(), regions: vec![region] };
+        self.attach(target, vec![mention])
+    }
+
+    /// Bỏ một Lần nhắc; Thực thể không còn Lần nhắc nào thì bị bỏ theo.
+    pub fn remove_mention(&mut self, at: MentionRef) -> Result<()> {
+        let i = self.entities.iter().position(|e| e.id == at.entity).ok_or(Error::UnknownEntity(at.entity))?;
+        let e = &mut self.entities[i];
+        if at.index >= e.mentions.len() {
+            return Err(Error::InvalidMention);
+        }
+        e.mentions.remove(at.index);
+        if e.mentions.is_empty() {
+            self.entities.remove(i);
+        }
+        Ok(())
     }
 
     pub fn remove_entity(&mut self, id: EntityId) {
@@ -159,7 +221,7 @@ impl Case {
     /// hiện đầu tiên trong từng Loại.
     pub fn entities(&self) -> Vec<LabeledEntity> {
         let mut ordered: Vec<&Entity> = self.entities.iter().collect();
-        ordered.sort_by_key(|e| (e.entity_type, e.first_appearance()));
+        ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
             let n = out.iter().filter(|o| o.entity_type == e.entity_type).count() + 1;
@@ -174,13 +236,13 @@ impl Case {
         out
     }
 
-    /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc thành một ô có Nhãn (nới
-    /// cho vừa Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
+    /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc kèm Nhãn (nới cho vừa
+    /// Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
         let entities = self.entities();
         let mut regions = Vec::new();
         for e in &entities {
-            for m in &e.mentions {
+            for (index, m) in e.mentions.iter().enumerate() {
                 for r in &m.regions {
                     let page = &self.text.pages[r.page];
                     let padded = r.rect.inflated(MENTION_PADDING_PT, page.width_pt, page.height_pt);
@@ -188,13 +250,65 @@ impl Case {
                     regions.push(LabeledRegion {
                         region: RedactionRegion { page: r.page, rect },
                         label: Some(e.label.clone()),
+                        mention: Some(MentionRef { entity: e.id, index }),
                     });
                 }
             }
         }
-        regions.extend(manual.iter().map(|r| LabeledRegion { region: *r, label: None }));
+        regions.extend(manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }));
         let text = text_layer(&self.text, &entities, &regions);
         RedactionPlan { regions, text: Some(text) }
+    }
+
+    fn attach(&mut self, target: Target, mentions: Vec<Mention>) -> Result<EntityId> {
+        let index = match target {
+            Target::Existing(id) => {
+                self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))?
+            }
+            Target::New { entity_type, value } => {
+                self.insert(entity_type, value, Vec::new());
+                self.entities.len() - 1
+            }
+        };
+        let mut all = std::mem::take(&mut self.entities[index].mentions);
+        all.extend(mentions);
+        all.sort_by_key(|m| self.position(m));
+        let entity = &mut self.entities[index];
+        entity.mentions = all;
+        let id = entity.id;
+        self.entities.retain(|e| !e.mentions.is_empty());
+        Ok(id)
+    }
+
+    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>) -> EntityId {
+        let id = EntityId(self.next_id);
+        self.next_id += 1;
+        mentions.sort_by_key(|m| self.position(m));
+        self.entities.push(Entity { id, entity_type, value, mentions });
+        id
+    }
+
+    fn first_appearance(&self, e: &Entity) -> Position {
+        e.mentions.iter().map(|m| self.position(m)).min().unwrap_or((usize::MAX, usize::MAX, 0))
+    }
+
+    /// Vị trí của Lần nhắc trong thứ tự đọc. Lần nhắc vẽ tay (không có đoạn ký
+    /// tự) đứng ở chỗ từ OCR đầu tiên nằm dưới hoặc sau Vùng che của nó.
+    fn position(&self, m: &Mention) -> Position {
+        if let Some(s) = m.spans.first() {
+            return (s.page, s.word, s.chars.start);
+        }
+        let Some(r) = m.regions.first() else { return (usize::MAX, usize::MAX, 0) };
+        let words = self.text.pages.get(r.page).map_or(&[][..], |p| &p.words[..]);
+        let at = words
+            .iter()
+            .position(|w| {
+                let center_y = w.bbox.y + w.bbox.height / 2.0;
+                let same_line = center_y >= r.rect.y && center_y < r.rect.bottom();
+                center_y >= r.rect.bottom() || (same_line && w.bbox.right() > r.rect.x)
+            })
+            .unwrap_or(words.len());
+        (r.page, at, 0)
     }
 
     fn validate(&self, m: &Mention) -> Result<()> {
@@ -206,4 +320,13 @@ impl Case {
             });
         if ok { Ok(()) } else { Err(Error::InvalidMention) }
     }
+}
+
+/// Hai Lần nhắc che cùng một chỗ: chung ký tự OCR, hoặc (khi một bên vẽ tay)
+/// Vùng che giao nhau.
+fn same_place(a: &Mention, b: &Mention) -> bool {
+    if !a.spans.is_empty() && !b.spans.is_empty() {
+        return a.overlaps(b);
+    }
+    a.regions.iter().any(|x| b.regions.iter().any(|y| x.page == y.page && x.rect.intersects(&y.rect)))
 }

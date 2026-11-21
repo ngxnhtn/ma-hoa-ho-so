@@ -1,0 +1,66 @@
+//! Kiểm tra rò rỉ: tìm giá trị gốc trong lớp chữ và trên ảnh (OCR lại) của Bản đã che.
+
+mod common;
+
+use common::*;
+use engine::{Case, EntityType, Leak, LeakPlace};
+
+fn values(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+fn places(leaks: &[Leak], value: &str) -> Vec<LeakPlace> {
+    let mut p: Vec<_> = leaks.iter().filter(|l| l.value == value).map(|l| l.place).collect();
+    p.sort();
+    p
+}
+
+#[test]
+fn a_value_left_unredacted_is_found_in_the_text_layer_and_in_the_image() {
+    let engine = engine();
+    let (pdf, text) = text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành", "sinh năm 1986 tại Hà Nội"]]);
+    let mut case = Case::new(text);
+    add_entity(&mut case, "Nguyễn Văn Thành", EntityType::Person); // quên che "Hà Nội"
+    let out = engine.redact(&pdf, &case.redaction_plan(&[])).unwrap();
+
+    let leaks = engine.find_leaks(&out, &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
+
+    assert_eq!(places(&leaks, "Hà Nội"), [LeakPlace::TextLayer, LeakPlace::Image]);
+    assert!(places(&leaks, "Nguyễn Văn Thành").is_empty(), "{leaks:?}");
+    assert!(leaks.iter().all(|l| l.page == 0));
+}
+
+#[test]
+fn a_fully_redacted_document_has_no_leaks() {
+    let engine = engine();
+    let (pdf, text) = text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành", "sinh năm 1986 tại Hà Nội"]]);
+    let mut case = Case::new(text);
+    add_entity(&mut case, "Nguyễn Văn Thành", EntityType::Person);
+    add_entity(&mut case, "Hà Nội", EntityType::Address);
+    let out = engine.redact(&pdf, &case.redaction_plan(&[])).unwrap();
+
+    let leaks = engine.find_leaks(&out, &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
+
+    assert!(leaks.is_empty(), "{leaks:?}");
+}
+
+#[test]
+fn multi_word_values_are_found_even_without_diacritics_in_the_output() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["Bi cao Nguyen Van Thanh khai"]]);
+
+    let leaks = engine.find_leaks(&pdf, &values(&["Nguyễn Văn Thành"]), &tesseract()).unwrap();
+
+    assert_eq!(places(&leaks, "Nguyễn Văn Thành"), [LeakPlace::Image]);
+}
+
+#[test]
+fn single_word_values_must_match_exactly_to_avoid_false_alarms() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["ăn uống tại Ấn Độ"]]);
+
+    assert!(engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap().is_empty());
+
+    let pdf = text_pdf(&[&["bị cáo An khai"]]);
+    assert_eq!(places(&engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap(), "An"), [LeakPlace::Image]);
+}

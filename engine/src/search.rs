@@ -56,11 +56,6 @@ impl Mention {
     pub fn first_page(&self) -> usize {
         self.regions.first().map_or(0, |r| r.page)
     }
-
-    /// Vị trí trong thứ tự đọc, dùng để đánh số Nhãn.
-    pub fn reading_position(&self) -> (usize, usize, usize) {
-        self.spans.first().map_or((usize::MAX, usize::MAX, 0), |s| (s.page, s.word, s.chars.start))
-    }
 }
 
 /// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc. Chữ của

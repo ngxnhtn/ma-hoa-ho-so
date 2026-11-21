@@ -1,0 +1,73 @@
+//! Kiểm tra rò rỉ trên Bản đã che: tìm giá trị gốc của các Thực thể bị che
+//! trong lớp chữ (thứ copy được) và trên ảnh trang (OCR lại).
+
+use std::sync::atomic::AtomicBool;
+
+use serde::Serialize;
+
+use crate::{DocumentText, Engine, OcrEngine, PageText, Rect, Result, SearchOptions, Word, search};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum LeakPlace {
+    /// Lớp chữ ẩn: copy hoặc tìm kiếm trong trình đọc PDF là thấy.
+    TextLayer,
+    /// Ảnh trang: nhìn là thấy (OCR lại đọc được).
+    Image,
+}
+
+/// Một chỗ giá trị gốc còn lộ trong Bản đã che.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Leak {
+    pub value: String,
+    pub page: usize,
+    /// Chữ tìm thấy (có thể khác giá trị gốc vì lỗi OCR hoặc mất dấu).
+    pub found: String,
+    pub place: LeakPlace,
+}
+
+impl Engine {
+    /// Tìm mọi chỗ còn lộ `values` trong Bản đã che. Giá trị từ hai chữ trở
+    /// lên: tìm bỏ qua dấu và chịu lỗi OCR. Giá trị một chữ: khớp đúng cả dấu,
+    /// tránh báo nhầm ("An" không khớp "ăn", "Ấn").
+    pub fn find_leaks(&self, pdf: &[u8], values: &[String], ocr: &dyn OcrEngine) -> Result<Vec<Leak>> {
+        let layer = DocumentText {
+            pages: (0..self.pages(pdf)?.len())
+                .map(|i| Ok(text_layer_page(&self.page_text(pdf, i)?)))
+                .collect::<Result<_>>()?,
+        }
+        .normalized();
+        let image = self.ocr_document(pdf, ocr, &|_, _| {}, &AtomicBool::new(false))?.normalized();
+
+        let mut leaks = Vec::new();
+        for value in values {
+            let opts = options_for(value);
+            for (place, doc) in [(LeakPlace::TextLayer, &layer), (LeakPlace::Image, &image)] {
+                for m in search(doc, value, opts) {
+                    leaks.push(Leak { value: value.clone(), page: m.first_page(), found: m.text, place });
+                }
+            }
+        }
+        Ok(leaks)
+    }
+}
+
+fn options_for(value: &str) -> SearchOptions {
+    let words = value.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
+    if words >= 2 {
+        SearchOptions { ignore_diacritics: true, ocr_tolerant: true }
+    } else {
+        SearchOptions::default()
+    }
+}
+
+/// Chữ của lớp chữ thành các từ (vị trí không cần, chỉ thứ tự và dòng).
+fn text_layer_page(text: &str) -> PageText {
+    let mut words = Vec::new();
+    for (line, l) in text.lines().enumerate() {
+        for (i, w) in l.split_whitespace().enumerate() {
+            let bbox = Rect { x: i as f32, y: line as f32, width: 1.0, height: 1.0 };
+            words.push(Word { text: w.to_string(), bbox, confidence: 100.0, line: line as u32 });
+        }
+    }
+    PageText { width_pt: 0.0, height_pt: 0.0, words }
+}

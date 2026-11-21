@@ -67,10 +67,17 @@ export interface EntityView {
   first_page: number;
 }
 
-/** Vùng che kèm Nhãn của Thực thể (`null` với Vùng che vẽ tay). */
+/** Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc của nó. */
+export interface MentionRef {
+  entity: EntityId;
+  index: number;
+}
+
+/** Vùng che kèm Nhãn và Lần nhắc sở hữu nó (`null` với Vùng che vẽ tay chưa gắn). */
 export interface LabeledRegion {
   region: RedactionRegion;
   label: string | null;
+  mention: MentionRef | null;
 }
 
 export interface CaseView {
@@ -96,14 +103,23 @@ export const search = (query: string, options: SearchOptions) => invoke<SearchRe
 export const addMentions = (target: Target, mentions: Mention[]) =>
   invoke<CaseView>("add_mentions", { target, mentions });
 export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });
+export const addRegion = (target: Target, region: RedactionRegion) =>
+  invoke<CaseView>("add_region", { target, region: plainRegion(region) });
+export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });
+
+export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });
+export const saveGroundTruth = (output: string) => invoke<void>("save_ground_truth", { output });
+export const openGroundTruth = (input: string) => invoke<CaseView>("open_ground_truth", { input });
+
+/** Chỉ các trường engine hiểu (bỏ `id` của giao diện). */
+function plainRegion({ page, x, y, width, height }: RedactionRegion): RedactionRegion {
+  return { page, x, y, width, height };
+}
 
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 
 export const exportRedacted = (regions: RedactionRegion[], output: string) =>
-  invoke<void>("export_redacted", {
-    regions: regions.map(({ page, x, y, width, height }) => ({ page, x, y, width, height })),
-    output,
-  });
+  invoke<void>("export_redacted", { regions: regions.map(plainRegion), output });
 
 export interface OcrProgress {
   generation: number;

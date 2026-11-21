@@ -1180,6 +1180,7 @@ dependencies = [
  "pdf-writer",
  "pdfium-render",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "unicode-normalization",
 ]
@@ -1746,6 +1747,7 @@ dependencies = [
  "engine",
  "image",
  "pdf-writer",
+ "serde",
  "serde_json",
 ]
 

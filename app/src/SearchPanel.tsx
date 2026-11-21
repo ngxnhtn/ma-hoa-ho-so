@@ -1,15 +1,7 @@
 // Tìm để che hàng loạt: tìm, chọn/bỏ từng kết quả, gắn vào một Thực thể có sẵn hoặc mới.
 import { useState } from "react";
-import type {
-  EntityId,
-  EntityType,
-  EntityTypeInfo,
-  EntityView,
-  Mention,
-  SearchOptions,
-  SearchResult,
-  Target,
-} from "./engine";
+import { TargetPicker } from "./TargetPicker";
+import type { EntityId, EntityTypeInfo, EntityView, Mention, SearchOptions, SearchResult, Target } from "./engine";
 
 interface Props {
   enabled: boolean;
@@ -27,10 +19,7 @@ export function SearchPanel(p: Props) {
   const [options, setOptions] = useState<SearchOptions>({ ignore_diacritics: false, ocr_tolerant: false });
   const [results, setResults] = useState<SearchResult[]>([]);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
-  const [targetKind, setTargetKind] = useState<"new" | "existing">("new");
-  const [entityType, setEntityType] = useState<EntityType>("Person");
-  const [value, setValue] = useState("");
-  const [existing, setExisting] = useState<EntityId | null>(null);
+  const [searched, setSearched] = useState("");
   const [message, setMessage] = useState("");
 
   async function runSearch() {
@@ -39,26 +28,14 @@ export function SearchPanel(p: Props) {
     show(found);
     // Mặc định chọn mọi kết quả chưa thuộc Thực thể nào: che thừa thì bỏ được, sót mới nguy hiểm.
     setChosen(new Set(freeIndices(found)));
-    setValue(query.trim());
+    setSearched(query.trim());
     setMessage(found.length ? "" : "Không tìm thấy.");
   }
 
-  async function apply() {
+  async function apply(target: Target) {
     const mentions = results.filter((_, i) => chosen.has(i)).map((r) => r.mention);
     if (mentions.length === 0) return;
-    let target: Target;
-    if (targetKind === "new") {
-      if (!value.trim()) return setMessage("Nhập giá trị gốc của Thực thể.");
-      target = { New: { entity_type: entityType, value: value.trim() } };
-    } else {
-      if (existing === null) return setMessage("Chọn một Thực thể.");
-      target = { Existing: existing };
-    }
-    try {
-      await p.onApply(target, mentions);
-    } catch (e) {
-      return setMessage(`Không che được: ${e}`);
-    }
+    await p.onApply(target, mentions);
     setMessage(`Đã che ${mentions.length} Lần nhắc.`);
     show([]);
     setChosen(new Set());
@@ -140,48 +117,14 @@ export function SearchPanel(p: Props) {
               </li>
             ))}
           </ul>
-          <fieldset style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-            <legend>Gắn vào</legend>
-            <label>
-              <input type="radio" checked={targetKind === "new"} onChange={() => setTargetKind("new")} /> Thực thể mới
-            </label>
-            {targetKind === "new" && (
-              <div style={{ display: "flex", gap: 4 }}>
-                <select value={entityType} onChange={(e) => setEntityType(e.target.value as EntityType)}>
-                  {p.entityTypes.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <input value={value} onChange={(e) => setValue(e.target.value)} title="Giá trị gốc" style={{ flex: 1 }} />
-              </div>
-            )}
-            <label>
-              <input
-                type="radio"
-                checked={targetKind === "existing"}
-                disabled={p.entities.length === 0}
-                onChange={() => setTargetKind("existing")}
-              />{" "}
-              Thực thể có sẵn
-            </label>
-            {targetKind === "existing" && (
-              <select value={existing ?? ""} onChange={(e) => setExisting(Number(e.target.value))}>
-                <option value="" disabled>
-                  Chọn…
-                </option>
-                {p.entities.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.label} — {e.value}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button onClick={() => void apply()} disabled={chosen.size === 0}>
-              Che {chosen.size} kết quả đã chọn
-            </button>
-          </fieldset>
+          <TargetPicker
+            entityTypes={p.entityTypes}
+            entities={p.entities}
+            suggestedValue={searched}
+            submitLabel={`Che ${chosen.size} kết quả đã chọn`}
+            disabled={chosen.size === 0}
+            onPick={apply}
+          />
         </>
       )}
       {message && <div style={{ fontSize: 13, color: "#555" }}>{message}</div>}

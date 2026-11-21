@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { LabeledRegion, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
+import type { LabeledRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
 
 /** Vùng che trên màn hình Duyệt: thêm `id` để chọn và sửa. */
 export interface EditableRegion extends RedactionRegion {
@@ -25,6 +25,9 @@ interface Props {
   hitRegions: RedactionRegion[];
   selectedId: string | null;
   onSelect(id: string | null): void;
+  /** Lần nhắc đang chọn (bấm vào Vùng che của Thực thể). */
+  selectedMention: MentionRef | null;
+  onSelectMention(m: MentionRef | null): void;
   onAdd(r: EditableRegion): void;
   onChange(r: EditableRegion): void;
 }
@@ -81,6 +84,7 @@ export function PageCanvas(p: Props) {
         if (!image) return;
         if (e.target !== e.target.getStage() && e.target.name() !== "page") return;
         p.onSelect(null);
+        p.onSelectMention(null);
         const { x, y } = pointerPt();
         setDraft({ x0: x, y0: y, x1: x, y1: y });
       }}
@@ -94,7 +98,16 @@ export function PageCanvas(p: Props) {
       <Layer>
         {image && <KImage name="page" image={image} width={p.info.width_pt * s} height={p.info.height_pt * s} />}
         {p.entityRegions.map((r, i) => (
-          <EntityRegion key={`e${i}`} region={r} scale={s} />
+          <EntityRegion
+            key={`e${i}`}
+            region={r}
+            scale={s}
+            selected={sameMention(r.mention, p.selectedMention)}
+            onSelect={() => {
+              p.onSelect(null);
+              p.onSelectMention(r.mention);
+            }}
+          />
         ))}
         {p.hitRegions.map((r, i) => (
           <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
@@ -113,6 +126,7 @@ export function PageCanvas(p: Props) {
             draggable
             onMouseDown={(e) => {
               e.cancelBubble = true;
+              p.onSelectMention(null);
               p.onSelect(r.id);
             }}
             onDragEnd={(e) => p.onChange({ ...r, x: e.target.x() / s, y: e.target.y() / s })}
@@ -150,7 +164,17 @@ export function PageCanvas(p: Props) {
  * Vùng che của Thực thể: bán trong suốt để người Duyệt còn thấy chữ bên dưới,
  * kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất.
  */
-function EntityRegion({ region, scale: s }: { region: LabeledRegion; scale: number }) {
+function EntityRegion({
+  region,
+  scale: s,
+  selected,
+  onSelect,
+}: {
+  region: LabeledRegion;
+  scale: number;
+  selected: boolean;
+  onSelect(): void;
+}) {
   const r = region.region;
   const label = region.label ?? "";
   const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
@@ -158,7 +182,16 @@ function EntityRegion({ region, scale: s }: { region: LabeledRegion; scale: numb
   const size = Math.max(Math.min(preferred, fits), 4) * s;
   return (
     <>
-      <Rect {...toScreen(r, s)} fill="rgba(0,0,0,0.55)" stroke="black" strokeWidth={1} listening={false} />
+      <Rect
+        {...toScreen(r, s)}
+        fill="rgba(0,0,0,0.55)"
+        stroke={selected ? "#e11d48" : "black"}
+        strokeWidth={selected ? 2 : 1}
+        onMouseDown={(e) => {
+          e.cancelBubble = true;
+          onSelect();
+        }}
+      />
       <Text
         {...toScreen(r, s)}
         text={label}
@@ -197,4 +230,8 @@ function useImage(url: string | null) {
     el.src = url;
   }, [url]);
   return img;
+}
+
+function sameMention(a: MentionRef | null, b: MentionRef | null): boolean {
+  return a !== null && b !== null && a.entity === b.entity && a.index === b.index;
 }

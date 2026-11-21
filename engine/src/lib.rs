@@ -8,19 +8,27 @@ use image::RgbImage;
 use pdfium_render::prelude::*;
 
 mod case;
+mod eval;
 mod font;
 mod label;
 mod ocr;
 mod output;
 mod plan;
 mod search;
+mod suggest;
 mod text;
+mod truth;
+mod verify;
 
-pub use case::{Case, EntityId, EntityType, LabeledEntity, SearchResult, Target};
+pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
+pub use eval::{Scorecard, TypeScore, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use search::{Mention, SearchOptions, WordSpan, search};
+pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word};
+pub use truth::{GroundTruth, TruthEntity, ground_truth_path};
+pub use verify::{Leak, LeakPlace};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -3,8 +3,11 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { PageCanvas, type EditableRegion } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
+import { SelectionPanel } from "./SelectionPanel";
+import { GroundTruthPanel } from "./GroundTruthPanel";
 import {
   addMentions,
+  addRegion,
   caseView,
   defaultOutputPath,
   entityTypes as fetchEntityTypes,
@@ -12,10 +15,12 @@ import {
   onOcrEvents,
   openDocument,
   removeEntity,
+  removeMention,
   renderPage,
   search,
   type CaseView,
   type EntityTypeInfo,
+  type MentionRef,
   type PageInfo,
   type SearchResult,
 } from "./engine";
@@ -39,6 +44,7 @@ export function App() {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [regions, setRegions] = useState<EditableRegion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
   const [status, setStatus] = useState("");
   const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
   const [caseState, setCase] = useState<CaseView>(EMPTY_CASE);
@@ -122,6 +128,7 @@ export function App() {
       setPage(0);
       setRegions([]);
       setSelectedId(null);
+      setSelectedMention(null);
       setCase(EMPTY_CASE);
       setResults([]);
       if (early) applyOcr(opened.generation, early);
@@ -146,6 +153,20 @@ export function App() {
     } catch (e) {
       setStatus(`Xuất thất bại: ${e}`);
     }
+  }
+
+  async function attachSelected(target: Parameters<typeof addRegion>[0]) {
+    const region = regions.find((r) => r.id === selectedId);
+    if (!region) return;
+    setCase(await addRegion(target, region));
+    setRegions((rs) => rs.filter((r) => r.id !== region.id));
+    setSelectedId(null);
+  }
+
+  async function removeSelectedMention() {
+    if (!selectedMention) return;
+    setCase(await removeMention(selectedMention));
+    setSelectedMention(null);
   }
 
   const info = pages[page];
@@ -198,6 +219,8 @@ export function App() {
                 hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
+                selectedMention={selectedMention}
+                onSelectMention={setSelectedMention}
                 onAdd={(r) => setRegions((rs) => [...rs, r])}
                 onChange={(r) => setRegions((rs) => rs.map((x) => (x.id === r.id ? r : x)))}
               />
@@ -221,6 +244,15 @@ export function App() {
               gap: 16,
             }}
           >
+            <SelectionPanel
+              entityTypes={types}
+              entities={caseState.entities}
+              regionSelected={selectedId !== null}
+              selectedMention={selectedMention}
+              caseReady={ocr.state === "done"}
+              onAttach={attachSelected}
+              onRemoveMention={removeSelectedMention}
+            />
             <SearchPanel
               key={generation.current}
               enabled={ocr.state === "done"}
@@ -235,7 +267,19 @@ export function App() {
               entityTypes={types}
               entities={caseState.entities}
               onGoTo={setPage}
-              onRemove={async (id) => setCase(await removeEntity(id))}
+              onRemove={async (id) => {
+                setSelectedMention(null);
+                setCase(await removeEntity(id));
+              }}
+            />
+            <GroundTruthPanel
+              documentPath={path}
+              enabled={ocr.state === "done"}
+              unattached={regions.length}
+              onOpened={(v) => {
+                setSelectedMention(null);
+                setCase(v);
+              }}
             />
           </aside>
         )}

@@ -1,10 +1,13 @@
 //! `hoso`: công cụ dòng lệnh cho engine, dùng để test và chạy bộ đo.
 
+mod eval;
+
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::Context;
-use clap::{Parser, Subcommand};
-use engine::{Engine, RedactionPlan, RedactionRegion, Tesseract};
+use clap::{Args, Parser, Subcommand};
+use engine::{Engine, GroundTruth, LeakPlace, RedactionPlan, RedactionRegion, Tesseract};
 
 #[derive(Parser)]
 #[command(name = "hoso", about = "Che thông tin cá nhân trên Tài liệu PDF scan")]
@@ -14,6 +17,22 @@ struct Cli {
     pdfium_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Args)]
+struct OcrArgs {
+    /// File chạy Tesseract.
+    #[arg(long, env = "TESSERACT_PATH", default_value = "tesseract")]
+    tesseract: PathBuf,
+    /// Thư mục chứa `vie.traineddata` (mặc định: `tessdata/` cạnh file chạy).
+    #[arg(long, env = "TESSDATA_DIR")]
+    tessdata_dir: Option<PathBuf>,
+}
+
+impl OcrArgs {
+    fn tesseract(self) -> Tesseract {
+        Tesseract::new(self.tesseract, self.tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata")))
+    }
 }
 
 #[derive(Subcommand)]
@@ -31,17 +50,42 @@ enum Command {
     /// OCR mọi trang, in văn bản (từ, khung, độ tin cậy) dạng JSON.
     Ocr {
         input: PathBuf,
-        /// File chạy Tesseract.
-        #[arg(long, env = "TESSERACT_PATH", default_value = "tesseract")]
-        tesseract: PathBuf,
-        /// Thư mục chứa `vie.traineddata` (mặc định: `tessdata/` cạnh file chạy).
-        #[arg(long, env = "TESSDATA_DIR")]
-        tessdata_dir: Option<PathBuf>,
+        #[command(flatten)]
+        ocr: OcrArgs,
+    },
+    /// So đề xuất tự động với dữ liệu chuẩn (`<tên>.truth.json` cạnh mỗi Tài
+    /// liệu); in độ phủ và độ chính xác theo Loại thực thể. Nhận file hoặc thư
+    /// mục; bỏ qua Bản đã che (`*_da-che.pdf`). Kết quả OCR được lưu ở
+    /// `<tên>.ocr.json` để lần sau khỏi chạy lại.
+    Eval {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        #[command(flatten)]
+        ocr: OcrArgs,
+    },
+    /// Tìm giá trị gốc còn lộ trong Bản đã che (lớp chữ và ảnh). Mã thoát 1
+    /// nếu có rò rỉ, 2 nếu có lỗi.
+    Verify {
+        redacted: PathBuf,
+        /// Dữ liệu chuẩn (`.truth.json`) hoặc file văn bản, mỗi dòng một giá trị gốc.
+        #[arg(long)]
+        values: PathBuf,
+        #[command(flatten)]
+        ocr: OcrArgs,
     },
 }
 
-fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("Lỗi: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let engine = Engine::new(&cli.pdfium_dir.unwrap_or_else(exe_dir))
         .context("không nạp được PDFium (đặt PDFIUM_LIB_DIR hoặc --pdfium-dir)")?;
 
@@ -55,14 +99,45 @@ fn main() -> anyhow::Result<()> {
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());
         }
-        Command::Ocr { input, tesseract, tessdata_dir } => {
-            let ocr = Tesseract::new(tesseract, tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata")));
+        Command::Ocr { input, ocr } => {
             let progress = |done, total| eprintln!("OCR {done}/{total}");
-            let text = engine.ocr_document(&read(&input)?, &ocr, &progress, &Default::default())?;
+            let text = engine.ocr_document(&read(&input)?, &ocr.tesseract(), &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
+        Command::Eval { paths, ocr } => eval::run(&engine, &ocr.tesseract(), &paths)?,
+        Command::Verify { redacted, values, ocr } => {
+            let values = read_values(&values)?;
+            let leaks = engine.find_leaks(&read(&redacted)?, &values, &ocr.tesseract())?;
+            if leaks.is_empty() {
+                println!("Không thấy rò rỉ ({} giá trị).", values.len());
+                return Ok(ExitCode::SUCCESS);
+            }
+            println!("Có {} chỗ rò rỉ:", leaks.len());
+            for l in &leaks {
+                let place = match l.place {
+                    LeakPlace::TextLayer => "lớp chữ",
+                    LeakPlace::Image => "ảnh",
+                };
+                println!("  trang {:>3} | {:<7} | {} | thấy: {}", l.page + 1, place, l.value, l.found);
+            }
+            return Ok(ExitCode::from(1));
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Giá trị gốc: từ dữ liệu chuẩn (`.json`) hoặc mỗi dòng một giá trị.
+fn read_values(path: &Path) -> anyhow::Result<Vec<String>> {
+    let bytes = read(path)?;
+    let mut values: Vec<String> = if path.extension().is_some_and(|e| e == "json") {
+        let truth: GroundTruth = serde_json::from_slice(&bytes).context("dữ liệu chuẩn không hợp lệ")?;
+        truth.entities.into_iter().map(|e| e.value).collect()
+    } else {
+        String::from_utf8_lossy(&bytes).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+    };
+    values.sort();
+    values.dedup();
+    Ok(values)
 }
 
 fn read(path: &Path) -> anyhow::Result<Vec<u8>> {

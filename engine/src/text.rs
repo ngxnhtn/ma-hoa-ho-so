@@ -44,6 +44,12 @@ impl Rect {
     }
 }
 
+/// Phần lõi theo chiều dọc của khung từ OCR, để Vùng che của dòng kề không
+/// "chạm" nhầm vào từ.
+pub(crate) fn word_core(r: &Rect) -> Rect {
+    Rect { y: r.y + r.height * 0.15, height: r.height * 0.7, ..*r }
+}
+
 /// Một từ OCR đọc được.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Word {
