@@ -161,7 +161,7 @@ fn reopening_ground_truth_drops_mentions_on_missing_pages_and_empty_entities() {
     stray.spans.clear();
     stray.regions[0].page = 7;
     truth.entities[0].mentions.push(stray);
-    truth.entities.push(engine::TruthEntity { entity_type: EntityType::Address, value: "rỗng".into(), mentions: vec![] });
+    truth.entities.push(engine::TruthEntity::new(EntityType::Address, "rỗng", vec![]));
 
     let reopened = Case::from_ground_truth(d, &truth);
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done (chờ kiểm tra tay)
 
 - [ ] Tạo Thực thể Khác có tên; Nhãn đánh số riêng theo từng tên
 - [ ] Đặt, sửa, bỏ Nhãn tuỳ chỉnh trong danh sách Thực thể; bỏ thì quay về Nhãn tự động

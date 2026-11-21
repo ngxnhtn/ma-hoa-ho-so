@@ -15,11 +15,7 @@ fn truth(entities: &[(EntityType, &[&[RedactionRegion]])]) -> GroundTruth {
         document: "x.pdf".into(),
         entities: entities
             .iter()
-            .map(|(t, mentions)| TruthEntity {
-                entity_type: *t,
-                value: "giá trị".into(),
-                mentions: mentions.iter().map(|m| mention(m)).collect(),
-            })
+            .map(|(t, mentions)| TruthEntity::new(*t, "giá trị", mentions.iter().map(|m| mention(m)).collect()))
             .collect(),
     }
 }

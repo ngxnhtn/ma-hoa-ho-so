@@ -1,7 +1,16 @@
 // Tìm để che hàng loạt: tìm, chọn/bỏ từng kết quả, gắn vào một Thực thể có sẵn hoặc mới.
 import { useState } from "react";
 import { TargetPicker } from "./TargetPicker";
-import type { EntityId, EntityTypeInfo, EntityView, Mention, SearchOptions, SearchResult, Target } from "./engine";
+import type {
+  EntityId,
+  EntityTypeInfo,
+  EntityView,
+  Mention,
+  NewEntityDetails,
+  SearchOptions,
+  SearchResult,
+  Target,
+} from "./engine";
 
 interface Props {
   /** OCR đã xong (Hồ sơ đã có). */
@@ -9,7 +18,7 @@ interface Props {
   entityTypes: EntityTypeInfo[];
   entities: EntityView[];
   onSearch(query: string, options: SearchOptions): Promise<SearchResult[]>;
-  onApply(target: Target, mentions: Mention[]): Promise<void>;
+  onApply(target: Target, mentions: Mention[], details?: NewEntityDetails): Promise<void>;
   /** Kết quả đang hiển thị (để tô trên trang) và bấm vào một kết quả. */
   onResults(results: SearchResult[]): void;
   onGoTo(page: number): void;
@@ -33,10 +42,10 @@ export function SearchPanel(p: Props) {
     setMessage(found.length ? "" : "Không tìm thấy.");
   }
 
-  async function apply(target: Target) {
+  async function apply(target: Target, details?: NewEntityDetails) {
     const mentions = results.filter((_, i) => chosen.has(i)).map((r) => r.mention);
     if (mentions.length === 0) return;
-    await p.onApply(target, mentions);
+    await p.onApply(target, mentions, details);
     setMessage(`Đã che ${mentions.length} Lần nhắc.`);
     show([]);
     setChosen(new Set());

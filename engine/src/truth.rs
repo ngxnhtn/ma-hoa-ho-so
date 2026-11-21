@@ -66,7 +66,19 @@ pub struct TruthEntity {
     pub entity_type: EntityType,
     /// Giá trị gốc.
     pub value: String,
+    /// Tên loại tự đặt (Loại Khác).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Nhãn tuỳ chỉnh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_label: Option<String>,
     /// Vùng che của mỗi Lần nhắc là chuẩn; các đoạn ký tự OCR (nếu có) chỉ
     /// để mở lại và sửa trong app.
     pub mentions: Vec<Mention>,
+}
+
+impl TruthEntity {
+    pub fn new(entity_type: EntityType, value: impl Into<String>, mentions: Vec<Mention>) -> Self {
+        Self { entity_type, value: value.into(), category: None, custom_label: None, mentions }
+    }
 }

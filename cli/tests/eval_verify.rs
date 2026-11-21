@@ -38,11 +38,11 @@ fn eval_scores_every_document_with_ground_truth_in_a_directory() {
     let region = RedactionRegion { page: 0, rect: words[2].bbox.union(&words[4].bbox) };
     let truth = GroundTruth {
         document: "a.pdf".into(),
-        entities: vec![TruthEntity {
-            entity_type: EntityType::Person,
-            value: "Nguyễn Văn Thành".into(),
-            mentions: vec![Mention { text: "Nguyễn Văn Thành".into(), spans: vec![], regions: vec![region] }],
-        }],
+        entities: vec![TruthEntity::new(
+            EntityType::Person,
+            "Nguyễn Văn Thành",
+            vec![Mention { text: "Nguyễn Văn Thành".into(), spans: vec![], regions: vec![region] }],
+        )],
     };
     std::fs::write(dir.join("a.truth.json"), serde_json::to_vec(&truth).unwrap()).unwrap();
 

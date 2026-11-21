@@ -103,7 +103,7 @@ fn entity_types_use_the_glossary_label_prefixes() {
     let prefixes: Vec<_> = EntityType::ALL.iter().map(|t| t.label_prefix()).collect();
     assert_eq!(
         prefixes,
-        ["Người", "Địa chỉ", "Giấy tờ", "Ngày sinh", "Liên lạc", "Biển số", "Tài khoản", "Tổ chức"]
+        ["Người", "Địa chỉ", "Giấy tờ", "Ngày sinh", "Liên lạc", "Biển số", "Tài khoản", "Tổ chức", "Khác"]
     );
 }
 

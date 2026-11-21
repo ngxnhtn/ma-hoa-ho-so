@@ -1,4 +1,5 @@
-// Danh sách Thực thể, nhóm theo Loại thực thể.
+// Danh sách Thực thể, nhóm theo Loại thực thể; Giữ lại, sửa Nhãn tuỳ chỉnh, xoá.
+import { useState } from "react";
 import type { EntityId, EntityTypeInfo, EntityView } from "./engine";
 
 interface Props {
@@ -7,16 +8,35 @@ interface Props {
   onGoTo(page: number): void;
   onRemove(id: EntityId): void;
   onKeep(id: EntityId, kept: boolean): void;
+  /** `null`: bỏ Nhãn tuỳ chỉnh, quay về Nhãn tự động. Ném lỗi khi Nhãn trùng. */
+  onRelabel(id: EntityId, label: string | null): Promise<void>;
 }
 
 export function EntityList(p: Props) {
+  const [editing, setEditing] = useState<{ id: EntityId; text: string } | null>(null);
+  const [error, setError] = useState("");
+
+  async function saveLabel() {
+    if (!editing) return;
+    try {
+      await p.onRelabel(editing.id, editing.text.trim() || null);
+      setEditing(null);
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   if (p.entities.length === 0) {
     return <p style={{ fontSize: 13, color: "#666" }}>Chưa có Thực thể nào.</p>;
   }
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Thực thể</h3>
-      <div style={{ fontSize: 12, color: "#666" }}>Đánh dấu ô vuông để Giữ lại (không che).</div>
+      <div style={{ fontSize: 12, color: "#666" }}>
+        Ô vuông: Giữ lại (không che). ✎: đặt Nhãn tuỳ chỉnh (để trống để tự đánh số).
+      </div>
+      {error && <div style={{ fontSize: 12, color: "#b91c1c" }}>{error}</div>}
       {p.entityTypes.map((t) => {
         const group = p.entities.filter((e) => e.entity_type === t.id);
         if (group.length === 0) return null;
@@ -32,9 +52,29 @@ export function EntityList(p: Props) {
                     onChange={(ev) => p.onKeep(e.id, ev.target.checked)}
                     title="Giữ lại: không che Thực thể này"
                   />
-                  <a href="#" onClick={(ev) => (ev.preventDefault(), p.onGoTo(e.first_page))} style={{ whiteSpace: "nowrap" }}>
-                    {e.label ?? "Giữ lại"}
-                  </a>
+                  {editing?.id === e.id ? (
+                    <input
+                      autoFocus
+                      value={editing.text}
+                      onChange={(ev) => setEditing({ id: e.id, text: ev.target.value })}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter") void saveLabel();
+                        if (ev.key === "Escape") setEditing(null);
+                      }}
+                      onBlur={() => void saveLabel()}
+                      placeholder="Để trống: tự đánh số"
+                      style={{ width: 120 }}
+                    />
+                  ) : (
+                    <a
+                      href="#"
+                      onClick={(ev) => (ev.preventDefault(), p.onGoTo(e.first_page))}
+                      style={{ whiteSpace: "nowrap", fontStyle: e.custom_label ? "italic" : undefined }}
+                      title={e.custom_label ? "Nhãn tuỳ chỉnh" : undefined}
+                    >
+                      {e.label ?? "Giữ lại"}
+                    </a>
+                  )}
                   <span style={{ flex: 1 }}>
                     {e.value}
                     {e.suggested && (
@@ -44,6 +84,13 @@ export function EntityList(p: Props) {
                     )}
                   </span>
                   <span style={{ color: "#666" }}>{e.mention_count}×</span>
+                  <button
+                    onClick={() => setEditing({ id: e.id, text: e.custom_label ?? "" })}
+                    title="Đặt Nhãn tuỳ chỉnh"
+                    disabled={e.kept}
+                  >
+                    ✎
+                  </button>
                   <button onClick={() => p.onRemove(e.id)} title="Xoá Thực thể: các Lần nhắc của nó sẽ không còn bị che">
                     Xoá
                   </button>

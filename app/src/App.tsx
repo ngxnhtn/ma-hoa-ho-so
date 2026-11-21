@@ -18,11 +18,14 @@ import {
   removeEntity,
   removeMention,
   onExportProgress,
+  setCustomLabel,
   setKept,
   search,
   type CaseView,
   type EntityTypeInfo,
   type MentionRef,
+  type NewEntityDetails,
+  type Target,
   type PageInfo,
   type SearchResult,
 } from "./engine";
@@ -196,10 +199,10 @@ export function App() {
     }
   }
 
-  async function attachSelected(target: Parameters<typeof addRegion>[0]) {
+  async function attachSelected(target: Target, details?: NewEntityDetails) {
     const region = regions.find((r) => r.id === selectedId);
     if (!region) return;
-    setCase(await addRegion(target, region));
+    setCase(await addRegion(target, region, details));
     setRegions((rs) => rs.filter((r) => r.id !== region.id));
     setSelectedId(null);
   }
@@ -315,7 +318,7 @@ export function App() {
               entityTypes={types}
               entities={caseState.entities}
               onSearch={search}
-              onApply={async (target, mentions) => setCase(await addMentions(target, mentions))}
+              onApply={async (target, mentions, details) => setCase(await addMentions(target, mentions, details))}
               onResults={setResults}
               onGoTo={setPage}
             />
@@ -325,6 +328,7 @@ export function App() {
               onGoTo={setPage}
               onRemove={async (id) => setCase(await removeEntity(id))}
               onKeep={async (id, kept) => setCase(await setKept(id, kept))}
+              onRelabel={async (id, label) => setCase(await setCustomLabel(id, label))}
             />
             <GroundTruthPanel
               documentPath={path}

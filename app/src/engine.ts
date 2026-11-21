@@ -29,7 +29,8 @@ export type EntityType =
   | "Contact"
   | "LicensePlate"
   | "BankAccount"
-  | "Organization";
+  | "Organization"
+  | "Other";
 
 export type EntityId = number;
 
@@ -67,6 +68,10 @@ export interface EntityView {
   suggested: boolean;
   /** `null` khi Giữ lại. */
   label: string | null;
+  /** Tên loại tự đặt (Loại Khác). */
+  category: string | null;
+  /** Nhãn tuỳ chỉnh (khi có, `label` chính là nó). */
+  custom_label: string | null;
   value: string;
   mention_count: number;
   first_page: number;
@@ -109,12 +114,20 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = () => invoke<CaseView>("case_view");
 export const search = (query: string, options: SearchOptions) => invoke<SearchResult[]>("search", { query, options });
-export const addMentions = (target: Target, mentions: Mention[]) =>
-  invoke<CaseView>("add_mentions", { target, mentions });
+/** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
+export interface NewEntityDetails {
+  category?: string;
+  custom_label?: string;
+}
+
+export const addMentions = (target: Target, mentions: Mention[], details?: NewEntityDetails) =>
+  invoke<CaseView>("add_mentions", { target, mentions, details: details ?? null });
+export const setCustomLabel = (id: EntityId, label: string | null) =>
+  invoke<CaseView>("set_custom_label", { id, label });
 export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });
 export const setKept = (id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { id, kept });
-export const addRegion = (target: Target, region: RedactionRegion) =>
-  invoke<CaseView>("add_region", { target, region: plainRegion(region) });
+export const addRegion = (target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
+  invoke<CaseView>("add_region", { target, region: plainRegion(region), details: details ?? null });
 export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });

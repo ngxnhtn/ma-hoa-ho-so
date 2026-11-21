@@ -1,6 +1,6 @@
 // Thao tác trên thứ đang chọn: gắn Vùng che vẽ tay vào Thực thể, hoặc bỏ một Lần nhắc.
 import { TargetPicker } from "./TargetPicker";
-import type { EntityTypeInfo, EntityView, MentionRef, Target } from "./engine";
+import type { EntityTypeInfo, EntityView, MentionRef, NewEntityDetails, Target } from "./engine";
 
 interface Props {
   entityTypes: EntityTypeInfo[];
@@ -10,7 +10,7 @@ interface Props {
   selectedMention: MentionRef | null;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
-  onAttach(target: Target): Promise<void>;
+  onAttach(target: Target, details?: NewEntityDetails): Promise<void>;
   onRemoveMention(): Promise<void>;
 }
 

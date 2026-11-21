@@ -161,6 +161,8 @@ struct EntityView {
     suggested: bool,
     /// `None` khi Giữ lại.
     label: Option<String>,
+    category: Option<String>,
+    custom_label: Option<String>,
     value: String,
     mention_count: usize,
     first_page: usize,
@@ -182,6 +184,8 @@ fn view(case: &Case) -> CaseView {
         .map(|e| EntityView {
             kept: e.kept,
             suggested: e.suggested,
+            category: e.category,
+            custom_label: e.custom_label,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             id: e.id,
@@ -209,18 +213,60 @@ fn search(query: String, options: SearchOptions, session: State<Session>) -> Cmd
 }
 
 #[tauri::command]
-fn add_mentions(target: Target, mentions: Vec<Mention>, session: State<Session>) -> CmdResult<CaseView> {
+fn add_mentions(
+    target: Target,
+    mentions: Vec<Mention>,
+    details: Option<NewEntityDetails>,
+    session: State<Session>,
+) -> CmdResult<CaseView> {
     with_case(&session, |c| {
-        c.add_mentions(target, mentions).map_err(to_message)?;
+        let is_new = matches!(target, Target::New { .. });
+        let id = c.add_mentions(target, mentions).map_err(to_message)?;
+        apply_details(c, id, is_new, details)?;
         Ok(view(c))
     })
 }
 
 /// Gắn một Vùng che vẽ tay vào Thực thể.
 #[tauri::command]
-fn add_region(target: Target, region: RedactionRegion, session: State<Session>) -> CmdResult<CaseView> {
+fn add_region(
+    target: Target,
+    region: RedactionRegion,
+    details: Option<NewEntityDetails>,
+    session: State<Session>,
+) -> CmdResult<CaseView> {
     with_case(&session, |c| {
-        c.add_region(target, region).map_err(to_message)?;
+        let is_new = matches!(target, Target::New { .. });
+        let id = c.add_region(target, region).map_err(to_message)?;
+        apply_details(c, id, is_new, details)?;
+        Ok(view(c))
+    })
+}
+
+/// Chi tiết cho Thực thể mới: tên loại (Loại Khác) và Nhãn tuỳ chỉnh.
+#[derive(serde::Deserialize, Default)]
+struct NewEntityDetails {
+    category: Option<String>,
+    custom_label: Option<String>,
+}
+
+fn apply_details(c: &mut Case, id: EntityId, is_new: bool, details: Option<NewEntityDetails>) -> CmdResult<()> {
+    let Some(d) = details.filter(|_| is_new) else { return Ok(()) };
+    if let Some(category) = d.category {
+        c.set_category(id, &category).map_err(to_message)?;
+    }
+    if let Err(e) = c.set_custom_label(id, d.custom_label.as_deref()) {
+        // Thực thể đã tạo nhưng Nhãn trùng: bỏ Thực thể để không lẫn với Thực thể kia.
+        c.remove_entity(id);
+        return Err(to_message(e));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_custom_label(id: EntityId, label: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.set_custom_label(id, label.as_deref()).map_err(to_message)?;
         Ok(view(c))
     })
 }
@@ -353,6 +399,7 @@ fn main() {
             remove_mention,
             remove_entity,
             set_kept,
+            set_custom_label,
             default_ground_truth_path,
             save_ground_truth,
             open_ground_truth,

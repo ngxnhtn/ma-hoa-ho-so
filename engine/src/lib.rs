@@ -48,6 +48,8 @@ pub enum Error {
     Cancelled,
     #[error("không có Lần nhắc mới: mọi kết quả đã thuộc Thực thể khác")]
     NothingToAdd,
+    #[error("Nhãn \"{0}\" đã được dùng cho Thực thể khác")]
+    DuplicateLabel(String),
     #[error("dữ liệu chuẩn không hợp lệ: {0}")]
     InvalidGroundTruth(String),
 }

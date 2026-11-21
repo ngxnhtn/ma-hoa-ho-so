@@ -17,7 +17,7 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức.
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
 
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
@@ -33,6 +33,10 @@ _Avoid_: box, highlight
 **Nhãn** (`Label`):
 Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
+
+**Nhãn tuỳ chỉnh** (`custom_label`):
+Nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên Bản đã che, không đánh số và không chiếm số của Loại. Không trùng Nhãn tuỳ chỉnh khác trong Hồ sơ.
+_Avoid_: nhãn riêng, alias
 
 **Nhãn ghim** (`PinnedLabel`):
 Nhãn không bao giờ bị đánh số lại: Nhãn người dùng đã sửa tay, và mọi Nhãn đã từng xuất trong một Bản đã che. Các Nhãn còn lại được đánh số theo thứ tự xuất hiện đầu tiên, tiếp sau số lớn nhất đã ghim.

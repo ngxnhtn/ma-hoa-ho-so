@@ -26,10 +26,12 @@ pub enum EntityType {
     LicensePlate,
     BankAccount,
     Organization,
+    /// Loại người dùng tự đặt tên (xem `LabeledEntity::category`).
+    Other,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 8] = [
+    pub const ALL: [EntityType; 9] = [
         Self::Person,
         Self::Address,
         Self::IdNumber,
@@ -38,6 +40,7 @@ impl EntityType {
         Self::LicensePlate,
         Self::BankAccount,
         Self::Organization,
+        Self::Other,
     ];
 
     /// Hai Đề xuất cùng chữ của Loại này là cùng một Thực thể. Không đúng với
@@ -56,6 +59,7 @@ impl EntityType {
             Self::LicensePlate => "Biển số",
             Self::BankAccount => "Tài khoản",
             Self::Organization => "Tổ chức",
+            Self::Other => "Khác",
         }
     }
 }
@@ -84,6 +88,10 @@ pub struct LabeledEntity {
     pub kept: bool,
     /// Sinh ra từ Đề xuất của nhận diện tự động (người dùng nên soát lại).
     pub suggested: bool,
+    /// Tên loại tự đặt của Thực thể Loại Khác ("Trường học").
+    pub category: Option<String>,
+    /// Nhãn tuỳ chỉnh người dùng đặt (khi có, `label` chính là nó).
+    pub custom_label: Option<String>,
     /// `None` khi Giữ lại: Thực thể không bị che thì không có Nhãn.
     pub label: Option<String>,
     /// Giá trị gốc (cho Bảng đối chiếu).
@@ -106,6 +114,8 @@ struct Entity {
     value: String,
     kept: bool,
     origin: Origin,
+    category: Option<String>,
+    custom_label: Option<String>,
     /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
 }
@@ -167,7 +177,10 @@ impl Case {
                 })
                 .collect();
             if !mentions.is_empty() {
-                case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
+                let id = case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
+                let entity = case.entities.iter_mut().find(|x| x.id == id).expect("vừa tạo");
+                entity.category = e.category.clone();
+                entity.custom_label = e.custom_label.clone();
             }
         }
         case
@@ -181,7 +194,13 @@ impl Case {
                 .entities()
                 .into_iter()
                 .filter(|e| !e.kept)
-                .map(|e| TruthEntity { entity_type: e.entity_type, value: e.value, mentions: e.mentions })
+                .map(|e| TruthEntity {
+                    entity_type: e.entity_type,
+                    value: e.value,
+                    category: e.category,
+                    custom_label: e.custom_label,
+                    mentions: e.mentions,
+                })
                 .collect(),
         }
     }
@@ -217,6 +236,31 @@ impl Case {
             .filter(|e| e.kept)
             .flat_map(|e| e.mentions.iter().flat_map(|m| m.regions.iter().copied()))
             .collect()
+    }
+
+    /// Đặt Nhãn tuỳ chỉnh (chữ hiện nguyên văn trên Bản đã che, không đánh
+    /// số); `None` hoặc chữ rỗng thì quay về Nhãn tự động. Không được trùng
+    /// Nhãn tuỳ chỉnh của Thực thể khác.
+    pub fn set_custom_label(&mut self, id: EntityId, label: Option<&str>) -> Result<()> {
+        let label = label.map(str::trim).filter(|l| !l.is_empty()).map(String::from);
+        if let Some(l) = &label
+            && self.entities.iter().any(|e| e.id != id && e.custom_label.as_ref() == Some(l))
+        {
+            return Err(Error::DuplicateLabel(l.clone()));
+        }
+        self.entity_mut(id)?.custom_label = label;
+        Ok(())
+    }
+
+    /// Đặt tên loại cho Thực thể Loại Khác ("Trường học" → Nhãn "Trường học #1").
+    pub fn set_category(&mut self, id: EntityId, category: &str) -> Result<()> {
+        let category = category.trim();
+        self.entity_mut(id)?.category = (!category.is_empty()).then(|| category.to_string());
+        Ok(())
+    }
+
+    fn entity_mut(&mut self, id: EntityId) -> Result<&mut Entity> {
+        self.entities.iter_mut().find(|e| e.id == id).ok_or(Error::UnknownEntity(id))
     }
 
     /// Bật/tắt Giữ lại cho một Thực thể.
@@ -300,17 +344,32 @@ impl Case {
     pub fn entities(&self) -> Vec<LabeledEntity> {
         let mut ordered: Vec<&Entity> = self.entities.iter().collect();
         ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
+        // Nhãn tuỳ chỉnh đã chiếm chỗ: Nhãn tự động bỏ qua chúng.
+        let taken: Vec<&str> =
+            self.entities.iter().filter(|e| !e.kept).filter_map(|e| e.custom_label.as_deref()).collect();
+        let mut used: Vec<String> = Vec::new();
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
-            let label = (!e.kept).then(|| {
-                let n = out.iter().filter(|o| o.entity_type == e.entity_type && !o.kept).count() + 1;
-                format!("{} #{n}", e.entity_type.label_prefix())
-            });
+            let label = if e.kept {
+                None
+            } else if let Some(custom) = &e.custom_label {
+                Some(custom.clone())
+            } else {
+                let prefix = e.category.as_deref().unwrap_or(e.entity_type.label_prefix());
+                let label = (1..)
+                    .map(|n| format!("{prefix} #{n}"))
+                    .find(|l| !taken.contains(&l.as_str()) && !used.contains(l))
+                    .expect("luôn có số chưa dùng");
+                used.push(label.clone());
+                Some(label)
+            };
             out.push(LabeledEntity {
                 id: e.id,
                 entity_type: e.entity_type,
                 kept: e.kept,
                 suggested: e.origin == Origin::Suggestion,
+                category: e.category.clone(),
+                custom_label: e.custom_label.clone(),
                 label,
                 value: e.value.clone(),
                 mentions: e.mentions.clone(),
@@ -369,7 +428,16 @@ impl Case {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         mentions.sort_by_key(|m| self.position(m));
-        self.entities.push(Entity { id, entity_type, value, kept: false, origin, mentions });
+        self.entities.push(Entity {
+            id,
+            entity_type,
+            value,
+            kept: false,
+            origin,
+            category: None,
+            custom_label: None,
+            mentions,
+        });
         id
     }
 
