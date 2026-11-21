@@ -17,6 +17,7 @@ import {
   removeEntity,
   removeMention,
   renderPage,
+  setKept,
   search,
   type CaseView,
   type EntityTypeInfo,
@@ -34,7 +35,7 @@ type Ocr =
   | { state: "done" }
   | { state: "failed"; error: string };
 
-const EMPTY_CASE: CaseView = { entities: [], regions: [] };
+const EMPTY_CASE: CaseView = { entities: [], regions: [], kept: [] };
 
 export function App() {
   const [path, setPath] = useState<string | null>(null);
@@ -233,6 +234,7 @@ export function App() {
                 regions={onPage}
                 entityRegions={caseState.regions.filter((r) => r.region.page === page)}
                 hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
+                keptRegions={caseState.kept.filter((r) => r.page === page)}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}
@@ -284,6 +286,7 @@ export function App() {
               entities={caseState.entities}
               onGoTo={setPage}
               onRemove={async (id) => setCase(await removeEntity(id))}
+              onKeep={async (id, kept) => setCase(await setKept(id, kept))}
             />
             <GroundTruthPanel
               documentPath={path}

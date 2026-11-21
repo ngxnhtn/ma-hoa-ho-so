@@ -4,7 +4,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use engine::{Case, EntityType, GroundTruth, Mention, Rect, RedactionRegion, TruthEntity};
+use engine::{Case, EntityType, GroundTruth, Mention, RedactionRegion, TruthEntity};
 
 fn hoso(args: &[&Path]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hoso"))
@@ -29,10 +29,13 @@ fn stdout(o: &Output) -> String {
 #[test]
 fn eval_scores_every_document_with_ground_truth_in_a_directory() {
     let dir = temp_dir("eval");
-    std::fs::write(dir.join("a.pdf"), common::text_pdf(&[&["Bị cáo Nguyễn Văn Thành"]])).unwrap();
+    let (pdf, text) = common::text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành"]]);
+    std::fs::write(dir.join("a.pdf"), pdf).unwrap();
     std::fs::write(dir.join("a_da-che.pdf"), common::text_pdf(&[&["đã che"]])).unwrap();
     std::fs::write(dir.join("b.pdf"), common::text_pdf(&[&["không có dữ liệu chuẩn"]])).unwrap();
-    let region = RedactionRegion { page: 0, rect: Rect { x: 80.0, y: 30.0, width: 120.0, height: 14.0 } };
+    // Vùng che chuẩn: đúng vị trí tên trên trang.
+    let words = &text.pages[0].words;
+    let region = RedactionRegion { page: 0, rect: words[2].bbox.union(&words[4].bbox) };
     let truth = GroundTruth {
         document: "a.pdf".into(),
         entities: vec![TruthEntity {
@@ -48,7 +51,7 @@ fn eval_scores_every_document_with_ground_truth_in_a_directory() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let s = stdout(&out);
     assert!(s.contains("a.pdf") && s.contains("Người"), "{s}");
-    assert!(s.contains("0.0%"), "chưa có nhận diện tự động nên độ phủ 0%: {s}");
+    assert!(s.contains("100.0%"), "luật 'Bị cáo' + tên che được tên: {s}");
     assert!(s.contains("b.pdf") && s.contains("chưa có dữ liệu chuẩn"), "{s}");
     assert!(!s.contains("a_da-che"), "bỏ qua Bản đã che: {s}");
     assert!(dir.join("a.ocr.json").exists(), "lưu kết quả OCR để lần sau khỏi chạy lại");

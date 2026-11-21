@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::mention_from_spans;
 use crate::{
-    DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, TruthEntity, label, search,
+    DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
+    label, search,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -73,6 +74,10 @@ pub struct SearchResult {
 pub struct LabeledEntity {
     pub id: EntityId,
     pub entity_type: EntityType,
+    /// Giữ lại: không che, không chiếm số Nhãn.
+    pub kept: bool,
+    /// Do nhận diện tự động tạo ra (người dùng nên soát lại).
+    pub auto: bool,
     pub label: String,
     /// Giá trị gốc (cho Bảng đối chiếu).
     pub value: String,
@@ -92,8 +97,15 @@ struct Entity {
     id: EntityId,
     entity_type: EntityType,
     value: String,
+    kept: bool,
+    auto: bool,
     /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
+}
+
+/// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn.
+fn value_key(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 /// Vị trí trong thứ tự đọc: (trang, chỉ số từ, ký tự).
@@ -141,22 +153,52 @@ impl Case {
                 })
                 .collect();
             if !mentions.is_empty() {
-                case.insert(e.entity_type, e.value.clone(), mentions);
+                case.insert(e.entity_type, e.value.clone(), mentions, false);
             }
         }
         case
     }
 
-    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể theo thứ tự Nhãn.
+    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể cần che (trừ Giữ lại) theo thứ tự Nhãn.
     pub fn ground_truth(&self, document: &str) -> GroundTruth {
         GroundTruth {
             document: document.to_string(),
             entities: self
                 .entities()
                 .into_iter()
+                .filter(|e| !e.kept)
                 .map(|e| TruthEntity { entity_type: e.entity_type, value: e.value, mentions: e.mentions })
                 .collect(),
         }
+    }
+
+    /// Biến Đề xuất thành Thực thể tự động (bị che theo mặc định). Đề xuất cùng
+    /// Loại và cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể;
+    /// Đề xuất trùng chỗ với Lần nhắc đã có thì bỏ. Trả về số Thực thể tạo mới.
+    pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) -> usize {
+        let mut groups: Vec<(EntityType, String, Vec<Mention>)> = Vec::new();
+        for s in suggestions {
+            if self.entities.iter().any(|e| e.mentions.iter().any(|m| self.same_place(m, &s.mention))) {
+                continue;
+            }
+            let key = value_key(&s.mention.text);
+            match groups.iter_mut().find(|(t, v, _)| *t == s.entity_type && value_key(v) == key) {
+                Some((_, _, mentions)) => mentions.push(s.mention),
+                None => groups.push((s.entity_type, s.mention.text.clone(), vec![s.mention])),
+            }
+        }
+        let created = groups.len();
+        for (entity_type, value, mentions) in groups {
+            self.insert(entity_type, value, mentions, true);
+        }
+        created
+    }
+
+    /// Bật/tắt Giữ lại cho một Thực thể.
+    pub fn set_kept(&mut self, id: EntityId, kept: bool) -> Result<()> {
+        let e = self.entities.iter_mut().find(|e| e.id == id).ok_or(Error::UnknownEntity(id))?;
+        e.kept = kept;
+        Ok(())
     }
 
     pub fn search(&self, query: &str, opts: SearchOptions) -> Vec<SearchResult> {
@@ -235,11 +277,19 @@ impl Case {
         ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
-            let n = out.iter().filter(|o| o.entity_type == e.entity_type).count() + 1;
+            let prefix = e.entity_type.label_prefix();
+            let label = if e.kept {
+                format!("{prefix} (giữ lại)")
+            } else {
+                let n = out.iter().filter(|o| o.entity_type == e.entity_type && !o.kept).count() + 1;
+                format!("{prefix} #{n}")
+            };
             out.push(LabeledEntity {
                 id: e.id,
                 entity_type: e.entity_type,
-                label: format!("{} #{n}", e.entity_type.label_prefix()),
+                kept: e.kept,
+                auto: e.auto,
+                label,
                 value: e.value.clone(),
                 mentions: e.mentions.clone(),
             });
@@ -250,7 +300,8 @@ impl Case {
     /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc kèm Nhãn (nới cho vừa
     /// Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
-        let entities = self.entities();
+        // Thực thể Giữ lại: không che, chữ vẫn ở lớp chữ.
+        let entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
         let mut regions = Vec::new();
         for e in &entities {
             for (index, m) in e.mentions.iter().enumerate() {
@@ -277,7 +328,7 @@ impl Case {
                 self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))?
             }
             Target::New { entity_type, value } => {
-                self.insert(entity_type, value, Vec::new());
+                self.insert(entity_type, value, Vec::new(), false);
                 self.entities.len() - 1
             }
         };
@@ -291,11 +342,11 @@ impl Case {
         Ok(id)
     }
 
-    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>) -> EntityId {
+    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, auto: bool) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         mentions.sort_by_key(|m| self.position(m));
-        self.entities.push(Entity { id, entity_type, value, mentions });
+        self.entities.push(Entity { id, entity_type, value, kept: false, auto, mentions });
         id
     }
 

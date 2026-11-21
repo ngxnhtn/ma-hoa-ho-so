@@ -91,7 +91,11 @@ fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: 
         }
         let error = match result {
             Ok(text) => {
-                s.case = Some(Case::new(text));
+                // Mặc định che mọi Thực thể do nhận diện tự động đề xuất.
+                let mut case = Case::new(text);
+                let suggestions = engine::suggest(case.text());
+                case.apply_suggestions(suggestions);
+                s.case = Some(case);
                 None
             }
             Err(e) => Some(e.to_string()),
@@ -128,24 +132,31 @@ fn entity_types() -> Vec<EntityTypeView> {
 struct EntityView {
     id: EntityId,
     entity_type: EntityType,
+    kept: bool,
+    auto: bool,
     label: String,
     value: String,
     mention_count: usize,
     first_page: usize,
 }
 
-/// Những gì màn Duyệt cần: danh sách Thực thể và các Vùng che có Nhãn để vẽ.
+/// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Nhãn để vẽ, và
+/// Vùng che của Thực thể Giữ lại (không che, chỉ đánh dấu cho người Duyệt).
 #[derive(Serialize)]
 struct CaseView {
     entities: Vec<EntityView>,
     regions: Vec<LabeledRegion>,
+    kept: Vec<RedactionRegion>,
 }
 
 fn view(case: &Case) -> CaseView {
-    let entities = case
-        .entities()
+    let all = case.entities();
+    let kept = all.iter().filter(|e| e.kept).flat_map(|e| e.mentions.iter().flat_map(|m| m.regions.clone())).collect();
+    let entities = all
         .into_iter()
         .map(|e| EntityView {
+            kept: e.kept,
+            auto: e.auto,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             id: e.id,
@@ -154,7 +165,7 @@ fn view(case: &Case) -> CaseView {
             value: e.value,
         })
         .collect();
-    CaseView { entities, regions: case.redaction_plan(&[]).regions }
+    CaseView { entities, regions: case.redaction_plan(&[]).regions, kept }
 }
 
 fn with_case<T>(session: &Session, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {
@@ -232,6 +243,15 @@ fn open_ground_truth(input: PathBuf, session: State<Session>) -> CmdResult<CaseV
     Ok(v)
 }
 
+/// Bật/tắt Giữ lại: Thực thể Giữ lại không bị che và không chiếm số Nhãn.
+#[tauri::command]
+fn set_kept(id: EntityId, kept: bool, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.set_kept(id, kept).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
 #[tauri::command]
 fn remove_entity(id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     with_case(&session, |c| {
@@ -298,6 +318,7 @@ fn main() {
             add_region,
             remove_mention,
             remove_entity,
+            set_kept,
             default_ground_truth_path,
             save_ground_truth,
             open_ground_truth,

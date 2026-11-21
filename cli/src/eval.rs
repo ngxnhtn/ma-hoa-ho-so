@@ -55,7 +55,7 @@ fn documents(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn file_name(p: &Path) -> String {
+pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
@@ -68,7 +68,7 @@ struct OcrCache {
     text: DocumentText,
 }
 
-fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) -> anyhow::Result<DocumentText> {
+pub(crate) fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) -> anyhow::Result<DocumentText> {
     let pdf = std::fs::read(pdf_path).with_context(|| format!("đọc {}", pdf_path.display()))?;
     let hash = format!("{:016x}", fnv1a(&pdf));
     let fingerprint = ocr.fingerprint();

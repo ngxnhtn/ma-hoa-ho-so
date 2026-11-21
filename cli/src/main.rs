@@ -1,6 +1,7 @@
 //! `hoso`: công cụ dòng lệnh cho engine, dùng để test và chạy bộ đo.
 
 mod eval;
+mod masked;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -50,6 +51,10 @@ enum Command {
     /// OCR mọi trang, in văn bản (từ, khung, độ tin cậy) dạng JSON.
     Ocr {
         input: PathBuf,
+        /// In từng dòng đã che chữ (tên, địa chỉ, số) thay cho JSON, dùng kết quả
+        /// OCR đã lưu nếu có. Để xem cấu trúc Tài liệu mà không lộ thông tin.
+        #[arg(long)]
+        masked: bool,
         #[command(flatten)]
         ocr: OcrArgs,
     },
@@ -100,7 +105,11 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());
         }
-        Command::Ocr { input, ocr } => {
+        Command::Ocr { input, masked: true, ocr } => {
+            let text = eval::ocr_cached(&engine, &ocr.tesseract(), &input)?;
+            masked::print(&text.normalized());
+        }
+        Command::Ocr { input, masked: false, ocr } => {
             let progress = |done, total| eprintln!("OCR {done}/{total}");
             let text = engine.ocr_document(&read(&input)?, &ocr.tesseract(), &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);

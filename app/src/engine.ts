@@ -61,6 +61,10 @@ export type Target = { Existing: EntityId } | { New: { entity_type: EntityType; 
 export interface EntityView {
   id: EntityId;
   entity_type: EntityType;
+  /** Giữ lại: không che, không chiếm số Nhãn. */
+  kept: boolean;
+  /** Do nhận diện tự động tạo ra. */
+  auto: boolean;
   label: string;
   value: string;
   mention_count: number;
@@ -83,6 +87,8 @@ export interface LabeledRegion {
 export interface CaseView {
   entities: EntityView[];
   regions: LabeledRegion[];
+  /** Vùng che của Thực thể Giữ lại: chỉ đánh dấu, không che. */
+  kept: RedactionRegion[];
 }
 
 export interface OpenedDocument {
@@ -103,6 +109,7 @@ export const search = (query: string, options: SearchOptions) => invoke<SearchRe
 export const addMentions = (target: Target, mentions: Mention[]) =>
   invoke<CaseView>("add_mentions", { target, mentions });
 export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });
+export const setKept = (id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { id, kept });
 export const addRegion = (target: Target, region: RedactionRegion) =>
   invoke<CaseView>("add_region", { target, region: plainRegion(region) });
 export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });

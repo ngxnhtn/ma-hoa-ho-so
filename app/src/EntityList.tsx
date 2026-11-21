@@ -6,6 +6,7 @@ interface Props {
   entities: EntityView[];
   onGoTo(page: number): void;
   onRemove(id: EntityId): void;
+  onKeep(id: EntityId, kept: boolean): void;
 }
 
 export function EntityList(p: Props) {
@@ -15,6 +16,7 @@ export function EntityList(p: Props) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Thực thể</h3>
+      <div style={{ fontSize: 12, color: "#666" }}>Đánh dấu ô vuông để Giữ lại (không che).</div>
       {p.entityTypes.map((t) => {
         const group = p.entities.filter((e) => e.entity_type === t.id);
         if (group.length === 0) return null;
@@ -23,11 +25,24 @@ export function EntityList(p: Props) {
             <div style={{ fontWeight: 600, fontSize: 13 }}>{t.name}</div>
             <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 13 }}>
               {group.map((e) => (
-                <li key={e.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                <li key={e.id} style={{ display: "flex", gap: 6, alignItems: "baseline", color: e.kept ? "#888" : undefined }}>
+                  <input
+                    type="checkbox"
+                    checked={e.kept}
+                    onChange={(ev) => p.onKeep(e.id, ev.target.checked)}
+                    title="Giữ lại: không che Thực thể này"
+                  />
                   <a href="#" onClick={(ev) => (ev.preventDefault(), p.onGoTo(e.first_page))} style={{ whiteSpace: "nowrap" }}>
                     {e.label}
                   </a>
-                  <span style={{ flex: 1 }}>{e.value}</span>
+                  <span style={{ flex: 1 }}>
+                    {e.value}
+                    {e.auto && (
+                      <span title="Do nhận diện tự động đề xuất, hãy soát lại" style={{ marginLeft: 4, fontSize: 11, color: "#2563eb" }}>
+                        tự động
+                      </span>
+                    )}
+                  </span>
                   <span style={{ color: "#666" }}>{e.mention_count}×</span>
                   <button onClick={() => p.onRemove(e.id)} title="Xoá Thực thể: các Lần nhắc của nó sẽ không còn bị che">
                     Xoá

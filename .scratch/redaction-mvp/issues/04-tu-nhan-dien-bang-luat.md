@@ -4,9 +4,15 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** in-progress (luật đã xong; chờ dữ liệu chuẩn của ticket 03 để đo)
 
 - [ ] Đề xuất hiện trong danh sách Thực thể kèm Vùng che trên trang
 - [ ] Bật Giữ lại thì Thực thể không bị che khi xuất và các Nhãn khác được đánh số lại cho liền
 - [ ] `cli eval` báo độ phủ của Người và Địa chỉ trong phần lý lịch; ghi lại số đo vào ticket
 - [ ] Không có trường nào trong danh sách "không che" bị đề xuất
+
+## Số đo
+
+Chưa có: chờ dữ liệu chuẩn (`pdfs/*.truth.json`, ticket 03). Khi có, chạy `hoso eval pdfs` và ghi bảng vào đây.
+
+Số Đề xuất trên 6 Tài liệu mẫu (2026-11-22, chưa đối chiếu dữ liệu chuẩn): 11–48 Thực thể mỗi Tài liệu, chủ yếu là Người, Ngày sinh, Địa chỉ; có Liên lạc, Biển số, Tài khoản, Giấy tờ.
