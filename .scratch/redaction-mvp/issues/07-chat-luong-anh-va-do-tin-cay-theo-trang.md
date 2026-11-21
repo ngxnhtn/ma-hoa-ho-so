@@ -10,3 +10,4 @@
 - [ ] Dưới 5 giây/trang trên laptop bình thường; tài liệu ~200 trang không bị treo hay hết bộ nhớ
 - [ ] Người dùng duyệt được trang 1 trong khi các trang sau vẫn đang xử lý
 - [ ] Có ít nhất một mẫu ảnh chụp điện thoại để test (tự tạo, không dùng dữ liệu thật trong git)
+- [ ] Độ phân giải gốc tính đúng cả khi ảnh scan được đặt xoay 90° trong PDF; trang không có ảnh nào thì dùng mặc định 300dpi (để lại từ review ticket 01)

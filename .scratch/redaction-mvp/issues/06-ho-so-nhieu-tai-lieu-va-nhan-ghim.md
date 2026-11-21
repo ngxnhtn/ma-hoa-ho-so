@@ -15,3 +15,4 @@ Màn Duyệt có thêm sửa Nhãn hàng loạt và Undo/Redo. Nút "Xuất bả
 - [ ] Sửa tay một Nhãn thì Nhãn đó được ghim
 - [ ] Undo/Redo cho mọi thao tác Duyệt
 - [ ] Bảng đối chiếu có Nhãn, Loại, giá trị gốc, trạng thái Giữ lại
+- [ ] Tài liệu là một kiểu dữ liệu riêng trong engine, thay cho mảng byte PDF đang truyền qua `Engine` và trạng thái Tauri (để lại từ review ticket 01)

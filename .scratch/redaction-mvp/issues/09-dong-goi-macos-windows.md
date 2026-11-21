@@ -10,3 +10,4 @@
 - [ ] Kiểm tra không có request mạng nào trong suốt quá trình dùng
 - [ ] Bộ cài dưới ~500MB
 - [ ] Có hướng dẫn mở app chưa ký số cho cả hai hệ điều hành
+- [ ] Gom việc tìm thư viện PDFium (biến môi trường, thư mục resource khi đóng gói, `vendor/` khi dev) về một chỗ dùng chung cho app, CLI và test (để lại từ review ticket 01)
