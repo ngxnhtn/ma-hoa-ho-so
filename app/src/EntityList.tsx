@@ -1,0 +1,43 @@
+// Danh sách Thực thể, nhóm theo Loại thực thể.
+import type { EntityId, EntityType, EntityView } from "./engine";
+
+interface Props {
+  entityTypes: { id: EntityType; name: string }[];
+  entities: EntityView[];
+  onGoTo(page: number): void;
+  onRemove(id: EntityId): void;
+}
+
+export function EntityList(p: Props) {
+  if (p.entities.length === 0) {
+    return <p style={{ fontSize: 13, color: "#666" }}>Chưa có Thực thể nào.</p>;
+  }
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Thực thể</h3>
+      {p.entityTypes.map((t) => {
+        const group = p.entities.filter((e) => e.entity_type === t.id);
+        if (group.length === 0) return null;
+        return (
+          <div key={t.id}>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>{t.name}</div>
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 13 }}>
+              {group.map((e) => (
+                <li key={e.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                  <a href="#" onClick={(ev) => (ev.preventDefault(), p.onGoTo(e.first_page))} style={{ whiteSpace: "nowrap" }}>
+                    {e.label}
+                  </a>
+                  <span style={{ flex: 1 }}>{e.value}</span>
+                  <span style={{ color: "#666" }}>{e.mention_count}×</span>
+                  <button onClick={() => p.onRemove(e.id)} title="Bỏ che Thực thể này">
+                    Xoá
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
+  );
+}

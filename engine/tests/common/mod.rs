@@ -7,10 +7,10 @@
 
 use std::path::PathBuf;
 
-use engine::Engine;
+use engine::{Engine, Rect, RedactionRegion};
 use image::{ImageEncoder, Rgb, RgbImage};
 use pdf_writer::types::AnnotationType;
-use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, TextStr};
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 
 /// Trang 200×100pt. Ảnh nền 834×417px ⇒ ~300dpi.
 pub const PAGE_W_PT: f32 = 200.0;
@@ -27,6 +27,10 @@ pub const INK: Area = (20.0, 30.0, 60.0, 20.0);
 pub const BLANK: Area = (120.0, 30.0, 60.0, 20.0);
 /// Vùng annotation tô đen (hình hiển thị của annotation, không nằm trong nội dung trang).
 pub const STAMP: Area = (150.0, 65.0, 40.0, 25.0);
+
+pub fn region(page: usize, (x, y, width, height): Area) -> RedactionRegion {
+    RedactionRegion { page, rect: Rect { x, y, width, height } }
+}
 
 /// Chuỗi metadata của file gốc; không được xuất hiện trong Bản đã che.
 pub const SOURCE_CREATOR: &str = "Canon iR-ADV SECRET-SCANNER";
@@ -66,7 +70,7 @@ pub fn mrc_pdf(pages: usize) -> Vec<u8> {
 
         let mut p = pdf.page(page);
         p.parent(tree)
-            .media_box(Rect::new(0.0, 0.0, PAGE_W_PT, PAGE_H_PT))
+            .media_box(PdfRect::new(0.0, 0.0, PAGE_W_PT, PAGE_H_PT))
             .contents(content)
             .annotations([annot]);
         p.resources()
@@ -102,7 +106,7 @@ pub fn mrc_pdf(pages: usize) -> Vec<u8> {
         pdf.stream(content, &c.finish());
 
         let (sx, sy, sw, sh) = STAMP;
-        let rect = Rect::new(sx, PAGE_H_PT - sy - sh, sx + sw, PAGE_H_PT - sy);
+        let rect = PdfRect::new(sx, PAGE_H_PT - sy - sh, sx + sw, PAGE_H_PT - sy);
         let mut a = pdf.annotation(annot);
         a.subtype(AnnotationType::Square).rect(rect);
         a.appearance().normal().stream(annot_ap);
@@ -112,7 +116,7 @@ pub fn mrc_pdf(pages: usize) -> Vec<u8> {
         ap.rect(0.0, 0.0, sw, sh);
         ap.fill_nonzero();
         let ap = ap.finish();
-        pdf.form_xobject(annot_ap, &ap).bbox(Rect::new(0.0, 0.0, sw, sh));
+        pdf.form_xobject(annot_ap, &ap).bbox(PdfRect::new(0.0, 0.0, sw, sh));
     }
 
     pdf.pages(tree).kids(page_ids.iter().copied()).count(pages as i32);
@@ -159,4 +163,133 @@ fn lumas(img: &RgbImage, dpi: f32, (x, y, w, h): Area) -> impl Iterator<Item = f
             (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0
         })
     })
+}
+
+// ---------------------------------------------------------------------------
+// Fixture chữ: vẽ các dòng chữ tiếng Việt bằng Noto Sans để OCR đọc lại.
+
+pub const TEXT_DPI: f32 = 300.0;
+const TEXT_SIZE_PT: f32 = 14.0;
+const TEXT_LEFT_PT: f32 = 36.0;
+const TEXT_TOP_PT: f32 = 40.0;
+const TEXT_LINE_PT: f32 = 26.0;
+
+/// Một từ đã vẽ: chữ, khung mực (điểm PDF) và số dòng.
+pub struct DrawnWord {
+    pub text: String,
+    pub ink: Rect,
+    pub line: u32,
+}
+
+pub struct TextFixture {
+    pub image: image::GrayImage,
+    pub width_pt: f32,
+    pub height_pt: f32,
+    pub words: Vec<DrawnWord>,
+}
+
+pub fn text_image(lines: &[&str]) -> TextFixture {
+    use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+
+    let font = FontRef::try_from_slice(include_bytes!("../../assets/fonts/NotoSans-Bold.ttf")).unwrap();
+    let s = TEXT_DPI / 72.0;
+    let scaled = font.as_scaled(PxScale::from(TEXT_SIZE_PT * s));
+    let (width_pt, height_pt) = (420.0, TEXT_TOP_PT + TEXT_LINE_PT * lines.len() as f32 + 20.0);
+    let mut image = image::GrayImage::from_pixel((width_pt * s) as u32, (height_pt * s) as u32, image::Luma([255]));
+    let mut words = Vec::new();
+
+    for (i, line) in lines.iter().enumerate() {
+        let baseline = (TEXT_TOP_PT + TEXT_LINE_PT * i as f32) * s;
+        let mut x = TEXT_LEFT_PT * s;
+        for word in line.split(' ') {
+            let mut ink: Option<Rect> = None;
+            for c in word.chars() {
+                let id = font.glyph_id(c);
+                let glyph = id.with_scale_and_position(scaled.scale(), ab_glyph::point(x, baseline));
+                if let Some(outline) = font.outline_glyph(glyph) {
+                    let b = outline.px_bounds();
+                    outline.draw(|gx, gy, cov| {
+                        let (px, py) = (b.min.x as u32 + gx, b.min.y as u32 + gy);
+                        let v = (255.0 * (1.0 - cov)) as u8;
+                        let p = image.get_pixel_mut(px, py);
+                        p.0[0] = p.0[0].min(v);
+                    });
+                    let r = Rect { x: b.min.x / s, y: b.min.y / s, width: b.width() / s, height: b.height() / s };
+                    ink = Some(ink.map_or(r, |k| k.union(&r)));
+                }
+                x += scaled.h_advance(id);
+            }
+            x += scaled.h_advance(font.glyph_id(' '));
+            words.push(DrawnWord { text: word.to_string(), ink: ink.unwrap(), line: i as u32 });
+        }
+    }
+    TextFixture { image, width_pt, height_pt, words }
+}
+
+/// PDF mỗi trang là ảnh xám (không nén) của một `text_image`.
+pub fn text_pdf(pages: &[&[&str]]) -> Vec<u8> {
+    let mut pdf = Pdf::new();
+    let (catalog, tree) = (Ref::new(1), Ref::new(2));
+    let mut next = 3;
+    let mut page_ids = Vec::new();
+    for lines in pages {
+        let fx = text_image(lines);
+        let (page, content, img) = (Ref::new(next), Ref::new(next + 1), Ref::new(next + 2));
+        next += 3;
+        page_ids.push(page);
+
+        let mut p = pdf.page(page);
+        p.parent(tree).media_box(PdfRect::new(0.0, 0.0, fx.width_pt, fx.height_pt)).contents(content);
+        p.resources().x_objects().pair(Name(b"Im"), img);
+        p.finish();
+
+        let mut x = pdf.image_xobject(img, fx.image.as_raw());
+        x.width(fx.image.width() as i32).height(fx.image.height() as i32);
+        x.color_space().device_gray();
+        x.bits_per_component(8);
+        x.finish();
+
+        let mut c = Content::new();
+        c.transform([fx.width_pt, 0.0, 0.0, fx.height_pt, 0.0, 0.0]);
+        c.x_object(Name(b"Im"));
+        pdf.stream(content, &c.finish());
+    }
+    pdf.pages(tree).kids(page_ids.iter().copied()).count(page_ids.len() as i32);
+    pdf.catalog(catalog).pages(tree);
+    pdf.finish()
+}
+
+pub fn tesseract() -> engine::Tesseract {
+    let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
+    let tessdata = std::env::var("TESSDATA_DIR").map(PathBuf::from).unwrap_or_else(|_| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vendor/tessdata")
+    });
+    engine::Tesseract::new(program.into(), tessdata)
+}
+
+/// PDF chữ kèm "văn bản OCR" lấy thẳng từ vị trí đã vẽ (không cần Tesseract).
+pub fn text_pdf_with_text(pages: &[&[&str]]) -> (Vec<u8>, engine::DocumentText) {
+    let text = engine::DocumentText {
+        pages: pages
+            .iter()
+            .map(|lines| {
+                let fx = text_image(lines);
+                engine::PageText {
+                    width_pt: fx.width_pt,
+                    height_pt: fx.height_pt,
+                    words: fx
+                        .words
+                        .into_iter()
+                        .map(|w| engine::Word { text: w.text, bbox: w.ink, confidence: 95.0, line: w.line })
+                        .collect(),
+                }
+            })
+            .collect(),
+    };
+    (text_pdf(pages), text)
+}
+
+/// Kế hoạch xuất chỉ gồm Vùng che vẽ tay.
+pub fn plan(regions: &[RedactionRegion]) -> engine::RedactionPlan {
+    engine::RedactionPlan::from_regions(regions)
 }

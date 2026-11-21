@@ -1,0 +1,102 @@
+//! OCR: nhận dạng chữ trên ảnh trang. Engine OCR thay được qua [`OcrEngine`].
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use image::GrayImage;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::{Error, Rect, Result, Word};
+
+pub trait OcrEngine: Sync {
+    /// Các từ trên ảnh theo thứ tự đọc, toạ độ tính bằng điểm PDF (ảnh dựng ở `dpi`).
+    fn recognize(&self, image: &GrayImage, dpi: f32) -> Result<Vec<Word>>;
+}
+
+/// Tesseract chạy như một tiến trình riêng: ảnh vào qua stdin, TSV ra qua
+/// stdout, không ghi file tạm nào chứa thông tin của Tài liệu.
+pub struct Tesseract {
+    program: PathBuf,
+    tessdata_dir: PathBuf,
+}
+
+const LANGUAGE: &str = "vie";
+
+impl Tesseract {
+    pub fn new(program: PathBuf, tessdata_dir: PathBuf) -> Self {
+        Self { program, tessdata_dir }
+    }
+}
+
+impl OcrEngine for Tesseract {
+    fn recognize(&self, image: &GrayImage, dpi: f32) -> Result<Vec<Word>> {
+        let mut child = Command::new(&self.program)
+            .args(["stdin", "stdout", "-l", LANGUAGE, "--dpi"])
+            .arg(format!("{}", dpi.round()))
+            .arg("--tessdata-dir")
+            .arg(&self.tessdata_dir)
+            .args(["-c", "tessedit_create_tsv=1"])
+            // Song song theo trang, không song song trong một trang.
+            .env("OMP_THREAD_LIMIT", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| Error::Ocr(format!("không chạy được Tesseract ({}): {e}", self.program.display())))?;
+
+        let pgm = pgm(image);
+        let mut stdin = child.stdin.take().expect("stdin đã được pipe");
+        let writer = std::thread::spawn(move || stdin.write_all(&pgm));
+        let out = child.wait_with_output().map_err(|e| Error::Ocr(format!("Tesseract: {e}")))?;
+        // Lỗi ghi stdin (Tesseract thoát sớm) đã thể hiện qua mã thoát bên dưới.
+        let _ = writer.join();
+
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(Error::Ocr(format!("Tesseract thất bại ({}): {}", out.status, stderr.trim())));
+        }
+        Ok(parse_tsv(&String::from_utf8_lossy(&out.stdout), dpi))
+    }
+}
+
+/// Ảnh xám dạng PGM nhị phân: không cần nén, Tesseract đọc thẳng.
+fn pgm(image: &GrayImage) -> Vec<u8> {
+    let mut out = format!("P5\n{} {}\n255\n", image.width(), image.height()).into_bytes();
+    out.extend_from_slice(image.as_raw());
+    out
+}
+
+/// Đọc TSV của Tesseract: lấy các dòng cấp từ (level 5), đổi pixel sang điểm.
+fn parse_tsv(tsv: &str, dpi: f32) -> Vec<Word> {
+    let pt_per_px = 72.0 / dpi;
+    let mut lines: HashMap<(u32, u32, u32), u32> = HashMap::new();
+    let mut words = Vec::new();
+    for row in tsv.lines().skip(1) {
+        let f: Vec<&str> = row.split('\t').collect();
+        if f.len() < 12 || f[0] != "5" {
+            continue;
+        }
+        let text: String = f[11].trim().nfc().collect();
+        if text.is_empty() {
+            continue;
+        }
+        let num = |i: usize| f[i].parse::<f32>().unwrap_or(0.0);
+        let key = (num(2) as u32, num(3) as u32, num(4) as u32);
+        let next = lines.len() as u32;
+        let line = *lines.entry(key).or_insert(next);
+        words.push(Word {
+            text,
+            bbox: Rect {
+                x: num(6) * pt_per_px,
+                y: num(7) * pt_per_px,
+                width: num(8) * pt_per_px,
+                height: num(9) * pt_per_px,
+            },
+            confidence: num(10),
+            line,
+        });
+    }
+    words
+}

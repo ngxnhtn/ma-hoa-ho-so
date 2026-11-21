@@ -1,11 +1,25 @@
 //! Engine che thông tin trên Tài liệu PDF scan. Không phụ thuộc Tauri.
 
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use image::RgbImage;
 use pdfium_render::prelude::*;
 
+mod case;
+mod label;
+mod ocr;
 mod output;
+mod plan;
+mod search;
+mod text;
+
+pub use case::{Case, EntityId, EntityType, LabeledEntity, SearchResult, Target};
+pub use ocr::{OcrEngine, Tesseract};
+pub use plan::{RedactionBox, RedactionPlan};
+pub use search::{Mention, SearchOptions, WordSpan, search};
+pub use text::{DocumentText, PageText, Rect, Word};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -15,6 +29,12 @@ pub enum Error {
     PageOutOfRange { page: usize, pages: usize },
     #[error("không nén được ảnh trang: {0}")]
     Image(#[from] image::ImageError),
+    #[error("không có Thực thể {0:?}")]
+    UnknownEntity(EntityId),
+    #[error("Lần nhắc không khớp với văn bản OCR của Tài liệu")]
+    InvalidMention,
+    #[error("OCR: {0}")]
+    Ocr(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -29,15 +49,13 @@ pub struct PageInfo {
 }
 
 /// Hình chữ nhật sẽ bị tô đặc trong Bản đã che.
-/// Toạ độ tính bằng điểm PDF (1/72 inch), gốc ở góc trên-trái trang.
+/// JSON phẳng: `{page, x, y, width, height}`.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RedactionRegion {
     /// Chỉ số trang, bắt đầu từ 0.
     pub page: usize,
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
+    #[serde(flatten)]
+    pub rect: Rect,
 }
 
 pub struct Engine {
@@ -64,15 +82,73 @@ impl Engine {
         render(&page, dpi)
     }
 
+    /// OCR mọi trang. Trang được dựng lần lượt (PDFium không chạy song song)
+    /// rồi OCR song song; `progress(xong, tổng)` được gọi sau mỗi trang.
+    pub fn ocr_document(
+        &self,
+        pdf: &[u8],
+        ocr: &dyn OcrEngine,
+        progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Result<DocumentText> {
+        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+        let pages: Vec<PdfPage> = doc.pages().iter().collect();
+        let total = pages.len();
+        let sizes: Vec<PageInfo> = pages.iter().map(page_info).collect::<Result<_>>()?;
+        let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(total).max(1);
+
+        let results: Mutex<Vec<Option<Result<Vec<Word>>>>> = Mutex::new((0..total).map(|_| None).collect());
+        let done = AtomicUsize::new(0);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, image::GrayImage)>(workers);
+        let rx = Mutex::new(rx);
+
+        let render_result = std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| {
+                    loop {
+                        let job = rx.lock().unwrap().recv();
+                        let Ok((index, img)) = job else { break };
+                        let words = ocr.recognize(&img, OCR_DPI);
+                        results.lock().unwrap()[index] = Some(words);
+                        progress(done.fetch_add(1, Ordering::SeqCst) + 1, total);
+                    }
+                });
+            }
+            let rendered = pages.iter().enumerate().try_for_each(|(i, page)| {
+                let img = image::imageops::grayscale(&render(page, OCR_DPI)?);
+                // Thợ OCR đã dừng chỉ khi có lỗi; lỗi đó được báo bên dưới.
+                let _ = tx.send((i, img));
+                Ok::<_, Error>(())
+            });
+            drop(tx);
+            rendered
+        });
+        render_result?;
+
+        let words = results.into_inner().unwrap();
+        let pages = words
+            .into_iter()
+            .zip(sizes)
+            .map(|(w, info)| {
+                Ok(PageText {
+                    width_pt: info.width_pt,
+                    height_pt: info.height_pt,
+                    words: w.expect("mọi trang đã được OCR")?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(DocumentText { pages })
+    }
+
     /// Xuất Bản đã che (ADR-0001): mỗi trang được dựng thành một ảnh ở độ phân
-    /// giải gốc, tô đặc pixel tại các Vùng che, rồi ghi vào một PDF mới.
-    /// Không sao chép object, metadata hay lớp chữ nào từ file gốc.
-    pub fn redact(&self, pdf: &[u8], regions: &[RedactionRegion]) -> Result<Vec<u8>> {
+    /// giải gốc, tô đặc pixel tại các ô, vẽ Nhãn, rồi ghi vào một PDF mới cùng
+    /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
+    /// từ file gốc.
+    pub fn redact(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>> {
         let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
         let pages = doc.pages();
         let count = pages.len() as usize;
-        if let Some(r) = regions.iter().find(|r| r.page >= count) {
-            return Err(Error::PageOutOfRange { page: r.page, pages: count });
+        if let Some(b) = plan.boxes.iter().find(|b| b.region.page >= count) {
+            return Err(Error::PageOutOfRange { page: b.region.page, pages: count });
         }
 
         let mut out = output::Writer::new();
@@ -81,14 +157,33 @@ impl Engine {
             let dpi = info.native_dpi.min(MAX_EXPORT_DPI);
             let mut img = render(&page, dpi)?;
             let px_per_pt = img.width() as f32 / info.width_pt;
-            for r in regions.iter().filter(|r| r.page == index) {
-                fill(&mut img, r, px_per_pt);
+            let boxes = plan.boxes.iter().filter(|b| b.region.page == index);
+            for b in boxes.clone() {
+                fill(&mut img, &b.region.rect, px_per_pt);
             }
-            out.add_page(&info, &img)?;
+            for b in boxes {
+                if let Some(text) = &b.label {
+                    let r = &b.region.rect;
+                    let px = Rect { x: r.x * px_per_pt, y: r.y * px_per_pt, width: r.width * px_per_pt, height: r.height * px_per_pt };
+                    label::draw(&mut img, &px, text, px_per_pt);
+                }
+            }
+            let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
+            out.add_page(&info, &img, words)?;
         }
         Ok(out.finish())
     }
+
+    /// Chữ mà trình đọc PDF copy được từ một trang.
+    pub fn page_text(&self, pdf: &[u8], index: usize) -> Result<String> {
+        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+        let page = doc.pages().get(index as PdfPageIndex)?;
+        Ok(page.text()?.all())
+    }
 }
+
+/// Độ phân giải ảnh đưa vào OCR; Tesseract đọc tốt nhất quanh 300dpi.
+const OCR_DPI: f32 = 300.0;
 
 /// Giới hạn để một trang scan bất thường không làm tràn bộ nhớ.
 const MAX_EXPORT_DPI: f32 = 600.0;
@@ -96,11 +191,11 @@ const MAX_EXPORT_DPI: f32 = 600.0;
 const REDACTION_FILL: image::Rgb<u8> = image::Rgb([0, 0, 0]);
 
 /// Tô đặc Vùng che; làm tròn ra ngoài để không sót mép chữ.
-fn fill(img: &mut RgbImage, r: &RedactionRegion, px_per_pt: f32) {
+fn fill(img: &mut RgbImage, r: &Rect, px_per_pt: f32) {
     let x0 = (r.x * px_per_pt).floor().max(0.0) as u32;
     let y0 = (r.y * px_per_pt).floor().max(0.0) as u32;
-    let x1 = (((r.x + r.width) * px_per_pt).ceil() as u32).min(img.width());
-    let y1 = (((r.y + r.height) * px_per_pt).ceil() as u32).min(img.height());
+    let x1 = ((r.right() * px_per_pt).ceil() as u32).min(img.width());
+    let y1 = ((r.bottom() * px_per_pt).ceil() as u32).min(img.height());
     for y in y0..y1 {
         for x in x0..x1 {
             img.put_pixel(x, y, REDACTION_FILL);

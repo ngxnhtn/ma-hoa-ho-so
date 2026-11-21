@@ -1,9 +1,9 @@
 // Một trang của Tài liệu với các Vùng che: kéo trên vùng trống để vẽ,
 // bấm để chọn, kéo/kéo góc để sửa, Delete/Backspace để xoá.
 import { useEffect, useRef, useState } from "react";
-import { Image as KImage, Layer, Rect, Stage, Transformer } from "react-konva";
+import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
+import type { PageInfo, Rect as PtRect, RedactionBox, RedactionRegion } from "./engine";
 
 /** Vùng che trên màn hình Duyệt: thêm `id` để chọn và sửa. */
 export interface EditableRegion extends RedactionRegion {
@@ -17,7 +17,12 @@ interface Props {
   imageUrl: string | null;
   /** Số pixel màn hình trên một điểm PDF. */
   scale: number;
+  /** Vùng che vẽ tay trên trang này (sửa được). */
   regions: EditableRegion[];
+  /** Ô của Thực thể trên trang này: tô đen kèm Nhãn, không sửa trực tiếp. */
+  labeledBoxes: RedactionBox[];
+  /** Kết quả tìm kiếm trên trang này. */
+  highlights: RedactionRegion[];
   selectedId: string | null;
   onSelect(id: string | null): void;
   onAdd(r: EditableRegion): void;
@@ -88,6 +93,12 @@ export function PageCanvas(p: Props) {
     >
       <Layer>
         {image && <KImage name="page" image={image} width={p.info.width_pt * s} height={p.info.height_pt * s} />}
+        {p.labeledBoxes.map((b, i) => (
+          <LabeledBox key={`b${i}`} box={b} scale={s} />
+        ))}
+        {p.highlights.map((r, i) => (
+          <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
+        ))}
         {p.regions.map((r) => (
           <Rect
             key={r.id}
@@ -132,6 +143,32 @@ export function PageCanvas(p: Props) {
         />
       </Layer>
     </Stage>
+  );
+}
+
+/** Ô của Thực thể: nền đen, Nhãn trắng (engine vẽ lại chính xác khi xuất). */
+function LabeledBox({ box, scale: s }: { box: RedactionBox; scale: number }) {
+  const r = box.region;
+  const label = box.label ?? "";
+  // Ước lượng: chữ đậm rộng ~0.6em mỗi ký tự; thu nhỏ cho vừa ô.
+  const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
+  const fits = r.width / (label.length * 0.6 + 0.5);
+  const size = Math.max(Math.min(preferred, fits), 4) * s;
+  return (
+    <>
+      <Rect {...toScreen(r, s)} fill="black" listening={false} />
+      <Text
+        {...toScreen(r, s)}
+        text={label}
+        fontSize={size}
+        fontStyle="bold"
+        fill="white"
+        align="center"
+        verticalAlign="middle"
+        wrap="none"
+        listening={false}
+      />
+    </>
   );
 }
 

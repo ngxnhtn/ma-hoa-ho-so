@@ -1,0 +1,227 @@
+//! Tìm để che hàng loạt trên văn bản OCR.
+//!
+//! Câu tìm và văn bản đều được tách thành các "token" là chuỗi chữ/số liền
+//! nhau, nên dấu câu dính vào từ ("Nội(Số", "1họ,") không cản việc khớp. Mỗi
+//! kết quả là một Lần nhắc ứng viên: các đoạn ký tự đã khớp trong từng từ OCR,
+//! cùng Vùng che phủ trọn các từ đó, gộp theo dòng.
+
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
+
+use crate::{DocumentText, Rect, RedactionRegion};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SearchOptions {
+    /// "Thanh" khớp cả "Thành"; "d" khớp "đ".
+    pub ignore_diacritics: bool,
+    /// Chịu lỗi OCR: coi `I`/`l`/`1`/`|`, `0`/`o` là như nhau và cho phép sai
+    /// vài ký tự, tính trên cả cụm tìm (cụm càng dài càng được sai nhiều hơn;
+    /// mỗi từ sai tối đa 1–2 ký tự, từ một chữ phải khớp đúng).
+    pub ocr_tolerant: bool,
+}
+
+/// Phần ký tự của một từ OCR thuộc về Lần nhắc.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WordSpan {
+    pub page: usize,
+    /// Chỉ số từ trong trang.
+    pub word: usize,
+    /// Khoảng ký tự (theo `char`) trong từ.
+    pub chars: Range<usize>,
+}
+
+/// Một Lần nhắc: một chỗ Thực thể xuất hiện trong văn bản.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mention {
+    /// Chữ đã khớp, như OCR đọc được.
+    pub text: String,
+    /// Theo thứ tự đọc.
+    pub spans: Vec<WordSpan>,
+    /// Mỗi dòng một Vùng che, phủ trọn các từ OCR của Lần nhắc.
+    pub regions: Vec<RedactionRegion>,
+}
+
+impl Mention {
+    pub fn overlaps(&self, other: &Mention) -> bool {
+        self.spans.iter().any(|a| {
+            other.spans.iter().any(|b| {
+                a.page == b.page && a.word == b.word && a.chars.start < b.chars.end && b.chars.start < a.chars.end
+            })
+        })
+    }
+
+    /// Vị trí trong thứ tự đọc, dùng để đánh số Nhãn.
+    pub fn reading_position(&self) -> (usize, usize, usize) {
+        self.spans.first().map_or((usize::MAX, usize::MAX, 0), |s| (s.page, s.word, s.chars.start))
+    }
+}
+
+/// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc.
+pub fn search(doc: &DocumentText, query: &str, opts: SearchOptions) -> Vec<Mention> {
+    let needle: Vec<String> = tokens(query).map(|(_, t)| normalize(&t, opts)).collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let hay = doc_tokens(doc, opts);
+    let budget = phrase_budget(&needle, opts);
+
+    let mut hits = Vec::new();
+    let mut i = 0;
+    while i + needle.len() <= hay.len() {
+        let window = &hay[i..i + needle.len()];
+        if matches(window, &needle, budget) {
+            hits.push(mention(doc, window));
+            i += needle.len();
+        } else {
+            i += 1;
+        }
+    }
+    hits
+}
+
+struct Token {
+    page: usize,
+    word: usize,
+    chars: Range<usize>,
+    text: String,
+    norm: String,
+}
+
+fn doc_tokens(doc: &DocumentText, opts: SearchOptions) -> Vec<Token> {
+    let mut out = Vec::new();
+    for (page, p) in doc.pages.iter().enumerate() {
+        for (word, w) in p.words.iter().enumerate() {
+            for (chars, t) in tokens(&w.text) {
+                out.push(Token { page, word, chars, norm: normalize(&t, opts), text: t });
+            }
+        }
+    }
+    out
+}
+
+/// Các chuỗi chữ/số liền nhau, kèm khoảng ký tự của chúng.
+fn tokens(s: &str) -> impl Iterator<Item = (Range<usize>, String)> + '_ {
+    let chars: Vec<char> = s.nfc().collect();
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in chars.iter().chain(std::iter::once(&' ')).enumerate() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                out.push((s..i, chars[s..i].iter().collect()));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out.into_iter()
+}
+
+fn normalize(token: &str, opts: SearchOptions) -> String {
+    let lower: String = token.nfc().flat_map(char::to_lowercase).collect();
+    let folded: String = if opts.ignore_diacritics {
+        lower
+            .nfd()
+            .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+            .map(|c| if c == 'đ' { 'd' } else { c })
+            .nfc()
+            .collect()
+    } else {
+        lower
+    };
+    if opts.ocr_tolerant {
+        folded
+            .chars()
+            .map(|c| match c {
+                'i' | 'l' | '1' | '|' | '!' => 'l',
+                '0' => 'o',
+                c => c,
+            })
+            .collect()
+    } else {
+        folded
+    }
+}
+
+/// Tổng số ký tự được sai trên cả cụm khi chịu lỗi OCR (0 nếu không).
+fn phrase_budget(needle: &[String], opts: SearchOptions) -> usize {
+    if !opts.ocr_tolerant {
+        return 0;
+    }
+    match needle.iter().map(|t| t.chars().count()).sum::<usize>() {
+        0..=2 => 0,
+        3..=5 => 1,
+        6..=11 => 2,
+        _ => 3,
+    }
+}
+
+/// Số ký tự được sai trong một từ: từ một chữ (như "A", "B") phải khớp đúng.
+fn token_cap(token: &str) -> usize {
+    match token.chars().count() {
+        0..=1 => 0,
+        2..=5 => 1,
+        _ => 2,
+    }
+}
+
+fn matches(window: &[Token], needle: &[String], budget: usize) -> bool {
+    let mut used = 0;
+    for (h, n) in window.iter().zip(needle) {
+        if h.norm == *n {
+            continue;
+        }
+        let cap = token_cap(n).min(budget - used);
+        if cap == 0 {
+            return false;
+        }
+        let d = levenshtein(&h.norm, n);
+        if d > cap {
+            return false;
+        }
+        used += d;
+    }
+    true
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j] + usize::from(ca != *cb)).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+fn mention(doc: &DocumentText, window: &[Token]) -> Mention {
+    // Gộp các token cùng một từ thành một đoạn.
+    let mut spans: Vec<WordSpan> = Vec::new();
+    for t in window {
+        match spans.last_mut() {
+            Some(s) if s.page == t.page && s.word == t.word => s.chars.end = t.chars.end,
+            _ => spans.push(WordSpan { page: t.page, word: t.word, chars: t.chars.clone() }),
+        }
+    }
+
+    // Mỗi dòng một Vùng che phủ trọn các từ.
+    let mut regions: Vec<(usize, u32, Rect)> = Vec::new();
+    for s in &spans {
+        let w = &doc.pages[s.page].words[s.word];
+        match regions.last_mut() {
+            Some((page, line, rect)) if *page == s.page && *line == w.line => *rect = rect.union(&w.bbox),
+            _ => regions.push((s.page, w.line, w.bbox)),
+        }
+    }
+
+    Mention {
+        text: window.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "),
+        spans,
+        regions: regions.into_iter().map(|(page, _, rect)| RedactionRegion { page, rect }).collect(),
+    }
+}

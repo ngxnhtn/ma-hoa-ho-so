@@ -4,14 +4,13 @@ use common::*;
 use engine::RedactionRegion;
 
 fn region_over_ink(page: usize) -> RedactionRegion {
-    let (x, y, width, height) = INK;
-    RedactionRegion { page, x, y, width, height }
+    region(page, INK)
 }
 
 #[test]
 fn pages_and_areas_outside_redaction_regions_keep_their_content() {
     let engine = engine();
-    let out = engine.redact(&mrc_pdf(2), &[region_over_ink(1)]).unwrap();
+    let out = engine.redact(&mrc_pdf(2), &plan(&[region_over_ink(1)])).unwrap();
 
     let page0 = engine.render_page(&out, 0, 150.0).unwrap();
     let page1 = engine.render_page(&out, 1, 150.0).unwrap();
@@ -24,8 +23,7 @@ fn pages_and_areas_outside_redaction_regions_keep_their_content() {
 #[test]
 fn redacted_region_is_filled_even_where_the_source_was_blank() {
     let engine = engine();
-    let (x, y, width, height) = BLANK;
-    let out = engine.redact(&mrc_pdf(1), &[RedactionRegion { page: 0, x, y, width, height }]).unwrap();
+    let out = engine.redact(&mrc_pdf(1), &plan(&[region(0, BLANK)])).unwrap();
 
     // Kiểm tra ở độ phân giải gốc: mọi pixel bên trong đều tối, không chỉ trung bình.
     let img = engine.render_page(&out, 0, 300.0).unwrap();
@@ -35,7 +33,7 @@ fn redacted_region_is_filled_even_where_the_source_was_blank() {
 #[test]
 fn redacted_output_is_a_new_pdf_with_one_flattened_image_per_page() {
     let engine = engine();
-    let out = engine.redact(&mrc_pdf(3), &[region_over_ink(0)]).unwrap();
+    let out = engine.redact(&mrc_pdf(3), &plan(&[region_over_ink(0)])).unwrap();
 
     let doc = lopdf::Document::load_mem(&out).unwrap();
     assert_eq!(doc.get_pages().len(), 3);
@@ -59,7 +57,7 @@ fn redacted_output_is_a_new_pdf_with_one_flattened_image_per_page() {
 #[test]
 fn redacted_output_carries_no_metadata_from_the_source() {
     let engine = engine();
-    let out = engine.redact(&mrc_pdf(1), &[]).unwrap();
+    let out = engine.redact(&mrc_pdf(1), &plan(&[])).unwrap();
 
     let needle = SOURCE_CREATOR.as_bytes();
     assert!(!out.windows(needle.len()).any(|w| w == needle));
@@ -71,5 +69,5 @@ fn redacted_output_carries_no_metadata_from_the_source() {
 #[test]
 fn region_on_a_missing_page_is_rejected() {
     let engine = engine();
-    assert!(engine.redact(&mrc_pdf(1), &[region_over_ink(5)]).is_err());
+    assert!(engine.redact(&mrc_pdf(1), &plan(&[region_over_ink(5)])).is_err());
 }

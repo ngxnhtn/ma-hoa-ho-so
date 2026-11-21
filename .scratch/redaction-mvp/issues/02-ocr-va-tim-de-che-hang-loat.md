@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done (chờ kiểm tra tay trên app)
 
 - [ ] `cli ocr <pdf>` in ra từ, bounding box và độ tin cậy dạng JSON
 - [ ] Tìm "Thanh" với "bỏ qua dấu" thì khớp cả "Thành"; "chịu lỗi OCR" thì khớp được các lỗi kiểu `I`↔`l`↔`1`

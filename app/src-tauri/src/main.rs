@@ -3,14 +3,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use engine::{Engine, PageInfo, RedactionRegion};
-use tauri::{Manager, State, ipc::Response};
+use engine::{
+    Case, EntityId, EntityType, Engine, Mention, PageInfo, RedactionBox, RedactionPlan, RedactionRegion,
+    SearchOptions, SearchResult, Target, Tesseract,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
 
-/// Tài liệu đang mở (ticket 01 chỉ mở một Tài liệu một lúc).
+/// Tài liệu đang mở và Hồ sơ của nó (ticket 02: một Tài liệu một lúc).
 #[derive(Default)]
-struct OpenDocument(Mutex<Option<Vec<u8>>>);
+struct Session(Mutex<SessionState>);
+
+#[derive(Default)]
+struct SessionState {
+    pdf: Option<Arc<Vec<u8>>>,
+    /// Tăng mỗi lần mở Tài liệu, để bỏ kết quả OCR của Tài liệu cũ.
+    generation: u64,
+    /// `None` khi OCR chưa xong hoặc thất bại.
+    case: Option<Case>,
+}
 
 type CmdResult<T> = Result<T, String>;
 
@@ -19,23 +32,150 @@ fn to_message(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+const NO_DOCUMENT: &str = "chưa mở Tài liệu";
+const NO_CASE: &str = "OCR chưa xong";
+
+#[derive(Clone, Serialize)]
+struct OcrProgress {
+    generation: u64,
+    done: usize,
+    total: usize,
+}
+
+#[derive(Clone, Serialize)]
+struct OcrFinished {
+    generation: u64,
+    /// `None` khi thành công.
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct OpenedDocument {
+    generation: u64,
+    pages: Vec<PageInfo>,
+}
+
+/// Mở Tài liệu và chạy OCR nền; tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua `ocr-finished`.
 #[tauri::command]
-fn open_document(path: PathBuf, engine: State<Engine>, current: State<OpenDocument>) -> CmdResult<Vec<PageInfo>> {
-    let pdf = std::fs::read(&path).map_err(to_message)?;
+fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: State<Session>) -> CmdResult<OpenedDocument> {
+    let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
     let pages = engine.pages(&pdf).map_err(to_message)?;
-    *current.0.lock().unwrap() = Some(pdf);
-    Ok(pages)
+    let generation = {
+        let mut s = session.0.lock().unwrap();
+        s.generation += 1;
+        s.pdf = Some(pdf.clone());
+        s.case = None;
+        s.generation
+    };
+
+    std::thread::spawn(move || {
+        let engine = app.state::<Engine>();
+        let ocr = app.state::<Tesseract>();
+        let result = engine.ocr_document(&pdf, ocr.inner(), &|done, total| {
+            let _ = app.emit("ocr-progress", OcrProgress { generation, done, total });
+        });
+        let session = app.state::<Session>();
+        let mut s = session.0.lock().unwrap();
+        if s.generation != generation {
+            return;
+        }
+        let error = match result {
+            Ok(text) => {
+                s.case = Some(Case::new(text));
+                None
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        drop(s);
+        let _ = app.emit("ocr-finished", OcrFinished { generation, error });
+    });
+
+    Ok(OpenedDocument { generation, pages })
 }
 
 /// Ảnh PNG của một trang, dùng để hiển thị.
 #[tauri::command]
-fn render_page(index: usize, dpi: f32, engine: State<Engine>, current: State<OpenDocument>) -> CmdResult<Response> {
-    let guard = current.0.lock().unwrap();
-    let pdf = guard.as_ref().ok_or("chưa mở Tài liệu")?;
-    let img = engine.render_page(pdf, index, dpi).map_err(to_message)?;
+fn render_page(index: usize, dpi: f32, engine: State<Engine>, session: State<Session>) -> CmdResult<Response> {
+    let pdf = session.0.lock().unwrap().pdf.clone().ok_or(NO_DOCUMENT)?;
+    let img = engine.render_page(&pdf, index, dpi).map_err(to_message)?;
     let mut png = Vec::new();
     img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(to_message)?;
     Ok(Response::new(png))
+}
+
+#[derive(Serialize)]
+struct EntityTypeView {
+    id: EntityType,
+    name: &'static str,
+}
+
+#[tauri::command]
+fn entity_types() -> Vec<EntityTypeView> {
+    EntityType::ALL.iter().map(|&t| EntityTypeView { id: t, name: t.label_prefix() }).collect()
+}
+
+#[derive(Serialize)]
+struct EntityView {
+    id: EntityId,
+    entity_type: EntityType,
+    label: String,
+    value: String,
+    mention_count: usize,
+    first_page: usize,
+}
+
+/// Những gì màn Duyệt cần: danh sách Thực thể và các ô có Nhãn để vẽ.
+#[derive(Serialize)]
+struct CaseView {
+    entities: Vec<EntityView>,
+    boxes: Vec<RedactionBox>,
+}
+
+fn view(case: &Case) -> CaseView {
+    let entities = case
+        .entities()
+        .into_iter()
+        .map(|e| EntityView {
+            first_page: e.mentions.first().and_then(|m| m.regions.first()).map_or(0, |r| r.page),
+            mention_count: e.mentions.len(),
+            id: e.id,
+            entity_type: e.entity_type,
+            label: e.label,
+            value: e.value,
+        })
+        .collect();
+    CaseView { entities, boxes: case.redaction_plan(&[]).boxes }
+}
+
+fn with_case<T>(session: &Session, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {
+    let mut s = session.0.lock().unwrap();
+    f(s.case.as_mut().ok_or(NO_CASE)?)
+}
+
+#[tauri::command]
+fn case_view(session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| Ok(view(c)))
+}
+
+#[tauri::command]
+fn search(query: String, options: SearchOptions, session: State<Session>) -> CmdResult<Vec<SearchResult>> {
+    with_case(&session, |c| Ok(c.search(&query, options)))
+}
+
+#[tauri::command]
+fn add_mentions(target: Target, mentions: Vec<Mention>, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.add_mentions(target, mentions).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+#[tauri::command]
+fn remove_entity(id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.remove_entity(id);
+        Ok(view(c))
+    })
 }
 
 #[tauri::command]
@@ -43,42 +183,57 @@ fn default_output_path(input: PathBuf) -> PathBuf {
     engine::redacted_output_path(&input)
 }
 
+/// Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể. Nếu OCR thất bại thì
+/// chỉ có Vùng che vẽ tay và không có lớp chữ.
 #[tauri::command]
 fn export_redacted(
     regions: Vec<RedactionRegion>,
     output: PathBuf,
     engine: State<Engine>,
-    current: State<OpenDocument>,
+    session: State<Session>,
 ) -> CmdResult<()> {
-    let guard = current.0.lock().unwrap();
-    let pdf = guard.as_ref().ok_or("chưa mở Tài liệu")?;
-    let out = engine.redact(pdf, &regions).map_err(to_message)?;
+    let (pdf, plan) = {
+        let s = session.0.lock().unwrap();
+        let pdf = s.pdf.clone().ok_or(NO_DOCUMENT)?;
+        let plan = match &s.case {
+            Some(case) => case.redaction_plan(&regions),
+            None => RedactionPlan::from_regions(&regions),
+        };
+        (pdf, plan)
+    };
+    let out = engine.redact(&pdf, &plan).map_err(to_message)?;
     std::fs::write(output, out).map_err(to_message)
 }
 
-/// Thứ tự tìm PDFium: biến môi trường, thư mục resource khi đóng gói, `vendor/` khi dev.
-fn pdfium_dir(app: &tauri::App) -> PathBuf {
-    if let Ok(dir) = std::env::var("PDFIUM_LIB_DIR") {
+/// Thứ tự tìm: biến môi trường, `vendor/` khi dev, thư mục resource khi đóng gói.
+fn vendored(app: &tauri::App, env: &str, dev: &str, bundled: &str) -> PathBuf {
+    if let Ok(dir) = std::env::var(env) {
         return dir.into();
     }
     if cfg!(debug_assertions) {
-        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/pdfium/lib");
+        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor").join(dev);
     }
-    app.path().resource_dir().unwrap_or_default()
+    app.path().resource_dir().unwrap_or_default().join(bundled)
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let engine = Engine::new(&pdfium_dir(app))?;
-            app.manage(engine);
-            app.manage(OpenDocument::default());
+            app.manage(Engine::new(&vendored(app, "PDFIUM_LIB_DIR", "pdfium/lib", ""))?);
+            let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
+            app.manage(Tesseract::new(program.into(), vendored(app, "TESSDATA_DIR", "tessdata", "tessdata")));
+            app.manage(Session::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             open_document,
             render_page,
+            entity_types,
+            case_view,
+            search,
+            add_mentions,
+            remove_entity,
             default_output_path,
             export_redacted
         ])
