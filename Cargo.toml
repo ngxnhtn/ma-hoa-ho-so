@@ -5,3 +5,12 @@ members = ["engine", "cli", "app/src-tauri"]
 [workspace.package]
 edition = "2024"
 license = "UNLICENSED"
+
+# Bản dev: tối ưu các thư viện (nén ảnh, dựng trang) để app không chậm khi chạy thử.
+[profile.dev.package."*"]
+opt-level = 3
+# Không cần thông tin debug của thư viện ngoài: đỡ vài GB trong target/.
+debug = false
+
+[profile.dev.package.engine]
+opt-level = 2

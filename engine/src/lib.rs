@@ -170,6 +170,16 @@ impl Engine {
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
     pub fn redact(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>> {
+        self.redact_with_progress(pdf, plan, &|_, _| {})
+    }
+
+    /// Như [`Engine::redact`], gọi `progress(xong, tổng)` sau mỗi trang.
+    pub fn redact_with_progress(
+        &self,
+        pdf: &[u8],
+        plan: &RedactionPlan,
+        progress: &dyn Fn(usize, usize),
+    ) -> Result<Vec<u8>> {
         let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
         let pages = doc.pages();
         let count = pages.len() as usize;
@@ -194,6 +204,7 @@ impl Engine {
             }
             let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
             out.add_page(&info, &img, words)?;
+            progress(index + 1, count);
         }
         Ok(out.finish())
     }

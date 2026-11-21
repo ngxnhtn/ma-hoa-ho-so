@@ -5,6 +5,7 @@ import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthPanel } from "./GroundTruthPanel";
+import { PageImages } from "./pageImages";
 import {
   addMentions,
   addRegion,
@@ -16,7 +17,7 @@ import {
   openDocument,
   removeEntity,
   removeMention,
-  renderPage,
+  onExportProgress,
   setKept,
   search,
   type CaseView,
@@ -44,6 +45,9 @@ export function App() {
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const images = useRef(new PageImages(VIEW_DPI));
+  /** Tiến độ xuất Bản đã che; `null` khi không xuất. */
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [regions, setRegions] = useState<EditableRegion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
@@ -95,21 +99,33 @@ export function App() {
   }, [applyOcr]);
 
   useEffect(() => {
+    if (!path || pages.length === 0) return setImageUrl(null);
+    const cache = images.current;
+    const neighbours = [page + 1, page - 1].filter((p) => p >= 0 && p < pages.length);
+    const ready = cache.peek(page);
+    if (ready) {
+      setImageUrl(ready);
+      cache.prefetch(neighbours);
+      return;
+    }
     setImageUrl(null);
-    if (!path || pages.length === 0) return;
-    let url: string | null = null;
     let cancelled = false;
-    renderPage(page, VIEW_DPI)
+    cache
+      .get(page)
       .then((u) => {
-        url = u;
         if (!cancelled) setImageUrl(u);
+        cache.prefetch(neighbours);
       })
       .catch((e) => setStatus(`Lỗi hiển thị trang: ${e}`));
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
     };
   }, [path, pages, page]);
+
+  useEffect(() => {
+    const unlisten = onExportProgress((p) => setExporting(p));
+    return () => void unlisten.then((u) => u());
+  }, []);
 
   const goToPage = useCallback(
     (delta: number) => setPage((p) => Math.min(Math.max(p + delta, 0), pages.length - 1)),
@@ -140,6 +156,7 @@ export function App() {
     if (!picked) return;
     try {
       const opened = await openDocument(picked, autoSuggest);
+      images.current.clear();
       generation.current = opened.generation;
       const early = ocrByGeneration.current.get(opened.generation);
       setPath(picked);
@@ -166,13 +183,16 @@ export function App() {
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (!output) return;
-    setStatus("Đang xuất…");
+    setStatus("");
+    setExporting({ done: 0, total: pages.length });
     try {
       await exportRedacted(regions, output);
       setDirty(false);
       setStatus(`Đã xuất Bản đã che: ${output}`);
     } catch (e) {
       setStatus(`Xuất thất bại: ${e}`);
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -209,8 +229,12 @@ export function App() {
           />{" "}
           Tự đề xuất khi mở
         </label>
-        <button onClick={onExport} disabled={!path || ocrRunning} title={ocrRunning ? "Chờ OCR xong" : undefined}>
-          Xuất Bản đã che…
+        <button
+          onClick={onExport}
+          disabled={!path || ocrRunning || exporting !== null}
+          title={ocrRunning ? "Chờ OCR xong" : undefined}
+        >
+          {exporting ? `Đang xuất ${exporting.done}/${exporting.total}…` : "Xuất Bản đã che…"}
         </button>
         {path && (
           <>

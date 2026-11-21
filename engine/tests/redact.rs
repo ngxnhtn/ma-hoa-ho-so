@@ -71,3 +71,15 @@ fn region_on_a_missing_page_is_rejected() {
     let engine = engine();
     assert!(engine.redact(&mrc_pdf(1), &plan(&[region_over_ink(5)])).is_err());
 }
+
+#[test]
+fn export_reports_progress_after_each_page() {
+    let engine = engine();
+    let seen = std::sync::Mutex::new(Vec::new());
+
+    engine
+        .redact_with_progress(&mrc_pdf(3), &plan(&[]), &|done, total| seen.lock().unwrap().push((done, total)))
+        .unwrap();
+
+    assert_eq!(seen.into_inner().unwrap(), [(1, 3), (2, 3), (3, 3)]);
+}

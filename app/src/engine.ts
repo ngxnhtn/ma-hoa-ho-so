@@ -102,8 +102,8 @@ export const openDocument = (path: string, suggest: boolean) =>
   invoke<OpenedDocument>("open_document", { path, suggest });
 
 export async function renderPage(index: number, dpi: number): Promise<string> {
-  const png = await invoke<ArrayBuffer>("render_page", { index, dpi });
-  return URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  const jpeg = await invoke<ArrayBuffer>("render_page", { index, dpi });
+  return URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
 }
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
@@ -130,6 +130,15 @@ export const defaultOutputPath = (input: string) => invoke<string>("default_outp
 
 export const exportRedacted = (regions: RedactionRegion[], output: string) =>
   invoke<void>("export_redacted", { regions: regions.map(plainRegion), output });
+
+export interface ExportProgress {
+  done: number;
+  total: number;
+}
+
+export async function onExportProgress(progress: (p: ExportProgress) => void): Promise<UnlistenFn> {
+  return listen<ExportProgress>("export-progress", (e) => progress(e.payload));
+}
 
 export interface OcrProgress {
   generation: number;

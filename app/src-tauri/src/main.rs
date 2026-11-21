@@ -65,15 +65,14 @@ struct OpenedDocument {
 /// diện tự động thành Thực thể (tắt khi đánh dấu Dữ liệu chuẩn, để dữ liệu chuẩn
 /// không bắt đầu từ chính kết quả cần đo).
 #[tauri::command]
-fn open_document(
-    path: PathBuf,
-    suggest: bool,
-    app: AppHandle,
-    engine: State<Engine>,
-    session: State<Session>,
-) -> CmdResult<OpenedDocument> {
+async fn open_document(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
+    in_background(app, move |app| open_document_now(path, suggest, app)).await
+}
+
+fn open_document_now(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
+    let session = app.state::<Session>();
     let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
-    let pages = engine.pages(&pdf).map_err(to_message)?;
+    let pages = app.state::<Engine>().pages(&pdf).map_err(to_message)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let generation = {
         let mut s = session.0.lock().unwrap();
@@ -117,14 +116,30 @@ fn open_document(
     Ok(OpenedDocument { generation, pages })
 }
 
-/// Ảnh PNG của một trang, dùng để hiển thị.
+/// Ảnh JPEG của một trang, dùng để hiển thị (JPEG nén nhanh và nhẹ hơn PNG nhiều).
 #[tauri::command]
-fn render_page(index: usize, dpi: f32, engine: State<Engine>, session: State<Session>) -> CmdResult<Response> {
-    let pdf = session.0.lock().unwrap().pdf.clone().ok_or(NO_DOCUMENT)?;
-    let img = engine.render_page(&pdf, index, dpi).map_err(to_message)?;
-    let mut png = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(to_message)?;
-    Ok(Response::new(png))
+async fn render_page(index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
+    in_background(app, move |app| {
+        let pdf = app.state::<Session>().0.lock().unwrap().pdf.clone().ok_or(NO_DOCUMENT)?;
+        let img = app.state::<Engine>().render_page(&pdf, index, dpi).map_err(to_message)?;
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, VIEW_JPEG_QUALITY)
+            .encode_image(&img)
+            .map_err(to_message)?;
+        Ok(Response::new(jpeg))
+    })
+    .await
+}
+
+const VIEW_JPEG_QUALITY: u8 = 85;
+
+/// Chạy việc nặng (dựng trang, OCR, xuất) ngoài luồng chính của cửa sổ, để
+/// giao diện không bị đứng.
+async fn in_background<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(AppHandle) -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(app)).await.map_err(to_message)?
 }
 
 #[derive(Serialize)]
@@ -278,13 +293,19 @@ fn default_output_path(input: PathBuf) -> PathBuf {
 /// Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể. Nếu OCR thất bại thì
 /// chỉ có Vùng che vẽ tay và không có lớp chữ.
 #[tauri::command]
-fn export_redacted(
-    regions: Vec<RedactionRegion>,
-    output: PathBuf,
-    engine: State<Engine>,
-    session: State<Session>,
-) -> CmdResult<()> {
+async fn export_redacted(regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
+    in_background(app, move |app| export_now(regions, output, app)).await
+}
+
+#[derive(Clone, Serialize)]
+struct ExportProgress {
+    done: usize,
+    total: usize,
+}
+
+fn export_now(regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
     let (pdf, plan) = {
+        let session = app.state::<Session>();
         let s = session.0.lock().unwrap();
         let pdf = s.pdf.clone().ok_or(NO_DOCUMENT)?;
         let plan = match &s.case {
@@ -293,7 +314,10 @@ fn export_redacted(
         };
         (pdf, plan)
     };
-    let out = engine.redact(&pdf, &plan).map_err(to_message)?;
+    let progress = |done, total| {
+        let _ = app.emit("export-progress", ExportProgress { done, total });
+    };
+    let out = app.state::<Engine>().redact_with_progress(&pdf, &plan, &progress).map_err(to_message)?;
     std::fs::write(output, out).map_err(to_message)
 }
 
