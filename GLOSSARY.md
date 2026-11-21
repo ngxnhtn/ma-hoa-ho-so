@@ -17,7 +17,7 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Tòa án, Viện kiểm sát, và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
 
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
@@ -31,7 +31,7 @@ Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che
 _Avoid_: box, highlight
 
 **Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Tòa án, Viện kiểm sát đánh chữ cái theo cấp: `Tòa án khu vực A`, `VKS tỉnh A`. Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
 
 **Nhãn tuỳ chỉnh** (`custom_label`):

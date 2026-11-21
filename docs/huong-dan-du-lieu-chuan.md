@@ -11,6 +11,8 @@ Dữ liệu chuẩn là danh sách **mọi** Thực thể cần che trong một 
 - **Giấy tờ**: CCCD/CMND/hộ chiếu, số giam.
 - **Ngày sinh**: cả "sinh năm".
 - **Liên lạc, Biển số, Tài khoản, Tổ chức** (tổ chức của đương sự).
+- **Tòa án, Viện kiểm sát** có kèm địa danh ("Tòa án nhân dân khu vực 10 - Hà Nội", "VKSND tỉnh …"): cả cụm tên, mọi cách viết gắn vào cùng một Thực thể.
+- Chỗ không thuộc Loại nào: dùng Loại **Khác** và đặt tên loại (ví dụ "Trường học").
 
 Không đánh dấu: số bản án/thụ lý/quyết định, ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
 

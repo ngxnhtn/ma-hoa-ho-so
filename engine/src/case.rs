@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::mention_from_spans;
+use crate::institution;
 use crate::{
     DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
     label, search,
@@ -26,12 +27,16 @@ pub enum EntityType {
     LicensePlate,
     BankAccount,
     Organization,
+    /// Tòa án: Nhãn chữ cái theo cấp ("Tòa án khu vực A").
+    Court,
+    /// Viện kiểm sát: Nhãn chữ cái theo cấp ("VKS khu vực A").
+    Procuracy,
     /// Loại người dùng tự đặt tên (xem `LabeledEntity::category`).
     Other,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 9] = [
+    pub const ALL: [EntityType; 11] = [
         Self::Person,
         Self::Address,
         Self::IdNumber,
@@ -40,6 +45,8 @@ impl EntityType {
         Self::LicensePlate,
         Self::BankAccount,
         Self::Organization,
+        Self::Court,
+        Self::Procuracy,
         Self::Other,
     ];
 
@@ -59,6 +66,8 @@ impl EntityType {
             Self::LicensePlate => "Biển số",
             Self::BankAccount => "Tài khoản",
             Self::Organization => "Tổ chức",
+            Self::Court => "Tòa án",
+            Self::Procuracy => "Viện kiểm sát",
             Self::Other => "Khác",
         }
     }
@@ -120,9 +129,22 @@ struct Entity {
     mentions: Vec<Mention>,
 }
 
-/// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn.
-fn value_key(value: &str) -> String {
-    value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+/// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn. Tòa án, Viện
+/// kiểm sát: so phần địa danh, bỏ dấu và dấu câu (cùng cơ quan viết nhiều kiểu).
+fn value_key(entity_type: EntityType, value: &str) -> String {
+    match entity_type {
+        EntityType::Court | EntityType::Procuracy => institution::key(value),
+        _ => value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase(),
+    }
+}
+
+/// Nhãn tự động thứ `n` (từ 1) của Thực thể: "Người #n", "<tên loại> #n",
+/// hoặc chữ cái cho Tòa án, Viện kiểm sát.
+fn automatic_label(e: &Entity, n: usize) -> String {
+    match e.entity_type {
+        EntityType::Court | EntityType::Procuracy => institution::label(e.entity_type, &e.value, n),
+        t => format!("{} #{n}", e.category.as_deref().unwrap_or(t.label_prefix())),
+    }
 }
 
 /// Thực thể do người dùng tạo hay sinh ra từ Đề xuất.
@@ -215,9 +237,9 @@ impl Case {
             if self.entities.iter().any(|e| e.mentions.iter().any(|m| self.same_place(m, &s.mention))) {
                 continue;
             }
-            let key = value_key(&s.mention.text);
+            let key = value_key(s.entity_type, &s.mention.text);
             let same = |(t, v, _): &&mut (EntityType, String, Vec<Mention>)| {
-                *t == s.entity_type && s.entity_type.groups_identical_values() && value_key(v) == key
+                *t == s.entity_type && s.entity_type.groups_identical_values() && value_key(*t, v) == key
             };
             match groups.iter_mut().find(same) {
                 Some((_, _, mentions)) => mentions.push(s.mention),
@@ -355,9 +377,8 @@ impl Case {
             } else if let Some(custom) = &e.custom_label {
                 Some(custom.clone())
             } else {
-                let prefix = e.category.as_deref().unwrap_or(e.entity_type.label_prefix());
                 let label = (1..)
-                    .map(|n| format!("{prefix} #{n}"))
+                    .map(|n| automatic_label(e, n))
                     .find(|l| !taken.contains(&l.as_str()) && !used.contains(l))
                     .expect("luôn có số chưa dùng");
                 used.push(label.clone());

@@ -30,6 +30,8 @@ export type EntityType =
   | "LicensePlate"
   | "BankAccount"
   | "Organization"
+  | "Court"
+  | "Procuracy"
   | "Other";
 
 export type EntityId = number;

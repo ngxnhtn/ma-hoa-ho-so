@@ -8,7 +8,7 @@ Tự Đề xuất mọi chỗ xuất hiện "Tòa án nhân dân / TAND / Viện
 
 **Blocked by:** 04, 13
 
-**Status:** ready-for-agent
+**Status:** done (chờ kiểm tra tay)
 
 - [ ] "Tòa án nhân dân khu vực 10 - Hà Nội" (mọi cách viết) → một Thực thể, Nhãn "Tòa án khu vực A"
 - [ ] VKS tương tự; cấp tỉnh có Nhãn riêng

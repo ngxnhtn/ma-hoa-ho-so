@@ -71,6 +71,7 @@ fn court_members_are_found_after_ong_and_ba() {
             (Person, "Khuất Đăng Cường".into()),
             (Person, "Nguyễn Văn Miến".into()),
             (Person, "Tạ Ngọc Anh".into()),
+            (Court, "Tòa án nhân dân khu vực 10 Hà Nội".into()),
             (Person, "Lê Thị Hoa".into()),
         ]
     );
@@ -356,4 +357,43 @@ fn a_licence_plate_wrapped_after_its_dash_is_caught_whole() {
     let f = found(&["điều khiển xe mô tô, biển kiểm soát 29H1-", "123.45 do người khác đứng tên"]);
 
     assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
+}
+
+// --- Tòa án, Viện kiểm sát (ticket 14) ---
+
+#[test]
+fn court_and_procuracy_names_with_their_location_are_found_in_every_spelling() {
+    let f = found(&[
+        "TÒA ÁN NHÂN DÂN",
+        "KHU VỰC 10- HÀ NỘI",
+        "- Thư ký phiên tòa: Ông Tạ Ngọc Anh - Thư ký Tòa án nhân dân khu vực 10 - Hà Nội.",
+        "- Đại diện Viện kiểm sát nhân dân Khu Vực 10- Hà Nội tham gia phiên tòa.",
+        "Bản án bị kháng cáo lên Tòa án nhân dân thành phố Hà Nội; VKSND tỉnh Bắc Ninh đã nhận.",
+    ]);
+
+    let institutions: Vec<_> = f.iter().filter(|(t, _)| matches!(t, Court | Procuracy)).cloned().collect();
+    assert_eq!(
+        institutions,
+        [
+            (Court, "TÒA ÁN NHÂN DÂN KHU VỰC 10 HÀ NỘI".into()),
+            (Court, "Tòa án nhân dân khu vực 10 Hà Nội".into()),
+            (Procuracy, "Viện kiểm sát nhân dân Khu Vực 10 Hà Nội".into()),
+            (Court, "Tòa án nhân dân thành phố Hà Nội".into()),
+            (Procuracy, "VKSND tỉnh Bắc Ninh".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_court_without_a_location_is_not_suggested() {
+    let f = found(&["theo quy định của Tòa án nhân dân tối cao và các Tòa án nhân dân"]);
+
+    assert!(f.iter().all(|(t, _)| *t != Court), "{f:?}");
+}
+
+#[test]
+fn a_court_province_wrapped_after_a_dash_is_covered() {
+    let f = found(&["Viện kiểm sát nhân dân khu vực 10 -", "Hà Nội truy tố bị cáo."]);
+
+    assert_eq!(f, [(Procuracy, "Viện kiểm sát nhân dân khu vực 10 Hà Nội".into())]);
 }

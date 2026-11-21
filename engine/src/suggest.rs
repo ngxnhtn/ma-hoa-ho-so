@@ -12,6 +12,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::institution::{COURT_CUES, PROCURACY_CUES};
 use crate::search::{mention_from_spans, merge_spans};
 use crate::{DocumentText, EntityType, Mention, fold};
 
@@ -82,6 +83,17 @@ impl Tok {
 
     fn new_line(&self) -> bool {
         self.sep.contains('\n')
+    }
+
+    /// Nối với chữ trước trong tên một địa danh: chỉ dấu cách trên cùng dòng; chữ
+    /// đầu tiên (`first`) được phép sau dấu gạch, kể cả gạch cuối dòng.
+    fn in_place_run(&self, first: bool) -> bool {
+        let marks: String = self.sep.chars().filter(|c| !c.is_whitespace()).collect();
+        match marks.as_str() {
+            "" => !self.new_line(),
+            "-" | "–" => first,
+            _ => false,
+        }
     }
 
     /// Nối với token trước trong một dãy số mà OCR có thể chèn dấu cách
@@ -452,6 +464,15 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         found.push((LicensePlate, r));
     }
 
+    // Tòa án, Viện kiểm sát: tên kèm địa danh ("… khu vực 10 - Hà Nội", "… tỉnh Bắc Ninh").
+    for (entity_type, cues) in [(Court, COURT_CUES), (Procuracy, PROCURACY_CUES)] {
+        if let Some(j) = any_cue_at(toks, i, cues)
+            && let Some(end) = institution_location_end(toks, j)
+        {
+            found.push((entity_type, i..end));
+        }
+    }
+
     // Tổ chức: "Công ty/Doanh nghiệp tư nhân/Hợp tác xã" + tên.
     if let Some(j) = any_cue_at(toks, i, ORG_CUES)
         && let Some(r) = organization_at(toks, i, j)
@@ -609,6 +630,36 @@ fn organization_at(toks: &[Tok], cue_start: usize, j: usize) -> Option<Range<usi
         k += 1;
     }
     toks[j..k].iter().any(Tok::is_capitalized).then_some(cue_start..k)
+}
+
+/// Địa danh sau tên cơ quan: "khu vực 10 - Hà Nội", "tỉnh/thành phố/huyện X".
+/// Trả về vị trí ngay sau địa danh; không có địa danh thì `None` ("Tòa án nhân
+/// dân tối cao" hay "các Tòa án nhân dân" không chỉ ra cơ quan cụ thể nào).
+fn institution_location_end(toks: &[Tok], j: usize) -> Option<usize> {
+    let first = toks.get(j)?;
+    if !first.joined_by_space() {
+        return None;
+    }
+    const DIVISIONS: &[&[&str]] = &[&["thanh", "pho"], &["thi", "xa"], &["tinh"], &["tp"], &["huyen"], &["quan"]];
+    let after_number = if let Some(k) = cue_at(toks, j, &["khu", "vuc"]) {
+        toks.get(k).filter(|t| t.is_number() && t.joined_by_space())?;
+        Some(k + 1)
+    } else {
+        None
+    };
+    // Sau số khu vực có thể có tên tỉnh, kèm hoặc không kèm "thành phố/tỉnh".
+    let place_start = match after_number {
+        Some(k) => any_cue_at(toks, k, DIVISIONS).filter(|_| toks[k].in_place_run(true)).unwrap_or(k),
+        None => any_cue_at(toks, j, DIVISIONS)?,
+    };
+    // Địa danh: chữ viết hoa đầu liền nhau; chữ đầu có thể sau dấu gạch, kể cả
+    // dấu gạch cuối dòng ("khu vực 10 -" xuống dòng "Hà Nội").
+    let mut end = place_start;
+    while end < toks.len() && end - place_start < 4 && toks[end].is_capitalized() && toks[end].in_place_run(end == place_start)
+    {
+        end += 1;
+    }
+    (end > place_start || after_number.is_some()).then_some(end)
 }
 
 /// Bỏ các Đề xuất chồng nhau: giữ Đề xuất bắt đầu sớm hơn, rồi dài hơn.
