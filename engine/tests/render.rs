@@ -22,5 +22,14 @@ fn rendered_page_includes_the_text_mask_layer_over_the_background() {
     // 200pt ở 150dpi = 416.7px
     assert!((img.width() as i32 - 417).abs() <= 1, "{}", img.width());
     assert!(mean_luma(&img, 150.0, INK) < 30.0, "lớp mask chữ bị thiếu");
-    assert!(mean_luma(&img, 150.0, (120.0, 30.0, 60.0, 20.0)) > 230.0);
+    assert!(mean_luma(&img, 150.0, BLANK) > 230.0);
+}
+
+#[test]
+fn rendered_page_shows_annotations_as_they_appear_on_screen() {
+    let engine = engine();
+    let img = engine.render_page(&mrc_pdf(1), 0, 150.0).unwrap();
+
+    // Thứ hiện trên màn hình Duyệt phải giống thứ được xuất ra.
+    assert!(mean_luma(&img, 150.0, STAMP) < 30.0, "annotation bị bỏ khi dựng trang");
 }

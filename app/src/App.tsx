@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { PageCanvas, type Region } from "./PageCanvas";
+import { PageCanvas, type EditableRegion } from "./PageCanvas";
 import { defaultOutputPath, exportRedacted, openDocument, renderPage, type PageInfo } from "./engine";
 
-/** Độ phân giải ảnh hiển thị; xuất file luôn dùng độ phân giải gốc. */
+/** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
 const VIEW_DPI = 144;
 
 export function App() {
@@ -12,11 +12,12 @@ export function App() {
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [regions, setRegions] = useState<Region[]>([]);
+  const [regions, setRegions] = useState<EditableRegion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
+    setImageUrl(null);
     if (!path || pages.length === 0) return;
     let url: string | null = null;
     let cancelled = false;
@@ -32,6 +33,11 @@ export function App() {
     };
   }, [path, pages, page]);
 
+  const goToPage = useCallback(
+    (delta: number) => setPage((p) => Math.min(Math.max(p + delta, 0), pages.length - 1)),
+    [pages.length],
+  );
+
   const deleteSelected = useCallback(() => {
     setRegions((rs) => rs.filter((r) => r.id !== selectedId));
     setSelectedId(null);
@@ -40,12 +46,12 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
-      if (e.key === "PageDown" || e.key === "ArrowRight") setPage((p) => Math.min(p + 1, pages.length - 1));
-      if (e.key === "PageUp" || e.key === "ArrowLeft") setPage((p) => Math.max(p - 1, 0));
+      if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
+      if (e.key === "PageUp" || e.key === "ArrowLeft") goToPage(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, deleteSelected, pages.length]);
+  }, [selectedId, deleteSelected, goToPage]);
 
   async function onOpen() {
     const picked = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
@@ -72,10 +78,7 @@ export function App() {
     if (!output) return;
     setStatus("Đang xuất…");
     try {
-      await exportRedacted(
-        regions.map(({ page, x, y, width, height }) => ({ page, x, y, width, height })),
-        output,
-      );
+      await exportRedacted(regions, output);
       setStatus(`Đã xuất Bản đã che: ${output}`);
     } catch (e) {
       setStatus(`Xuất thất bại: ${e}`);
@@ -96,11 +99,11 @@ export function App() {
         {path && (
           <>
             <span style={{ marginLeft: 16 }}>
-              <button onClick={() => setPage((p) => Math.max(p - 1, 0))} disabled={page === 0}>
+              <button onClick={() => goToPage(-1)} disabled={page === 0}>
                 ‹
               </button>{" "}
               Trang {page + 1}/{pages.length}{" "}
-              <button onClick={() => setPage((p) => Math.min(p + 1, pages.length - 1))} disabled={page >= pages.length - 1}>
+              <button onClick={() => goToPage(1)} disabled={page >= pages.length - 1}>
                 ›
               </button>
             </span>

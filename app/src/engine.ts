@@ -7,12 +7,17 @@ export interface PageInfo {
   native_dpi: number;
 }
 
-export interface RedactionRegion {
-  page: number;
+/** Hình chữ nhật tính bằng điểm PDF, gốc trên-trái. */
+export interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+export interface RedactionRegion extends Rect {
+  /** Chỉ số trang, bắt đầu từ 0. */
+  page: number;
 }
 
 export const openDocument = (path: string) => invoke<PageInfo[]>("open_document", { path });
@@ -25,4 +30,7 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 
 export const exportRedacted = (regions: RedactionRegion[], output: string) =>
-  invoke<void>("export_redacted", { regions, output });
+  invoke<void>("export_redacted", {
+    regions: regions.map(({ page, x, y, width, height }) => ({ page, x, y, width, height })),
+    output,
+  });

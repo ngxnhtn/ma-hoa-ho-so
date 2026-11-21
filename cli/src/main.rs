@@ -24,7 +24,7 @@ enum Command {
         /// File JSON: mảng `{page, x, y, width, height}`, toạ độ điểm PDF, gốc trên-trái.
         #[arg(long)]
         regions: PathBuf,
-        /// Mặc định `<tên gốc>_da-che.pdf` cạnh file vào.
+        /// Mặc định `<tên gốc>_da-che.pdf` cạnh Tài liệu.
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
             )
             .context("file Vùng che không hợp lệ")?;
             let out = engine.redact(&pdf, &regions)?;
-            let path = output.unwrap_or_else(|| engine::redacted_file_name(&input));
+            let path = output.unwrap_or_else(|| engine::redacted_output_path(&input));
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());
         }

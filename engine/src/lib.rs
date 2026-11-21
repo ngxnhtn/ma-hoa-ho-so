@@ -13,7 +13,7 @@ pub enum Error {
     Pdfium(#[from] PdfiumError),
     #[error("Vùng che nằm trên trang {page} nhưng Tài liệu chỉ có {pages} trang")]
     PageOutOfRange { page: usize, pages: usize },
-    #[error("không mã hoá được ảnh trang: {0}")]
+    #[error("không nén được ảnh trang: {0}")]
     Image(#[from] image::ImageError),
 }
 
@@ -132,16 +132,18 @@ const DEFAULT_DPI: f32 = 300.0;
 fn render(page: &PdfPage, dpi: f32) -> Result<RgbImage> {
     let w = (page.width().value * dpi / 72.0).round() as i32;
     let h = (page.height().value * dpi / 72.0).round() as i32;
+    // Dựng đúng như người xem thấy (kể cả annotation, form): thứ được Duyệt
+    // trên màn hình cũng là thứ được xuất, không có gì "ẩn" lọt qua.
     let config = PdfRenderConfig::new()
         .set_target_width(w)
         .set_maximum_height(h)
-        .render_form_data(false)
-        .render_annotations(false);
+        .render_form_data(true)
+        .render_annotations(true);
     Ok(page.render_with_config(&config)?.as_image()?.into_rgb8())
 }
 
-/// Tên mặc định của Bản đã che: `<tên gốc>_da-che.pdf`, cùng thư mục với Tài liệu.
-pub fn redacted_file_name(input: &Path) -> std::path::PathBuf {
+/// Đường dẫn mặc định của Bản đã che: `<tên gốc>_da-che.pdf`, cùng thư mục với Tài liệu.
+pub fn redacted_output_path(input: &Path) -> std::path::PathBuf {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     input.with_file_name(format!("{stem}_da-che.pdf"))
 }

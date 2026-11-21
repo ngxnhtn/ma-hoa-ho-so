@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (chờ kiểm tra tay trên app)
 
 - [ ] App mở được cả 6 file trong `pdfs/` và hiển thị đúng mọi trang (chữ ở lớp mask hiện đủ)
 - [ ] Vẽ, di chuyển, đổi kích thước, xoá Vùng che trên trang

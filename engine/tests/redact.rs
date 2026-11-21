@@ -18,17 +18,18 @@ fn pages_and_areas_outside_redaction_regions_keep_their_content() {
     // Trang 1 không có Vùng che: chữ còn nguyên.
     assert!(mean_luma(&page0, 150.0, INK) < 30.0);
     // Phần ngoài Vùng che vẫn là nền giấy.
-    assert!(mean_luma(&page1, 150.0, (120.0, 30.0, 60.0, 20.0)) > 230.0);
+    assert!(mean_luma(&page1, 150.0, BLANK) > 230.0);
 }
 
 #[test]
 fn redacted_region_is_filled_even_where_the_source_was_blank() {
     let engine = engine();
-    let blank = RedactionRegion { page: 0, x: 120.0, y: 30.0, width: 60.0, height: 20.0 };
-    let out = engine.redact(&mrc_pdf(1), &[blank]).unwrap();
+    let (x, y, width, height) = BLANK;
+    let out = engine.redact(&mrc_pdf(1), &[RedactionRegion { page: 0, x, y, width, height }]).unwrap();
 
-    let img = engine.render_page(&out, 0, 150.0).unwrap();
-    assert!(mean_luma(&img, 150.0, (120.0, 30.0, 60.0, 20.0)) < 30.0);
+    // Kiểm tra ở độ phân giải gốc: mọi pixel bên trong đều tối, không chỉ trung bình.
+    let img = engine.render_page(&out, 0, 300.0).unwrap();
+    assert!(max_luma(&img, 300.0, BLANK) < 40.0, "{}", max_luma(&img, 300.0, BLANK));
 }
 
 #[test]
@@ -62,6 +63,9 @@ fn redacted_output_carries_no_metadata_from_the_source() {
 
     let needle = SOURCE_CREATOR.as_bytes();
     assert!(!out.windows(needle.len()).any(|w| w == needle));
+    let doc = lopdf::Document::load_mem(&out).unwrap();
+    assert!(doc.trailer.get(b"Info").is_err(), "không có Info");
+    assert!(doc.trailer.get(b"ID").is_err(), "không mang ID của file gốc");
 }
 
 #[test]
