@@ -3,10 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine::{
-    Case, EntityId, EntityType, Engine, Mention, PageInfo, RedactionBox, RedactionPlan, RedactionRegion,
+    Case, EntityId, EntityType, Engine, LabeledRegion, Mention, PageInfo, RedactionPlan, RedactionRegion,
     SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::Serialize;
@@ -23,6 +24,8 @@ struct SessionState {
     generation: u64,
     /// `None` khi OCR chưa xong hoặc thất bại.
     case: Option<Case>,
+    /// Huỷ lượt OCR đang chạy khi mở Tài liệu khác.
+    cancel_ocr: Arc<AtomicBool>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -33,7 +36,7 @@ fn to_message(e: impl std::fmt::Display) -> String {
 }
 
 const NO_DOCUMENT: &str = "chưa mở Tài liệu";
-const NO_CASE: &str = "OCR chưa xong";
+const NO_CASE: &str = "chưa có văn bản OCR (OCR chưa xong hoặc đã thất bại)";
 
 #[derive(Clone, Serialize)]
 struct OcrProgress {
@@ -60,8 +63,11 @@ struct OpenedDocument {
 fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: State<Session>) -> CmdResult<OpenedDocument> {
     let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
     let pages = engine.pages(&pdf).map_err(to_message)?;
+    let cancel = Arc::new(AtomicBool::new(false));
     let generation = {
         let mut s = session.0.lock().unwrap();
+        s.cancel_ocr.store(true, Ordering::SeqCst);
+        s.cancel_ocr = cancel.clone();
         s.generation += 1;
         s.pdf = Some(pdf.clone());
         s.case = None;
@@ -71,9 +77,10 @@ fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: 
     std::thread::spawn(move || {
         let engine = app.state::<Engine>();
         let ocr = app.state::<Tesseract>();
-        let result = engine.ocr_document(&pdf, ocr.inner(), &|done, total| {
+        let progress = |done, total| {
             let _ = app.emit("ocr-progress", OcrProgress { generation, done, total });
-        });
+        };
+        let result = engine.ocr_document(&pdf, ocr.inner(), &progress, &cancel);
         let session = app.state::<Session>();
         let mut s = session.0.lock().unwrap();
         if s.generation != generation {
@@ -124,11 +131,11 @@ struct EntityView {
     first_page: usize,
 }
 
-/// Những gì màn Duyệt cần: danh sách Thực thể và các ô có Nhãn để vẽ.
+/// Những gì màn Duyệt cần: danh sách Thực thể và các Vùng che có Nhãn để vẽ.
 #[derive(Serialize)]
 struct CaseView {
     entities: Vec<EntityView>,
-    boxes: Vec<RedactionBox>,
+    regions: Vec<LabeledRegion>,
 }
 
 fn view(case: &Case) -> CaseView {
@@ -136,7 +143,7 @@ fn view(case: &Case) -> CaseView {
         .entities()
         .into_iter()
         .map(|e| EntityView {
-            first_page: e.mentions.first().and_then(|m| m.regions.first()).map_or(0, |r| r.page),
+            first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             id: e.id,
             entity_type: e.entity_type,
@@ -144,7 +151,7 @@ fn view(case: &Case) -> CaseView {
             value: e.value,
         })
         .collect();
-    CaseView { entities, boxes: case.redaction_plan(&[]).boxes }
+    CaseView { entities, regions: case.redaction_plan(&[]).regions }
 }
 
 fn with_case<T>(session: &Session, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {

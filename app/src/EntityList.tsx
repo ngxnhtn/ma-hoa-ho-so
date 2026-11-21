@@ -1,8 +1,8 @@
 // Danh sách Thực thể, nhóm theo Loại thực thể.
-import type { EntityId, EntityType, EntityView } from "./engine";
+import type { EntityId, EntityTypeInfo, EntityView } from "./engine";
 
 interface Props {
-  entityTypes: { id: EntityType; name: string }[];
+  entityTypes: EntityTypeInfo[];
   entities: EntityView[];
   onGoTo(page: number): void;
   onRemove(id: EntityId): void;
@@ -29,7 +29,7 @@ export function EntityList(p: Props) {
                   </a>
                   <span style={{ flex: 1 }}>{e.value}</span>
                   <span style={{ color: "#666" }}>{e.mention_count}×</span>
-                  <button onClick={() => p.onRemove(e.id)} title="Bỏ che Thực thể này">
+                  <button onClick={() => p.onRemove(e.id)} title="Xoá Thực thể: các Lần nhắc của nó sẽ không còn bị che">
                     Xoá
                   </button>
                 </li>

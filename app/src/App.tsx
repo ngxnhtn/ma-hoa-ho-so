@@ -15,7 +15,7 @@ import {
   renderPage,
   search,
   type CaseView,
-  type EntityType,
+  type EntityTypeInfo,
   type PageInfo,
   type SearchResult,
 } from "./engine";
@@ -29,7 +29,7 @@ type Ocr =
   | { state: "done" }
   | { state: "failed"; error: string };
 
-const EMPTY_CASE: CaseView = { entities: [], boxes: [] };
+const EMPTY_CASE: CaseView = { entities: [], regions: [] };
 
 export function App() {
   const [path, setPath] = useState<string | null>(null);
@@ -41,29 +41,36 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
-  const [kase, setCase] = useState<CaseView>(EMPTY_CASE);
+  const [caseState, setCase] = useState<CaseView>(EMPTY_CASE);
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [types, setTypes] = useState<{ id: EntityType; name: string }[]>([]);
+  const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   const generation = useRef(0);
+  /**
+   * Trạng thái OCR mới nhất theo từng lượt mở Tài liệu. Sự kiện có thể đến
+   * trước khi `openDocument` trả về số lượt, nên phải giữ lại để áp dụng sau.
+   */
+  const ocrByGeneration = useRef(new Map<number, Ocr>());
+
+  const applyOcr = useCallback((g: number, next: Ocr) => {
+    ocrByGeneration.current.set(g, next);
+    if (g !== generation.current) return;
+    setOcr(next);
+    if (next.state === "done") void caseView().then(setCase);
+  }, []);
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
     const unlisten = onOcrEvents(
       (p) => {
-        if (p.generation === generation.current) setOcr({ state: "running", done: p.done, total: p.total });
+        const known = ocrByGeneration.current.get(p.generation);
+        // Sự kiện tiến độ đến muộn không được đè trạng thái đã xong.
+        if (known && known.state !== "running") return;
+        applyOcr(p.generation, { state: "running", done: p.done, total: p.total });
       },
-      (f) => {
-        if (f.generation !== generation.current) return;
-        if (f.error) {
-          setOcr({ state: "failed", error: f.error });
-        } else {
-          setOcr({ state: "done" });
-          void caseView().then(setCase);
-        }
-      },
+      (f) => applyOcr(f.generation, f.error ? { state: "failed", error: f.error } : { state: "done" }),
     );
     return () => void unlisten.then((u) => u());
-  }, []);
+  }, [applyOcr]);
 
   useEffect(() => {
     setImageUrl(null);
@@ -109,6 +116,7 @@ export function App() {
     try {
       const opened = await openDocument(picked);
       generation.current = opened.generation;
+      const early = ocrByGeneration.current.get(opened.generation);
       setPath(picked);
       setPages(opened.pages);
       setPage(0);
@@ -116,7 +124,8 @@ export function App() {
       setSelectedId(null);
       setCase(EMPTY_CASE);
       setResults([]);
-      setOcr({ state: "running", done: 0, total: opened.pages.length });
+      if (early) applyOcr(opened.generation, early);
+      else setOcr({ state: "running", done: 0, total: opened.pages.length });
       setStatus(`${opened.pages.length} trang`);
     } catch (e) {
       setStatus(`Không mở được Tài liệu: ${e}`);
@@ -185,8 +194,8 @@ export function App() {
                 imageUrl={imageUrl}
                 scale={scale}
                 regions={onPage}
-                labeledBoxes={kase.boxes.filter((b) => b.region.page === page)}
-                highlights={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
+                entityRegions={caseState.regions.filter((r) => r.region.page === page)}
+                hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 onAdd={(r) => setRegions((rs) => [...rs, r])}
@@ -213,9 +222,10 @@ export function App() {
             }}
           >
             <SearchPanel
+              key={generation.current}
               enabled={ocr.state === "done"}
               entityTypes={types}
-              entities={kase.entities}
+              entities={caseState.entities}
               onSearch={search}
               onApply={async (target, mentions) => setCase(await addMentions(target, mentions))}
               onResults={setResults}
@@ -223,7 +233,7 @@ export function App() {
             />
             <EntityList
               entityTypes={types}
-              entities={kase.entities}
+              entities={caseState.entities}
               onGoTo={setPage}
               onRemove={async (id) => setCase(await removeEntity(id))}
             />

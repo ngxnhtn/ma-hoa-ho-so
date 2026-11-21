@@ -57,9 +57,8 @@ fn main() -> anyhow::Result<()> {
         }
         Command::Ocr { input, tesseract, tessdata_dir } => {
             let ocr = Tesseract::new(tesseract, tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata")));
-            let text = engine.ocr_document(&read(&input)?, &ocr, &|done, total| {
-                eprintln!("OCR {done}/{total}");
-            })?;
+            let progress = |done, total| eprintln!("OCR {done}/{total}");
+            let text = engine.ocr_document(&read(&input)?, &ocr, &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
     }

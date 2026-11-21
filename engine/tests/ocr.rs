@@ -33,10 +33,15 @@ fn ocr_document_returns_the_words_and_size_of_every_page() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
 
     let doc = engine
-        .ocr_document(&pdf, &tesseract(), &|_done, total| {
-            assert_eq!(total, 2);
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        })
+        .ocr_document(
+            &pdf,
+            &tesseract(),
+            &|_done, total| {
+                assert_eq!(total, 2);
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            },
+            &Default::default(),
+        )
         .unwrap();
 
     let pages: Vec<Vec<&str>> =
@@ -62,4 +67,15 @@ fn missing_tesseract_program_is_reported_as_an_ocr_error() {
     let ocr = engine::Tesseract::new("/khong/co/tesseract".into(), "/tmp".into());
 
     assert!(matches!(ocr.recognize(&fx.image, TEXT_DPI), Err(engine::Error::Ocr(_))));
+}
+
+#[test]
+fn ocr_document_stops_when_cancelled() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["Trang một"], &["Trang hai"]]);
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+
+    let result = engine.ocr_document(&pdf, &tesseract(), &|_, _| {}, &cancel);
+
+    assert!(matches!(result, Err(engine::Error::Cancelled)));
 }

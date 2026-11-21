@@ -4,8 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{RedactionBox, RedactionPlan, text_layer};
-use crate::{DocumentText, Error, Mention, Rect, RedactionRegion, Result, SearchOptions, label, search};
+use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
+use crate::search::mention_from_spans;
+use crate::{DocumentText, Error, Mention, RedactionRegion, Result, SearchOptions, label, search};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -16,7 +17,7 @@ pub struct EntityId(pub u64);
 pub enum EntityType {
     Person,
     Address,
-    IdDocument,
+    IdNumber,
     BirthDate,
     Contact,
     LicensePlate,
@@ -28,7 +29,7 @@ impl EntityType {
     pub const ALL: [EntityType; 8] = [
         Self::Person,
         Self::Address,
-        Self::IdDocument,
+        Self::IdNumber,
         Self::BirthDate,
         Self::Contact,
         Self::LicensePlate,
@@ -40,7 +41,7 @@ impl EntityType {
         match self {
             Self::Person => "Người",
             Self::Address => "Địa chỉ",
-            Self::IdDocument => "Giấy tờ",
+            Self::IdNumber => "Giấy tờ",
             Self::BirthDate => "Ngày sinh",
             Self::Contact => "Liên lạc",
             Self::LicensePlate => "Biển số",
@@ -94,11 +95,6 @@ impl Entity {
 /// Lề quanh khung OCR của Lần nhắc: che thừa một chút để không lộ mép chữ, dấu.
 const MENTION_PADDING_PT: f32 = 1.0;
 
-fn pad(r: &Rect, by: f32, page_width: f32, page_height: f32) -> Rect {
-    let (x, y) = ((r.x - by).max(0.0), (r.y - by).max(0.0));
-    Rect { x, y, width: (r.right() + by).min(page_width) - x, height: (r.bottom() + by).min(page_height) - y }
-}
-
 #[derive(Debug, Clone)]
 pub struct Case {
     text: DocumentText,
@@ -108,11 +104,7 @@ pub struct Case {
 
 impl Case {
     pub fn new(text: DocumentText) -> Self {
-        Self { text, entities: Vec::new(), next_id: 1 }
-    }
-
-    pub fn text(&self) -> &DocumentText {
-        &self.text
+        Self { text: text.normalized(), entities: Vec::new(), next_id: 1 }
     }
 
     pub fn search(&self, query: &str, opts: SearchOptions) -> Vec<SearchResult> {
@@ -126,15 +118,17 @@ impl Case {
             .collect()
     }
 
-    /// Gắn các Lần nhắc vào Thực thể. Lần nhắc trùng với Lần nhắc đã có của
-    /// bất kỳ Thực thể nào thì bỏ qua. Thực thể mới không còn Lần nhắc nào thì
-    /// không được tạo.
+    /// Gắn các Lần nhắc vào Thực thể. Chỉ các đoạn ký tự (`spans`) của Lần nhắc
+    /// được dùng; chữ và Vùng che được dựng lại từ văn bản OCR. Lần nhắc trùng
+    /// với Lần nhắc đã có của bất kỳ Thực thể nào thì bỏ qua. Thực thể mới không
+    /// có Lần nhắc nào thì không được tạo.
     pub fn add_mentions(&mut self, target: Target, mentions: Vec<Mention>) -> Result<EntityId> {
         for m in &mentions {
             self.validate(m)?;
         }
         let fresh: Vec<Mention> = mentions
             .into_iter()
+            .map(|m| mention_from_spans(&self.text, m.spans))
             .filter(|m| !self.entities.iter().any(|e| e.mentions.iter().any(|o| o.overlaps(m))))
             .collect();
 
@@ -184,32 +178,30 @@ impl Case {
     /// cho vừa Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
         let entities = self.entities();
-        let mut boxes = Vec::new();
+        let mut regions = Vec::new();
         for e in &entities {
             for m in &e.mentions {
                 for r in &m.regions {
                     let page = &self.text.pages[r.page];
-                    let padded = pad(&r.rect, MENTION_PADDING_PT, page.width_pt, page.height_pt);
+                    let padded = r.rect.inflated(MENTION_PADDING_PT, page.width_pt, page.height_pt);
                     let rect = label::fit(&padded, &e.label, page.width_pt);
-                    boxes.push(RedactionBox {
+                    regions.push(LabeledRegion {
                         region: RedactionRegion { page: r.page, rect },
                         label: Some(e.label.clone()),
                     });
                 }
             }
         }
-        boxes.extend(manual.iter().map(|r| RedactionBox { region: *r, label: None }));
-        let text = text_layer(&self.text, &entities, &boxes);
-        RedactionPlan { boxes, text: Some(text) }
+        regions.extend(manual.iter().map(|r| LabeledRegion { region: *r, label: None }));
+        let text = text_layer(&self.text, &entities, &regions);
+        RedactionPlan { regions, text: Some(text) }
     }
 
     fn validate(&self, m: &Mention) -> Result<()> {
         let ok = !m.spans.is_empty()
             && m.spans.iter().all(|s| {
                 self.text
-                    .pages
-                    .get(s.page)
-                    .and_then(|p| p.words.get(s.word))
+                    .word(s.page, s.word)
                     .is_some_and(|w| s.chars.start < s.chars.end && s.chars.end <= w.text.chars().count())
             });
         if ok { Ok(()) } else { Err(Error::InvalidMention) }

@@ -24,7 +24,7 @@ export interface RedactionRegion extends Rect {
 export type EntityType =
   | "Person"
   | "Address"
-  | "IdDocument"
+  | "IdNumber"
   | "BirthDate"
   | "Contact"
   | "LicensePlate"
@@ -32,6 +32,12 @@ export type EntityType =
   | "Organization";
 
 export type EntityId = number;
+
+/** Loại thực thể kèm tên hiển thị (phần chữ của Nhãn). */
+export interface EntityTypeInfo {
+  id: EntityType;
+  name: string;
+}
 
 /** Lần nhắc: giữ nguyên cấu trúc của engine để gửi lại khi gắn vào Thực thể. */
 export interface Mention {
@@ -61,14 +67,15 @@ export interface EntityView {
   first_page: number;
 }
 
-export interface RedactionBox {
+/** Vùng che kèm Nhãn của Thực thể (`null` với Vùng che vẽ tay). */
+export interface LabeledRegion {
   region: RedactionRegion;
   label: string | null;
 }
 
 export interface CaseView {
   entities: EntityView[];
-  boxes: RedactionBox[];
+  regions: LabeledRegion[];
 }
 
 export interface OpenedDocument {
@@ -83,7 +90,7 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
   return URL.createObjectURL(new Blob([png], { type: "image/png" }));
 }
 
-export const entityTypes = () => invoke<{ id: EntityType; name: string }[]>("entity_types");
+export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = () => invoke<CaseView>("case_view");
 export const search = (query: string, options: SearchOptions) => invoke<SearchResult[]>("search", { query, options });
 export const addMentions = (target: Target, mentions: Mention[]) =>

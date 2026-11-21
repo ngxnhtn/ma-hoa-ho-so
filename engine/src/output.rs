@@ -11,7 +11,7 @@ use image::{ImageEncoder, RgbImage};
 use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, UnicodeCmap};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
 
-use crate::label::{FONT, FONT_BYTES, FONT_NAME, advance_milli_em};
+use crate::font::{FONT, FONT_BYTES, FONT_NAME, advance_milli_em};
 use crate::{PageInfo, Result, Word};
 
 const JPEG_QUALITY: u8 = 85;

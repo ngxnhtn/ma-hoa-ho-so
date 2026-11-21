@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { PageInfo, Rect as PtRect, RedactionBox, RedactionRegion } from "./engine";
+import type { LabeledRegion, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
 
 /** Vùng che trên màn hình Duyệt: thêm `id` để chọn và sửa. */
 export interface EditableRegion extends RedactionRegion {
@@ -19,10 +19,10 @@ interface Props {
   scale: number;
   /** Vùng che vẽ tay trên trang này (sửa được). */
   regions: EditableRegion[];
-  /** Ô của Thực thể trên trang này: tô đen kèm Nhãn, không sửa trực tiếp. */
-  labeledBoxes: RedactionBox[];
-  /** Kết quả tìm kiếm trên trang này. */
-  highlights: RedactionRegion[];
+  /** Vùng che của Thực thể trên trang này: bán trong suốt kèm Nhãn, không sửa trực tiếp. */
+  entityRegions: LabeledRegion[];
+  /** Vùng che của các kết quả tìm kiếm trên trang này. */
+  hitRegions: RedactionRegion[];
   selectedId: string | null;
   onSelect(id: string | null): void;
   onAdd(r: EditableRegion): void;
@@ -93,10 +93,10 @@ export function PageCanvas(p: Props) {
     >
       <Layer>
         {image && <KImage name="page" image={image} width={p.info.width_pt * s} height={p.info.height_pt * s} />}
-        {p.labeledBoxes.map((b, i) => (
-          <LabeledBox key={`b${i}`} box={b} scale={s} />
+        {p.entityRegions.map((r, i) => (
+          <EntityRegion key={`e${i}`} region={r} scale={s} />
         ))}
-        {p.highlights.map((r, i) => (
+        {p.hitRegions.map((r, i) => (
           <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
         ))}
         {p.regions.map((r) => (
@@ -146,17 +146,19 @@ export function PageCanvas(p: Props) {
   );
 }
 
-/** Ô của Thực thể: nền đen, Nhãn trắng (engine vẽ lại chính xác khi xuất). */
-function LabeledBox({ box, scale: s }: { box: RedactionBox; scale: number }) {
-  const r = box.region;
-  const label = box.label ?? "";
-  // Ước lượng: chữ đậm rộng ~0.6em mỗi ký tự; thu nhỏ cho vừa ô.
+/**
+ * Vùng che của Thực thể: bán trong suốt để người Duyệt còn thấy chữ bên dưới,
+ * kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất.
+ */
+function EntityRegion({ region, scale: s }: { region: LabeledRegion; scale: number }) {
+  const r = region.region;
+  const label = region.label ?? "";
   const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
   const fits = r.width / (label.length * 0.6 + 0.5);
   const size = Math.max(Math.min(preferred, fits), 4) * s;
   return (
     <>
-      <Rect {...toScreen(r, s)} fill="black" listening={false} />
+      <Rect {...toScreen(r, s)} fill="rgba(0,0,0,0.55)" stroke="black" strokeWidth={1} listening={false} />
       <Text
         {...toScreen(r, s)}
         text={label}

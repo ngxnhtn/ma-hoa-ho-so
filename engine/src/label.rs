@@ -1,18 +1,10 @@
-//! Nhãn trên Vùng che: cỡ chữ, nới ô cho vừa Nhãn, vẽ chữ trắng trên nền đen.
-//! Dùng Noto Sans Bold (SIL OFL 1.1, xem `assets/fonts/OFL.txt`).
+//! Nhãn trên Vùng che: cỡ chữ, nới Vùng che cho vừa Nhãn, vẽ chữ trắng trên nền đen.
 
-use std::sync::LazyLock;
-
-use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont, point};
+use ab_glyph::{Font, PxScale, ScaleFont, point};
 use image::RgbImage;
 
 use crate::Rect;
-
-pub(crate) static FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/NotoSans-Bold.ttf");
-pub(crate) const FONT_NAME: &[u8] = b"NotoSans-Bold";
-
-pub(crate) static FONT: LazyLock<FontRef<'static>> =
-    LazyLock::new(|| FontRef::try_from_slice(FONT_BYTES).expect("font nhúng hợp lệ"));
+use crate::font::{FONT, advance_milli_em};
 
 /// Cỡ chữ Nhãn (điểm) mong muốn theo chiều cao ô.
 fn preferred_size(box_height: f32) -> f32 {
@@ -32,13 +24,8 @@ fn padding(size: f32) -> f32 {
     size * 0.5
 }
 
-/// Chiều rộng (đơn vị 1/1000 em) của một ký tự, để căn chữ và ghi /W của font.
-pub(crate) fn advance_milli_em(id: GlyphId) -> f32 {
-    FONT.h_advance_unscaled(id) * 1000.0 / FONT.units_per_em().unwrap_or(1000.0)
-}
-
 /// Chiều rộng của chuỗi (điểm) ở cỡ chữ `size`.
-pub(crate) fn text_width(text: &str, size: f32) -> f32 {
+fn text_width(text: &str, size: f32) -> f32 {
     text.chars().map(|c| advance_milli_em(FONT.glyph_id(c))).sum::<f32>() * size / 1000.0
 }
 

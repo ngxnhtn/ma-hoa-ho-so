@@ -1,10 +1,19 @@
 // Tìm để che hàng loạt: tìm, chọn/bỏ từng kết quả, gắn vào một Thực thể có sẵn hoặc mới.
 import { useState } from "react";
-import type { EntityType, EntityView, Mention, SearchOptions, SearchResult, Target } from "./engine";
+import type {
+  EntityId,
+  EntityType,
+  EntityTypeInfo,
+  EntityView,
+  Mention,
+  SearchOptions,
+  SearchResult,
+  Target,
+} from "./engine";
 
 interface Props {
   enabled: boolean;
-  entityTypes: { id: EntityType; name: string }[];
+  entityTypes: EntityTypeInfo[];
   entities: EntityView[];
   onSearch(query: string, options: SearchOptions): Promise<SearchResult[]>;
   onApply(target: Target, mentions: Mention[]): Promise<void>;
@@ -21,14 +30,15 @@ export function SearchPanel(p: Props) {
   const [targetKind, setTargetKind] = useState<"new" | "existing">("new");
   const [entityType, setEntityType] = useState<EntityType>("Person");
   const [value, setValue] = useState("");
-  const [existing, setExisting] = useState<number | null>(null);
+  const [existing, setExisting] = useState<EntityId | null>(null);
   const [message, setMessage] = useState("");
 
   async function runSearch() {
     if (!query.trim()) return;
     const found = await p.onSearch(query, options);
     show(found);
-    setChosen(new Set(found.flatMap((r, i) => (r.taken_by === null ? [i] : []))));
+    // Mặc định chọn mọi kết quả chưa thuộc Thực thể nào: che thừa thì bỏ được, sót mới nguy hiểm.
+    setChosen(new Set(freeIndices(found)));
     setValue(query.trim());
     setMessage(found.length ? "" : "Không tìm thấy.");
   }
@@ -44,7 +54,11 @@ export function SearchPanel(p: Props) {
       if (existing === null) return setMessage("Chọn một Thực thể.");
       target = { Existing: existing };
     }
-    await p.onApply(target, mentions);
+    try {
+      await p.onApply(target, mentions);
+    } catch (e) {
+      return setMessage(`Không che được: ${e}`);
+    }
     setMessage(`Đã che ${mentions.length} Lần nhắc.`);
     show([]);
     setChosen(new Set());
@@ -62,8 +76,8 @@ export function SearchPanel(p: Props) {
       else n.add(i);
       return n;
     });
-  const labelOf = (id: number | null) => p.entities.find((e) => e.id === id)?.label ?? "Thực thể khác";
-  const free = results.flatMap((r, i) => (r.taken_by === null ? [i] : []));
+  const labelOf = (id: EntityId | null) => p.entities.find((e) => e.id === id)?.label ?? "Thực thể khác";
+  const free = freeIndices(results);
 
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -118,8 +132,8 @@ export function SearchPanel(p: Props) {
             {results.map((r, i) => (
               <li key={i} style={{ display: "flex", gap: 4, alignItems: "baseline", color: r.taken_by === null ? undefined : "#999" }}>
                 <input type="checkbox" checked={chosen.has(i)} disabled={r.taken_by !== null} onChange={() => toggle(i)} />
-                <a href="#" onClick={(e) => (e.preventDefault(), p.onGoTo(r.mention.regions[0].page))}>
-                  Tr. {r.mention.regions[0].page + 1}
+                <a href="#" onClick={(e) => (e.preventDefault(), p.onGoTo(firstPage(r)))}>
+                  Tr. {firstPage(r) + 1}
                 </a>
                 <span>{r.mention.text}</span>
                 {r.taken_by !== null && <em>(đã thuộc {labelOf(r.taken_by)})</em>}
@@ -173,4 +187,13 @@ export function SearchPanel(p: Props) {
       {message && <div style={{ fontSize: 13, color: "#555" }}>{message}</div>}
     </section>
   );
+}
+
+/** Chỉ số các kết quả chưa thuộc Thực thể nào. */
+function freeIndices(results: SearchResult[]): number[] {
+  return results.flatMap((r, i) => (r.taken_by === null ? [i] : []));
+}
+
+function firstPage(r: SearchResult): number {
+  return r.mention.regions[0]?.page ?? 0;
 }

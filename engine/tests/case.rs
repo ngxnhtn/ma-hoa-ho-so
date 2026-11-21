@@ -1,26 +1,13 @@
 //! Hồ sơ: gắn kết quả tìm vào Thực thể và đánh Nhãn.
 
-use engine::{Case, DocumentText, EntityType, PageText, Rect, SearchOptions, Target, Word};
+mod common;
 
-const EXACT: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+use common::{EXACT, add_entity as new_entity, lines_doc};
+use engine::{Case, DocumentText, EntityType, Target};
 
+/// Tài liệu một trang.
 fn doc(lines: &[&str]) -> DocumentText {
-    let mut words = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let mut x = 50.0;
-        for w in line.split(' ') {
-            let width = 6.0 * w.chars().count() as f32;
-            let bbox = Rect { x, y: 100.0 + 20.0 * i as f32, width, height: 12.0 };
-            words.push(Word { text: w.to_string(), bbox, confidence: 90.0, line: i as u32 });
-            x += width + 6.0;
-        }
-    }
-    DocumentText { pages: vec![PageText { width_pt: 600.0, height_pt: 800.0, words }] }
-}
-
-fn new_entity(case: &mut Case, query: &str, entity_type: EntityType) -> engine::EntityId {
-    let hits = case.search(query, EXACT).into_iter().map(|r| r.mention).collect();
-    case.add_mentions(Target::New { entity_type, value: query.to_string() }, hits).unwrap()
+    lines_doc(&[lines])
 }
 
 fn labels(case: &Case) -> Vec<(String, String, usize)> {
@@ -117,4 +104,41 @@ fn entity_types_use_the_glossary_label_prefixes() {
         prefixes,
         ["Người", "Địa chỉ", "Giấy tờ", "Ngày sinh", "Liên lạc", "Biển số", "Tài khoản", "Tổ chức"]
     );
+}
+
+#[test]
+fn text_layer_keeps_nothing_of_a_word_that_is_partly_a_mention() {
+    // OCR hay dính liền: cả từ bị che trên ảnh nên lớp chữ cũng không được giữ phần còn lại.
+    let mut case = Case::new(doc(&["sinh ngày 12/03/1990, Lê-Thành khai"]));
+    new_entity(&mut case, "1990", EntityType::BirthDate);
+    new_entity(&mut case, "Thành", EntityType::Person);
+
+    let text = case.redaction_plan(&[]).text.unwrap();
+
+    let words: Vec<_> = text.pages[0].words.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(words, ["sinh", "ngày", "Ngày sinh #1", "Người #1", "khai"]);
+}
+
+#[test]
+fn ocr_text_in_decomposed_unicode_is_normalized_before_search_and_redaction() {
+    let nfd = "Tha\u{300}nh"; // "Thành" dạng NFD
+    let mut case = Case::new(doc(&[&format!("bị cáo {nfd} khai")]));
+    new_entity(&mut case, "Thành", EntityType::Person);
+
+    let text = case.redaction_plan(&[]).text.unwrap();
+
+    let words: Vec<_> = text.pages[0].words.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(words, ["bị", "cáo", "Người #1", "khai"]);
+}
+
+#[test]
+fn mention_regions_are_recomputed_from_the_ocr_words_not_trusted_from_the_caller() {
+    let mut case = Case::new(doc(&["bị cáo Thành khai"]));
+    let mut hit = case.search("Thành", EXACT).remove(0).mention;
+    let expected = hit.regions.clone();
+    hit.regions[0].rect.x = 500.0; // toạ độ bị sửa ở phía giao diện
+
+    case.add_mentions(Target::New { entity_type: EntityType::Person, value: "Thành".into() }, vec![hit]).unwrap();
+
+    assert_eq!(case.entities()[0].mentions[0].regions, expected);
 }

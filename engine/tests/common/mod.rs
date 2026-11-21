@@ -293,3 +293,34 @@ pub fn text_pdf_with_text(pages: &[&[&str]]) -> (Vec<u8>, engine::DocumentText) 
 pub fn plan(regions: &[RedactionRegion]) -> engine::RedactionPlan {
     engine::RedactionPlan::from_regions(regions)
 }
+
+// ---------------------------------------------------------------------------
+// Văn bản OCR dựng tay và Thực thể, cho test không cần PDF.
+
+pub const EXACT: engine::SearchOptions = engine::SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+
+/// Mỗi phần tử là một trang 600×800pt; dòng thứ i ở y = 100 + 20i, mỗi ký tự
+/// rộng 6pt, cách từ 6pt.
+pub fn lines_doc(pages: &[&[&str]]) -> engine::DocumentText {
+    let page = |lines: &[&str]| {
+        let mut words = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let mut x = 50.0;
+            for w in line.split(' ') {
+                let width = 6.0 * w.chars().count() as f32;
+                let bbox = Rect { x, y: 100.0 + 20.0 * i as f32, width, height: 12.0 };
+                words.push(engine::Word { text: w.to_string(), bbox, confidence: 90.0, line: i as u32 });
+                x += width + 6.0;
+            }
+        }
+        engine::PageText { width_pt: 600.0, height_pt: 800.0, words }
+    };
+    engine::DocumentText { pages: pages.iter().map(|p| page(p)).collect() }
+}
+
+/// Tìm khớp chính xác rồi gắn mọi kết quả vào một Thực thể mới.
+pub fn add_entity(case: &mut engine::Case, query: &str, entity_type: engine::EntityType) -> engine::EntityId {
+    let hits: Vec<_> = case.search(query, EXACT).into_iter().map(|r| r.mention).collect();
+    assert!(!hits.is_empty(), "không tìm thấy {query}");
+    case.add_mentions(engine::Target::New { entity_type, value: query.into() }, hits).unwrap()
+}

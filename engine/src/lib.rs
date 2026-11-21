@@ -2,12 +2,13 @@
 
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use image::RgbImage;
 use pdfium_render::prelude::*;
 
 mod case;
+mod font;
 mod label;
 mod ocr;
 mod output;
@@ -17,7 +18,7 @@ mod text;
 
 pub use case::{Case, EntityId, EntityType, LabeledEntity, SearchResult, Target};
 pub use ocr::{OcrEngine, Tesseract};
-pub use plan::{RedactionBox, RedactionPlan};
+pub use plan::{LabeledRegion, RedactionPlan};
 pub use search::{Mention, SearchOptions, WordSpan, search};
 pub use text::{DocumentText, PageText, Rect, Word};
 
@@ -35,6 +36,8 @@ pub enum Error {
     InvalidMention,
     #[error("OCR: {0}")]
     Ocr(String),
+    #[error("đã huỷ")]
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -83,12 +86,14 @@ impl Engine {
     }
 
     /// OCR mọi trang. Trang được dựng lần lượt (PDFium không chạy song song)
-    /// rồi OCR song song; `progress(xong, tổng)` được gọi sau mỗi trang.
+    /// rồi OCR song song; `progress(xong, tổng)` được gọi sau mỗi trang. Đặt
+    /// `cancel` thành `true` để dừng sớm (trả về [`Error::Cancelled`]).
     pub fn ocr_document(
         &self,
         pdf: &[u8],
         ocr: &dyn OcrEngine,
         progress: &(dyn Fn(usize, usize) + Sync),
+        cancel: &AtomicBool,
     ) -> Result<DocumentText> {
         let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
         let pages: Vec<PdfPage> = doc.pages().iter().collect();
@@ -107,6 +112,9 @@ impl Engine {
                     loop {
                         let job = rx.lock().unwrap().recv();
                         let Ok((index, img)) = job else { break };
+                        if cancel.load(Ordering::SeqCst) {
+                            continue;
+                        }
                         let words = ocr.recognize(&img, OCR_DPI);
                         results.lock().unwrap()[index] = Some(words);
                         progress(done.fetch_add(1, Ordering::SeqCst) + 1, total);
@@ -114,6 +122,9 @@ impl Engine {
                 });
             }
             let rendered = pages.iter().enumerate().try_for_each(|(i, page)| {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(Error::Cancelled);
+                }
                 let img = image::imageops::grayscale(&render(page, OCR_DPI)?);
                 // Thợ OCR đã dừng chỉ khi có lỗi; lỗi đó được báo bên dưới.
                 let _ = tx.send((i, img));
@@ -123,6 +134,9 @@ impl Engine {
             rendered
         });
         render_result?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(Error::Cancelled);
+        }
 
         let words = results.into_inner().unwrap();
         let pages = words
@@ -140,15 +154,15 @@ impl Engine {
     }
 
     /// Xuất Bản đã che (ADR-0001): mỗi trang được dựng thành một ảnh ở độ phân
-    /// giải gốc, tô đặc pixel tại các ô, vẽ Nhãn, rồi ghi vào một PDF mới cùng
+    /// giải gốc, tô đặc pixel tại các Vùng che, vẽ Nhãn, rồi ghi vào một PDF mới cùng
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
     pub fn redact(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>> {
         let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
         let pages = doc.pages();
         let count = pages.len() as usize;
-        if let Some(b) = plan.boxes.iter().find(|b| b.region.page >= count) {
-            return Err(Error::PageOutOfRange { page: b.region.page, pages: count });
+        if let Some(r) = plan.regions.iter().find(|r| r.region.page >= count) {
+            return Err(Error::PageOutOfRange { page: r.region.page, pages: count });
         }
 
         let mut out = output::Writer::new();
@@ -157,15 +171,13 @@ impl Engine {
             let dpi = info.native_dpi.min(MAX_EXPORT_DPI);
             let mut img = render(&page, dpi)?;
             let px_per_pt = img.width() as f32 / info.width_pt;
-            let boxes = plan.boxes.iter().filter(|b| b.region.page == index);
-            for b in boxes.clone() {
-                fill(&mut img, &b.region.rect, px_per_pt);
+            let on_page = plan.regions.iter().filter(|r| r.region.page == index);
+            for r in on_page.clone() {
+                fill(&mut img, &r.region.rect, px_per_pt);
             }
-            for b in boxes {
-                if let Some(text) = &b.label {
-                    let r = &b.region.rect;
-                    let px = Rect { x: r.x * px_per_pt, y: r.y * px_per_pt, width: r.width * px_per_pt, height: r.height * px_per_pt };
-                    label::draw(&mut img, &px, text, px_per_pt);
+            for r in on_page {
+                if let Some(text) = &r.label {
+                    label::draw(&mut img, &r.region.rect.scaled(px_per_pt), text, px_per_pt);
                 }
             }
             let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);

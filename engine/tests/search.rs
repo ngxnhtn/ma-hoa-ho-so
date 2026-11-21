@@ -1,33 +1,12 @@
 //! Tìm để che hàng loạt, trên văn bản OCR dựng tay (không gọi Tesseract).
 
-use engine::{DocumentText, Mention, PageText, Rect, SearchOptions, Word, search};
+mod common;
 
-const EXACT: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+use common::{EXACT, lines_doc as doc};
+use engine::{Mention, SearchOptions, search};
+
 const NO_DIACRITICS: SearchOptions = SearchOptions { ignore_diacritics: true, ocr_tolerant: false };
 const OCR_TOLERANT: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: true };
-
-/// Trang 600×800pt; dòng thứ i ở y = 100 + 20i, mỗi ký tự rộng 6pt, cách từ 6pt.
-fn page(lines: &[&str]) -> PageText {
-    let mut words = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let mut x = 50.0;
-        for w in line.split(' ') {
-            let width = 6.0 * w.chars().count() as f32;
-            words.push(Word {
-                text: w.to_string(),
-                bbox: Rect { x, y: 100.0 + 20.0 * i as f32, width, height: 12.0 },
-                confidence: 90.0,
-                line: i as u32,
-            });
-            x += width + 6.0;
-        }
-    }
-    PageText { width_pt: 600.0, height_pt: 800.0, words }
-}
-
-fn doc(pages: &[&[&str]]) -> DocumentText {
-    DocumentText { pages: pages.iter().map(|p| page(p)).collect() }
-}
 
 fn texts(hits: &[Mention]) -> Vec<&str> {
     hits.iter().map(|h| h.text.as_str()).collect()
@@ -130,4 +109,11 @@ fn empty_or_punctuation_only_query_finds_nothing() {
 
     assert!(search(&d, "", EXACT).is_empty());
     assert!(search(&d, " ,. ", EXACT).is_empty());
+}
+
+#[test]
+fn ocr_tolerance_does_not_turn_a_short_name_into_its_neighbours() {
+    let d = doc(&[&["Lan và Lam, Can, Làn, Lân"]]);
+
+    assert_eq!(texts(&search(&d, "Lan", OCR_TOLERANT)), ["Lan"]);
 }

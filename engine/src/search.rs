@@ -16,7 +16,7 @@ use crate::{DocumentText, Rect, RedactionRegion};
 pub struct SearchOptions {
     /// "Thanh" khớp cả "Thành"; "d" khớp "đ".
     pub ignore_diacritics: bool,
-    /// Chịu lỗi OCR: coi `I`/`l`/`1`/`|`, `0`/`o` là như nhau và cho phép sai
+    /// Chịu lỗi OCR: coi `I`/`l`/`1`, `0`/`o` là như nhau và cho phép sai
     /// vài ký tự, tính trên cả cụm tìm (cụm càng dài càng được sai nhiều hơn;
     /// mỗi từ sai tối đa 1–2 ký tự, từ một chữ phải khớp đúng).
     pub ocr_tolerant: bool,
@@ -52,13 +52,19 @@ impl Mention {
         })
     }
 
+    /// Trang của Vùng che đầu tiên.
+    pub fn first_page(&self) -> usize {
+        self.regions.first().map_or(0, |r| r.page)
+    }
+
     /// Vị trí trong thứ tự đọc, dùng để đánh số Nhãn.
     pub fn reading_position(&self) -> (usize, usize, usize) {
         self.spans.first().map_or((usize::MAX, usize::MAX, 0), |s| (s.page, s.word, s.chars.start))
     }
 }
 
-/// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc.
+/// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc. Chữ của
+/// Tài liệu phải ở dạng NFC (xem [`DocumentText::normalized`]).
 pub fn search(doc: &DocumentText, query: &str, opts: SearchOptions) -> Vec<Mention> {
     let needle: Vec<String> = tokens(query).map(|(_, t)| normalize(&t, opts)).collect();
     if needle.is_empty() {
@@ -85,7 +91,6 @@ struct Token {
     page: usize,
     word: usize,
     chars: Range<usize>,
-    text: String,
     norm: String,
 }
 
@@ -94,7 +99,7 @@ fn doc_tokens(doc: &DocumentText, opts: SearchOptions) -> Vec<Token> {
     for (page, p) in doc.pages.iter().enumerate() {
         for (word, w) in p.words.iter().enumerate() {
             for (chars, t) in tokens(&w.text) {
-                out.push(Token { page, word, chars, norm: normalize(&t, opts), text: t });
+                out.push(Token { page, word, chars, norm: normalize(&t, opts) });
             }
         }
     }
@@ -135,7 +140,7 @@ fn normalize(token: &str, opts: SearchOptions) -> String {
         folded
             .chars()
             .map(|c| match c {
-                'i' | 'l' | '1' | '|' | '!' => 'l',
+                'i' | 'l' | '1' => 'l',
                 '0' => 'o',
                 c => c,
             })
@@ -150,10 +155,12 @@ fn phrase_budget(needle: &[String], opts: SearchOptions) -> usize {
     if !opts.ocr_tolerant {
         return 0;
     }
+    // Cụm ngắn (một tên ba chữ như "Lan") phải khớp đúng, nếu không sẽ ra cả
+    // "Lam", "Can", "Lân"…
     match needle.iter().map(|t| t.chars().count()).sum::<usize>() {
-        0..=2 => 0,
-        3..=5 => 1,
-        6..=11 => 2,
+        0..=3 => 0,
+        4..=6 => 1,
+        7..=12 => 2,
         _ => 3,
     }
 }
@@ -208,19 +215,24 @@ fn mention(doc: &DocumentText, window: &[Token]) -> Mention {
             _ => spans.push(WordSpan { page: t.page, word: t.word, chars: t.chars.clone() }),
         }
     }
+    mention_from_spans(doc, spans)
+}
 
-    // Mỗi dòng một Vùng che phủ trọn các từ.
+/// Dựng Lần nhắc từ các đoạn ký tự: chữ và Vùng che đều lấy từ văn bản OCR,
+/// mỗi dòng một Vùng che phủ trọn các từ. Các đoạn phải hợp lệ với `doc`.
+pub(crate) fn mention_from_spans(doc: &DocumentText, spans: Vec<WordSpan>) -> Mention {
     let mut regions: Vec<(usize, u32, Rect)> = Vec::new();
+    let mut parts = Vec::with_capacity(spans.len());
     for s in &spans {
-        let w = &doc.pages[s.page].words[s.word];
+        let w = doc.word(s.page, s.word).expect("đoạn hợp lệ");
+        parts.push(w.text.chars().skip(s.chars.start).take(s.chars.len()).collect::<String>());
         match regions.last_mut() {
             Some((page, line, rect)) if *page == s.page && *line == w.line => *rect = rect.union(&w.bbox),
             _ => regions.push((s.page, w.line, w.bbox)),
         }
     }
-
     Mention {
-        text: window.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "),
+        text: parts.join(" "),
         spans,
         regions: regions.into_iter().map(|(page, _, rect)| RedactionRegion { page, rect }).collect(),
     }

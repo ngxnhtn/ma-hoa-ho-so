@@ -3,14 +3,10 @@
 mod common;
 
 use common::*;
-use engine::{Case, EntityType, SearchOptions, Target};
-
-const EXACT: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+use engine::{Case, EntityType};
 
 fn add(case: &mut Case, query: &str, entity_type: EntityType) {
-    let hits: Vec<_> = case.search(query, EXACT).into_iter().map(|r| r.mention).collect();
-    assert!(!hits.is_empty(), "không tìm thấy {query}");
-    case.add_mentions(Target::New { entity_type, value: query.into() }, hits).unwrap();
+    add_entity(case, query, entity_type);
 }
 
 #[test]
@@ -54,7 +50,7 @@ fn mention_boxes_cover_the_ocr_words_with_a_small_margin() {
     let mut case = Case::new(text);
     add(&mut case, "Nguyễn Văn Thành", EntityType::Person);
 
-    let r = case.redaction_plan(&[]).boxes[0].region.rect;
+    let r = case.redaction_plan(&[]).regions[0].region.rect;
 
     let ink = words[2].bbox.union(&words[4].bbox);
     assert!(r.x <= ink.x - 0.9 && r.y <= ink.y - 0.9, "{r:?} / {ink:?}");
@@ -70,7 +66,7 @@ fn a_box_too_short_for_its_label_is_widened_and_the_label_is_drawn_inside() {
     add(&mut case, "An", EntityType::Person);
 
     let plan = case.redaction_plan(&[]);
-    let b = &plan.boxes[0];
+    let b = &plan.regions[0];
     assert_eq!(b.label.as_deref(), Some("Người #1"));
     // "An" quá hẹp cho "Người #1" kể cả khi thu nhỏ chữ Nhãn tới cỡ nhỏ nhất.
     let widened = b.region.rect.width - (an.width + 2.0);
@@ -94,7 +90,7 @@ fn every_region_of_a_mention_broken_across_lines_gets_a_labelled_box() {
 
     let plan = case.redaction_plan(&[]);
 
-    let labels: Vec<_> = plan.boxes.iter().map(|b| b.label.as_deref()).collect();
+    let labels: Vec<_> = plan.regions.iter().map(|b| b.label.as_deref()).collect();
     assert_eq!(labels, [Some("Người #1"), Some("Người #1")]);
 }
 
@@ -105,7 +101,7 @@ fn hand_drawn_regions_are_unlabelled_boxes_in_the_plan() {
 
     let plan = case.redaction_plan(&[region(0, BLANK)]);
 
-    assert_eq!(plan.boxes.len(), 1);
-    assert_eq!(plan.boxes[0].label, None);
-    assert_eq!(plan.boxes[0].region, region(0, BLANK));
+    assert_eq!(plan.regions.len(), 1);
+    assert_eq!(plan.regions[0].label, None);
+    assert_eq!(plan.regions[0].region, region(0, BLANK));
 }
