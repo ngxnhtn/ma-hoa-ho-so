@@ -19,6 +19,10 @@ import {
   openDocument,
   removeEntity,
   removeMention,
+  mergeEntities,
+  splitEntity,
+  setEntityType,
+  markReviewed,
   onExportProgress,
   pageWords,
   setCustomLabel,
@@ -60,6 +64,8 @@ export function App() {
   const [regions, setRegions] = useState<EditableRegion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
+  /** Thực thể đang mở trong danh sách: tô sáng mọi Vùng che của nó. */
+  const [focused, setFocused] = useState<EntityId | null>(null);
   /** Từ OCR của trang đang xem (lớp chữ bôi đen được). */
   const [words, setWords] = useState<WordView[]>([]);
   /** Đang giữ Shift: chuột dùng để vẽ, sửa Vùng che thay vì bôi đen chữ. */
@@ -223,6 +229,7 @@ export function App() {
       setRegions([]);
       setSelectedId(null);
       setSelectedMention(null);
+      setFocused(null);
       setCase(EMPTY_CASE, false);
       setDirty(false);
       setRecent([]);
@@ -368,6 +375,7 @@ export function App() {
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}
                 onSelectMention={setSelectedMention}
+                focusedEntity={focused}
                 onAdd={(r) => setRegions((rs) => [...rs, r])}
                 onChange={(r) => setRegions((rs) => rs.map((x) => (x.id === r.id ? r : x)))}
               />
@@ -425,10 +433,23 @@ export function App() {
             <EntityList
               entityTypes={types}
               entities={caseState.entities}
+              focused={focused}
+              onFocus={setFocused}
               onGoTo={setPage}
+              onGoToMention={(at, p) => {
+                setPage(p);
+                setSelectedMention(at);
+              }}
               onRemove={async (id) => setCase(await removeEntity(id))}
               onKeep={async (id, kept) => setCase(await setKept(id, kept))}
               onRelabel={async (id, label) => setCase(await setCustomLabel(id, label))}
+              onMerge={async (from, into) => {
+                setCase(await mergeEntities(from, into));
+                setFocused(into);
+              }}
+              onSplit={async (id, indices) => setCase(await splitEntity(id, indices))}
+              onSetType={async (id, type) => setCase(await setEntityType(id, type))}
+              onReviewed={async (at) => setCase(await markReviewed(at))}
             />
             <GroundTruthPanel
               documentPath={path}

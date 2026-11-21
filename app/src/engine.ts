@@ -77,6 +77,17 @@ export interface EntityView {
   value: string;
   mention_count: number;
   first_page: number;
+  /** Theo thứ tự đọc; vị trí trong mảng là `MentionRef.index`. */
+  mentions: MentionView[];
+  /** Số Lần nhắc Cần duyệt. */
+  needs_review: number;
+}
+
+export interface MentionView {
+  text: string;
+  page: number;
+  /** Lan truyền không chắc Lần nhắc này thuộc Thực thể (ví dụ hai người trùng tên gọi). */
+  needs_review: boolean;
 }
 
 /** Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc của nó. */
@@ -140,6 +151,11 @@ export const setKept = (id: EntityId, kept: boolean) => invoke<CaseView>("set_ke
 export const addRegion = (target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
   invoke<CaseView>("add_region", { target, region: plainRegion(region), details: details ?? null });
 export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });
+export const mergeEntities = (from: EntityId, into: EntityId) => invoke<CaseView>("merge_entities", { from, into });
+export const splitEntity = (id: EntityId, indices: number[]) => invoke<CaseView>("split_entity", { id, indices });
+export const setEntityType = (id: EntityId, entityType: EntityType) =>
+  invoke<CaseView>("set_entity_type", { id, entityType });
+export const markReviewed = (at: MentionRef) => invoke<CaseView>("mark_reviewed", { at });
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });
 export const saveGroundTruth = (output: string) => invoke<void>("save_ground_truth", { output });

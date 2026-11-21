@@ -46,6 +46,58 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
     out
 }
 
+/// Một chữ viết hoa đứng riêng: có thể là tên gọi của một người ("bị cáo Thanh").
+pub(crate) struct LoneWord {
+    pub page: usize,
+    pub word: usize,
+    pub chars: Range<usize>,
+    pub text: String,
+}
+
+/// Các chữ viết hoa đứng riêng trong Tài liệu, theo thứ tự đọc: không liền
+/// (cùng dòng, chỉ cách dấu cách) với chữ viết hoa khác ("Việt Nam", "Hà Nội";
+/// trừ kính ngữ, xưng hô, quan hệ đứng trước: "Anh Thanh", "Bố Thành"), không phải đầu một từ ghép
+/// quen thuộc ("Thành phố", "An ninh"), không phải giá trị của trường khác
+/// ("Giới tính: Nam").
+pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<LoneWord> {
+    let mut out = Vec::new();
+    for page in 0..text.pages.len() {
+        let toks = tokens(text, page);
+        for (k, t) in toks.iter().enumerate() {
+            let attached = |o: &Tok| o.joined_by_space() && !o.new_line();
+            let before = k.checked_sub(1).map(|j| &toks[j]);
+            let capital_before = before.is_some_and(|b| {
+                let lower = b.lower();
+                let addresses_a_person = is_honorific(b)
+                    || is_not_name(b)
+                    || KINSHIP.contains(&lower.as_str())
+                    || RELATIVES.contains(&lower.as_str());
+                attached(t) && b.is_capitalized() && !addresses_a_person
+            });
+            let next = toks.get(k + 1).filter(|n| attached(n));
+            let capital_after = next.is_some_and(Tok::is_capitalized);
+            let compound = next.is_some_and(|n| COMPOUNDS.contains(&format!("{} {}", t.folded, n.folded).as_str()));
+            let field_value = t.sep.contains(':') && cue_ends_at(&toks, k, OTHER_FIELD_CUES);
+            if (t.is_capitalized() || t.is_all_caps()) && !capital_before && !capital_after && !compound && !field_value {
+                out.push(LoneWord { page, word: t.word, chars: t.chars.clone(), text: t.text.clone() });
+            }
+        }
+    }
+    out
+}
+
+/// Từ chỉ quan hệ (nguyên dấu) đứng trước tên gọi viết hoa đầu câu ("Bố Thành").
+const RELATIVES: &[&str] = &["bố", "mẹ", "cha", "vợ", "chồng", "con"];
+
+/// Từ ghép (bỏ dấu) mở đầu bằng một chữ hay làm tên người: viết hoa ở đầu câu
+/// thì không phải tên gọi.
+const COMPOUNDS: &[&str] = &[
+    "thanh pho", "thanh vien", "thanh lap", "thanh toan", "thanh khan", "thanh ly", "an ninh", "an toan", "an phi",
+    "binh thuong", "binh dang", "hoa giai", "hoa binh", "phuc tham", "loi dung", "loi ich", "tam ly", "nam gioi",
+    "hai quan", "minh bach", "quang cao", "dung cu", "hung khi", "nghia vu", "tien an", "tien su", "trung binh",
+    "trung tam", "trung thuc", "chinh quyen", "chinh sach", "kim loai", "cong an", "cong ty", "cong dan",
+];
+
 // ---------------------------------------------------------------------------
 // Token
 

@@ -104,6 +104,7 @@ fn load_and_start_ocr(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult
                 if suggest {
                     let suggestions = engine::suggest(case.text());
                     case.apply_suggestions(suggestions);
+                    case.propagate();
                 }
                 s.case = Some(case);
                 None
@@ -171,6 +172,17 @@ struct EntityView {
     value: String,
     mention_count: usize,
     first_page: usize,
+    /// Theo thứ tự đọc, để Duyệt từng Lần nhắc.
+    mentions: Vec<MentionView>,
+    /// Số Lần nhắc Cần duyệt.
+    needs_review: usize,
+}
+
+#[derive(Serialize)]
+struct MentionView {
+    text: String,
+    page: usize,
+    needs_review: bool,
 }
 
 /// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Nhãn để vẽ, và
@@ -193,6 +205,13 @@ fn view(case: &Case) -> CaseView {
             custom_label: e.custom_label,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
+            needs_review: e.needs_review.iter().filter(|r| **r).count(),
+            mentions: e
+                .mentions
+                .iter()
+                .zip(&e.needs_review)
+                .map(|(m, &needs_review)| MentionView { text: m.text.clone(), page: m.first_page(), needs_review })
+                .collect(),
             id: e.id,
             entity_type: e.entity_type,
             label: e.label,
@@ -269,7 +288,8 @@ fn attach(
     details: Option<NewEntityDetails>,
     add: impl FnOnce(&mut Case, Target) -> engine::Result<EntityId>,
 ) -> CmdResult<CaseView> {
-    let details = details.filter(|_| matches!(target, Target::New { .. })).unwrap_or_default();
+    let new_entity = matches!(target, Target::New { .. });
+    let details = details.filter(|_| new_entity).unwrap_or_default();
     let custom = details.custom_label.as_deref().map(str::trim).filter(|l| !l.is_empty());
     if let Some(label) = custom {
         c.check_label_free(None, label).map_err(to_message)?;
@@ -279,7 +299,46 @@ fn attach(
         c.set_category(id, category).map_err(to_message)?;
     }
     c.set_custom_label(id, custom).map_err(to_message)?;
+    // Thực thể mới: tìm luôn các Lần nhắc khác của nó (và tên gọi, với Người).
+    if new_entity {
+        c.propagate();
+    }
     Ok(view(c))
+}
+
+/// Gộp Thực thể `from` vào `into`.
+#[tauri::command]
+fn merge_entities(from: EntityId, into: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.merge(from, into).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+/// Tách các Lần nhắc ở vị trí `indices` của Thực thể `id` thành Thực thể mới.
+#[tauri::command]
+fn split_entity(id: EntityId, indices: Vec<usize>, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.split(id, &indices).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+#[tauri::command]
+fn set_entity_type(id: EntityId, entity_type: EntityType, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.set_entity_type(id, entity_type).map_err(to_message)?;
+        Ok(view(c))
+    })
+}
+
+/// Xác nhận một Lần nhắc Cần duyệt đúng là của Thực thể đó.
+#[tauri::command]
+fn mark_reviewed(at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
+    with_case(&session, |c| {
+        c.mark_reviewed(at).map_err(to_message)?;
+        Ok(view(c))
+    })
 }
 
 #[tauri::command]
@@ -420,6 +479,10 @@ fn main() {
             remove_entity,
             set_kept,
             set_custom_label,
+            merge_entities,
+            split_entity,
+            set_entity_type,
+            mark_reviewed,
             default_ground_truth_path,
             save_ground_truth,
             open_ground_truth,

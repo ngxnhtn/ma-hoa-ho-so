@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { LabeledRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
+import type { EntityId, LabeledRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
 
 /** Vùng che trên màn hình Duyệt: thêm `id` để chọn và sửa. */
 export interface EditableRegion extends RedactionRegion {
@@ -29,6 +29,8 @@ interface Props {
   onSelect(id: string | null): void;
   /** Lần nhắc đang chọn (bấm vào Vùng che của Thực thể). */
   selectedMention: MentionRef | null;
+  /** Thực thể đang mở trong danh sách: mọi Vùng che của nó được tô sáng. */
+  focusedEntity: EntityId | null;
   onSelectMention(m: MentionRef | null): void;
   onAdd(r: EditableRegion): void;
   onChange(r: EditableRegion): void;
@@ -105,6 +107,7 @@ export function PageCanvas(p: Props) {
             region={r}
             scale={s}
             selected={sameMention(r.mention, p.selectedMention)}
+            focused={r.mention !== null && r.mention.entity === p.focusedEntity}
             onSelect={() => {
               p.onSelect(null);
               p.onSelectMention(r.mention);
@@ -173,11 +176,13 @@ function EntityRegion({
   region,
   scale: s,
   selected,
+  focused,
   onSelect,
 }: {
   region: LabeledRegion;
   scale: number;
   selected: boolean;
+  focused: boolean;
   onSelect(): void;
 }) {
   const r = region.region;
@@ -189,9 +194,9 @@ function EntityRegion({
     <>
       <Rect
         {...toScreen(r, s)}
-        fill="rgba(0,0,0,0.55)"
-        stroke={selected ? "#e11d48" : "black"}
-        strokeWidth={selected ? 2 : 1}
+        fill={focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
+        stroke={selected ? "#e11d48" : focused ? "#f59e0b" : "black"}
+        strokeWidth={selected ? 2 : focused ? 2.5 : 1}
         onMouseDown={(e) => {
           e.cancelBubble = true;
           onSelect();

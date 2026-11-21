@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use engine::{
-    DocumentText, Engine, GroundTruth, Mention, OcrEngine, Scorecard, TypeScore, document_sibling,
+    Case, DocumentText, Engine, GroundTruth, Mention, OcrEngine, Scorecard, Suggestion, TypeScore, document_sibling,
     ground_truth_path, is_redacted_output, misses, score, suggest,
 };
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses:
             .with_context(|| truth_path.display().to_string())?;
         let text = ocr_cached(engine, ocr, &pdf)?.normalized();
         let truth = truth.clipped_to_words(&text);
-        let suggestions = suggest(&text);
+        let suggestions = suggested_and_spread(text.clone());
         let card = score(&truth, &suggestions);
         println!("== {name}");
         print_table(&card);
@@ -38,6 +38,22 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses:
         print_table(&total);
     }
     Ok(())
+}
+
+/// Đề xuất như khi mở Tài liệu trong app: Đề xuất của luật, rồi lan truyền.
+/// Mỗi Lần nhắc của mỗi Thực thể là một Đề xuất để chấm.
+fn suggested_and_spread(text: DocumentText) -> Vec<Suggestion> {
+    let mut case = Case::new(text);
+    let s = suggest(case.text());
+    case.apply_suggestions(s);
+    case.propagate();
+    case.entities()
+        .into_iter()
+        .flat_map(|e| {
+            let (entity_type, category) = (e.entity_type, e.category);
+            e.mentions.into_iter().map(move |mention| Suggestion { entity_type, category: category.clone(), mention })
+        })
+        .collect()
 }
 
 /// Các Tài liệu (PDF, trừ Bản đã che) trong các file/thư mục, theo tên.
@@ -136,7 +152,7 @@ fn percent(r: Option<f32>) -> String {
 /// Mỗi dòng: `sót`/`thừa`, Loại, trang, rồi dòng chứa Lần nhắc đã che chữ, Lần
 /// nhắc nằm trong `⟦ ⟧`. Với Lần nhắc bị sót, `+` nghĩa là Thực thể của nó đã
 /// được che ở chỗ khác.
-fn print_misses(truth: &GroundTruth, suggestions: &[engine::Suggestion], text: &DocumentText) {
+fn print_misses(truth: &GroundTruth, suggestions: &[Suggestion], text: &DocumentText) {
     let m = misses(truth, suggestions);
     for x in &m.missed {
         let found = if x.entity_found { "+" } else { "-" };

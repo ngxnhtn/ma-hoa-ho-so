@@ -2,7 +2,12 @@
 //!
 //! Ticket 02: một Hồ sơ có đúng một Tài liệu (mặc định của spec).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
+
+mod propagate;
+mod review;
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::mention_from_spans;
@@ -110,6 +115,9 @@ pub struct LabeledEntity {
     pub value: String,
     /// Theo thứ tự đọc.
     pub mentions: Vec<Mention>,
+    /// Cùng thứ tự với `mentions`: Lần nhắc Cần duyệt (lan truyền không chắc
+    /// chắn Lần nhắc thuộc Thực thể này).
+    pub needs_review: Vec<bool>,
 }
 
 /// Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc (theo thứ tự đọc).
@@ -173,11 +181,15 @@ pub struct Case {
     text: DocumentText,
     entities: Vec<Entity>,
     next_id: u64,
+    /// Vị trí các Lần nhắc Cần duyệt.
+    needs_review: BTreeSet<Position>,
+    /// Lần nhắc người dùng đã bỏ: lan truyền không gắn lại vào chỗ đó.
+    rejected: Vec<Mention>,
 }
 
 impl Case {
     pub fn new(text: DocumentText) -> Self {
-        Self { text: text.normalized(), entities: Vec::new(), next_id: 1 }
+        Self { text: text.normalized(), entities: Vec::new(), next_id: 1, needs_review: BTreeSet::new(), rejected: Vec::new() }
     }
 
     /// Văn bản OCR của Tài liệu (dạng NFC).
@@ -344,6 +356,9 @@ impl Case {
         if fresh.is_empty() {
             return Err(Error::NothingToAdd);
         }
+        // Người dùng tự gắn lại chỗ đã bỏ: lan truyền lại được phép gắn ở đó.
+        let rejected = std::mem::take(&mut self.rejected);
+        self.rejected = rejected.into_iter().filter(|r| !fresh.iter().any(|m| self.same_place(r, m))).collect();
         self.attach(target, fresh)
     }
 
@@ -372,15 +387,27 @@ impl Case {
         if at.index >= e.mentions.len() {
             return Err(Error::InvalidMention);
         }
-        e.mentions.remove(at.index);
+        let removed = e.mentions.remove(at.index);
         if e.mentions.is_empty() {
             self.entities.remove(i);
         }
+        self.reject(vec![removed]);
         Ok(())
     }
 
     pub fn remove_entity(&mut self, id: EntityId) {
+        let removed: Vec<Mention> =
+            self.entities.iter().filter(|e| e.id == id).flat_map(|e| e.mentions.iter().cloned()).collect();
         self.entities.retain(|e| e.id != id);
+        self.reject(removed);
+    }
+
+    /// Ghi nhớ các Lần nhắc người dùng đã bỏ, và bỏ cờ Cần duyệt của chúng.
+    fn reject(&mut self, mentions: Vec<Mention>) {
+        for m in &mentions {
+            self.needs_review.remove(&self.position(m));
+        }
+        self.rejected.extend(mentions);
     }
 
     /// Các Thực thể theo Loại, rồi theo số Nhãn. Nhãn đánh số theo thứ tự xuất
@@ -416,6 +443,7 @@ impl Case {
                 label,
                 value: e.value.clone(),
                 mentions: e.mentions.clone(),
+                needs_review: e.mentions.iter().map(|m| self.needs_review.contains(&self.position(m))).collect(),
             });
         }
         out
