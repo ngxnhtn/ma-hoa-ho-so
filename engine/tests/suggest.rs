@@ -30,7 +30,7 @@ fn assert_has(found: &[(EntityType, String)], expected: &[(EntityType, &str)]) {
 }
 
 #[test]
-fn defendant_profile_yields_name_birth_year_address_parents_and_detention_number() {
+fn defendant_profile_yields_name_address_parents_and_detention_number() {
     let f = found(&[
         "1/ Khuất Văn Thanh, sinh năm 1986; Giới tính: Nam; Tên gọi khác:",
         "Không; Nơi sinh và cư trú: Thôn 1, xã Phúc Hòa, huyện Phúc Thọ(Nay thuộc xã",
@@ -45,14 +45,12 @@ fn defendant_profile_yields_name_birth_year_address_parents_and_detention_number
         &f,
         &[
             (Person, "Khuất Văn Thanh"),
-            (BirthDate, "1986"),
             (Address, "Thôn 1 xã Phúc Hòa huyện Phúc Thọ Nay thuộc xã Phúc Thọ thành phố Hà Nội"),
             (Person, "Khuất Thị Bình"),
-            (BirthDate, "1963"),
             (IdNumber, "956G2 29B"),
         ],
     );
-    assert_eq!(f.len(), 6, "không đề xuất gì khác: {f:?}");
+    assert_eq!(f.len(), 4, "không đề xuất gì khác: {f:?}");
 }
 
 #[test]
@@ -83,14 +81,14 @@ fn labels_misread_by_ocr_still_trigger_and_tell_nothing_else() {
         "lên gọi khác: Không; Trình dộ văn hoá: 9/12; lồ đề: Không có và Mẹ dẻ: Trần Thị Mai, sinh năm 1960;",
     ]);
 
-    assert_eq!(f, [(Person, "Trần Thị Mai".into()), (BirthDate, "1960".into())]);
+    assert_eq!(f, [(Person, "Trần Thị Mai".into())]);
 }
 
 #[test]
 fn a_name_wrapped_onto_the_next_line_is_one_mention() {
     let f = found(&["và Mẹ đẻ: Khuất Thị", "Bình, sinh năm 1963;"]);
 
-    assert_has(&f, &[(Person, "Khuất Thị Bình"), (BirthDate, "1963")]);
+    assert_has(&f, &[(Person, "Khuất Thị Bình")]);
 }
 
 #[test]
@@ -105,7 +103,6 @@ fn an_address_keeps_going_past_abbreviations_and_stops_at_the_sentence_end() {
         [
             (Address, "Thôn Đông xã Tam Hưng H Thanh Oai TP Hà Nội".into()),
             (Person, "Nguyễn Văn B".into()),
-            (BirthDate, "1970".into()),
         ]
     );
 }
@@ -122,7 +119,6 @@ fn birthplace_after_the_birth_year_and_lowercase_labels_are_addresses() {
         f,
         [
             (Person, "Trần Văn Cường".into()),
-            (BirthDate, "1990".into()),
             (Address, "xã Tân Lập thành phố Hà Nội".into()),
             (Address, "thôn Đoài xã Tân Lập thành phố Hà Nội".into()),
             (Person, "Trần Văn Dũng".into()),
@@ -132,7 +128,7 @@ fn birthplace_after_the_birth_year_and_lowercase_labels_are_addresses() {
 }
 
 #[test]
-fn full_name_label_birth_date_and_a_label_broken_across_lines() {
+fn full_name_label_and_a_label_broken_across_lines() {
     let f = found(&[
         "Họ và tên: Phạm Văn Giang, sinh ngày 05/06/2001; Nơi đăng ký thường",
         "trú: số 5 ngõ 10 phố Huế, phường Phố Huế, quận Hai Bà Trưng, Hà Nội.",
@@ -142,7 +138,6 @@ fn full_name_label_birth_date_and_a_label_broken_across_lines() {
         f,
         [
             (Person, "Phạm Văn Giang".into()),
-            (BirthDate, "05 06 2001".into()),
             (Address, "số 5 ngõ 10 phố Huế phường Phố Huế quận Hai Bà Trưng Hà Nội".into()),
         ]
     );
@@ -307,7 +302,7 @@ fn more_address_cues_and_one_field_per_line_layout() {
 }
 
 #[test]
-fn birth_dates_written_in_words_or_with_spaces_and_birthplace_after_them() {
+fn birthplace_after_birth_dates_written_in_words_or_with_spaces() {
     let f = found(&[
         "Họ tên: Lê Văn Tám; Sinh ngày 05 tháng 06 năm 2001 tại xã Yên Sở, Hà Nội;",
         "Bị can: Đỗ Văn Chín, sinh ngày 05 /06/ 1999;",
@@ -317,10 +312,8 @@ fn birth_dates_written_in_words_or_with_spaces_and_birthplace_after_them() {
         f,
         [
             (Person, "Lê Văn Tám".into()),
-            (BirthDate, "05 tháng 06 năm 2001".into()),
             (Address, "xã Yên Sở Hà Nội".into()),
             (Person, "Đỗ Văn Chín".into()),
-            (BirthDate, "05 06 1999".into()),
         ]
     );
 }
@@ -372,13 +365,9 @@ fn only_the_location_after_a_court_or_procuracy_name_is_suggested() {
         "KHU VỰC 10- HÀ NỘI",
         "- Thư ký phiên tòa: Ông Tạ Ngọc Anh - Thư ký Tòa án nhân dân khu vực 10 - Hà Nội.",
         "- Đại diện Viện kiểm sát nhân dân Khu Vực 10- Hà Nội tham gia phiên tòa.",
-        "Bản án bị kháng cáo lên Tòa án nhân dân thành phố Hà Nội; VKSND tỉnh Bắc Ninh đã nhận.",
     ]);
 
-    assert_eq!(
-        jurisdictions(&f),
-        ["KHU VỰC 10 HÀ NỘI", "khu vực 10 Hà Nội", "Khu Vực 10 Hà Nội", "thành phố Hà Nội", "tỉnh Bắc Ninh"]
-    );
+    assert_eq!(jurisdictions(&f), ["KHU VỰC 10 HÀ NỘI", "khu vực 10 Hà Nội", "Khu Vực 10 Hà Nội"]);
 }
 
 #[test]
@@ -408,12 +397,186 @@ fn court_locations_are_covered_whole_in_other_spellings() {
     let cases: &[(&[&str], &str)] = &[
         (&["Tòa án nhân dân khu vực 10, thành phố Hà Nội xét xử"], "khu vực 10 thành phố Hà Nội"),
         (&["Viện kiểm sát nhân dân khu vực 10", "Hà Nội truy tố"], "khu vực 10 Hà Nội"),
-        (&["Tòa án nhân dân tỉnh Bà Rịa - Vũng Tàu xét xử"], "tỉnh Bà Rịa Vũng Tàu"),
-        (&["TÒA ÁN NHÂN DÂN TỈNH", "BẮC NINH"], "TỈNH BẮC NINH"),
-        (&["kháng cáo lên TAND TP. Hồ Chí Minh để"], "TP Hồ Chí Minh"),
-        (&["chuyển TAND TP.HCM xử"], "TP HCM"),
+        (&["Công an huyện Châu Đức, tỉnh Bà Rịa - Vũng Tàu khởi tố"], "huyện Châu Đức tỉnh Bà Rịa Vũng Tàu"),
+        (&["TÒA ÁN NHÂN DÂN HUYỆN", "GIA LÂM"], "HUYỆN GIA LÂM"),
+        (&["chuyển TAND TP. Bắc Ninh để"], "TP Bắc Ninh"),
     ];
     for (lines, expected) in cases {
         assert_eq!(jurisdictions(&found(lines)), [*expected], "{lines:?}");
     }
+}
+
+#[test]
+fn every_dash_ocr_reads_between_the_area_number_and_the_province_keeps_the_province_covered() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["Viện kiểm sát nhân dân khu vực 10 — Hà Nội tham gia"], "khu vực 10 Hà Nội"),
+        (&["tại trụ sở Tòa án nhân dân khu vực 10—", "Hà Nội xét xử"], "khu vực 10 Hà Nội"),
+        (&["Viện kiểm sát nhân dân khu vực 10 —- Hà Nội"], "khu vực 10 Hà Nội"),
+        (&["Viện kiểm sát nhân dân khu vực 10 —.", "Hà Nội truy tố"], "khu vực 10 Hà Nội"),
+        (&["Đại diện Viện kiểm sát nhân dân kbu vực 10 – Hà Nội"], "kbu vực 10 Hà Nội"),
+    ];
+    for (lines, expected) in cases {
+        assert_eq!(jurisdictions(&found(lines)), [*expected], "{lines:?}");
+    }
+}
+
+#[test]
+fn places_after_police_peoples_committees_and_enforcement_offices_are_areas() {
+    let f = found(&[
+        "bị Công an xã Phú Minh bắt giữ; Ủy ban nhân dân xã Tân Lập xác nhận; Chi cục Thi hành án dân sự",
+        "khu vực 10 - Hà Nội thi hành; Cơ quan Cảnh sát điều tra Công an huyện Gia Lâm, T. Hà Nam khởi tố;",
+        "UBND phường Phố Huế",
+    ]);
+
+    assert_eq!(jurisdictions(&f), ["xã Phú Minh", "xã Tân Lập", "khu vực 10 Hà Nội", "huyện Gia Lâm T Hà Nam", "phường Phố Huế"]);
+}
+
+#[test]
+fn places_named_on_their_own_in_the_narrative_are_areas() {
+    let f = found(&[
+        "ông không có mặt ở thị xã Sơn Tây; bị cáo đến xã Tân Lập (nay là xã Phúc Thọ) rồi về huyện Ba Vì, Hà Nội.",
+    ]);
+
+    assert_eq!(jurisdictions(&f), ["thị xã Sơn Tây", "xã Tân Lập", "xã Phúc Thọ", "huyện Ba Vì Hà Nội"]);
+}
+
+#[test]
+fn provincial_places_standing_alone_are_not_suggested() {
+    let f = found(&[
+        "kháng cáo lên Tòa án nhân dân thành phố Hà Nội; VKSND tỉnh Bắc Ninh; TAND TP. Hồ Chí Minh; chuyển TAND TP.HCM;",
+        "TÒA ÁN NHÂN DÂN TỈNH",
+        "BẮC NINH",
+        "Công an tỉnh Bà Rịa - Vũng Tàu; Trại tạm giam số 01- Công an thành phố Hà Nội; về thành phố Hà Nôl.",
+        "TAND TP Hà Nội Quyết định; CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
+    ]);
+
+    assert!(jurisdictions(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn birth_dates_are_left_for_the_user_but_the_birthplace_after_them_is_an_address() {
+    let f = found(&[
+        "Bị cáo: Trần Văn Cường, sinh năm 1990 tại xã Tân Lập, thành phố Hà Nội; Sinh ngày 05/06/2001;",
+    ]);
+
+    assert_eq!(f, [(Person, "Trần Văn Cường".into()), (Address, "xã Tân Lập thành phố Hà Nội".into())]);
+}
+
+#[test]
+fn document_numbers_after_so_are_suggested() {
+    let f = found(&[
+        "Bản án số: 123/2025/HS-ST",
+        "Ngày 05 tháng 6 năm 2025, xét xử sơ thẩm vụ án hình sự thụ lý số 45/2025/TLST - HS ngày",
+        "01 tháng 4 năm 2025, theo Quyết định đưa vụ án ra xét xử số: 50/2025/QĐXXST-HS ngày",
+        "15/5/2025; Bản cáo trạng số 30/CT - VKS-HS ngày 10/4/2025; Quyết định số 15 ngày 02/3/2025;",
+        "biên bản giao nhận vật chứng, tài liệu số: 12/2025/",
+        "BB-THADS ngày 3/3/2025.",
+    ]);
+
+    let numbers: Vec<&str> = f.iter().filter(|(t, _)| *t == DocumentNumber).map(|(_, s)| s.as_str()).collect();
+    assert_eq!(numbers, ["123 2025 HS ST", "45 2025 TLST HS", "50 2025 QĐXXST HS", "30 CT VKS HS", "15", "12 2025 BB THADS"]);
+    assert_eq!(f.len(), numbers.len(), "ngày tháng không bị đề xuất: {f:?}");
+}
+
+#[test]
+fn house_numbers_and_numbered_places_are_not_document_numbers() {
+    let f = found(&["đến số 12/3 phố Huế; giam tại Trại tạm giam số 01- Công an tỉnh; xếp thứ 2 trong số 5 người"]);
+
+    assert!(!f.iter().any(|(t, _)| *t == DocumentNumber), "{f:?}");
+}
+
+#[test]
+fn addresses_in_the_narrative_without_a_residence_label_are_caught() {
+    let f = found(&[
+        "bán ma túy tại nhà văn hoá thôn Phú Mỹ, xã Tân Lập, huyện Đan Phượng; đến ngõ 12 phố Huế thì bị bắt;",
+        "Ông Lê Văn Hai, sinh năm 19(86 tại: xóm 3, thị trấn Phùng, huyện Đan Phượng; có địa chỉ tại xã Hồng Hà,",
+        "thành phố Bắc Ninh. Cháu ở tại thôn 5, xã Yên Sở. Họp ở tổ Công tác.",
+    ]);
+
+    assert_has(
+        &f,
+        &[
+            (Address, "thôn Phú Mỹ xã Tân Lập huyện Đan Phượng"),
+            (Address, "ngõ 12 phố Huế"),
+            (Address, "xóm 3 thị trấn Phùng huyện Đan Phượng"),
+            (Address, "xã Hồng Hà thành phố Bắc Ninh"),
+            (Address, "thôn 5 xã Yên Sở"),
+        ],
+    );
+    assert!(!f.iter().any(|(_, s)| s.contains("Công tác")), "{f:?}");
+}
+
+#[test]
+fn plates_after_bien_kiem_soat_so_or_a_misread_cue_are_caught() {
+    let f = found(&["xe mô tô biển kiểm soát số 29-", "B1 234.56 và xe biển klểm soát 30A - 123.45 đã"]);
+
+    assert_has(&f, &[(LicensePlate, "29 B1 234 56"), (LicensePlate, "30A 123 45")]);
+}
+
+#[test]
+fn people_mentioned_only_in_the_narrative_are_caught() {
+    let f = found(&[
+        "ngày 12/3/2025, anh Tuấn gọi điện cho chị Nguyễn Thị Hoa; bị cáo đưa cho cháu Lê Văn Minh và ông Hùng",
+        "số tiền 5.000.000 đồng. Tài khoản có tên là “Trần Văn Bảy” và người đàn ông tên Sơn. Giám định viên: Phạm",
+        "Văn Long; Điều tra viên Đỗ Minh Quân ký.",
+    ]);
+
+    assert_has(
+        &f,
+        &[
+            (Person, "Tuấn"),
+            (Person, "Nguyễn Thị Hoa"),
+            (Person, "Lê Văn Minh"),
+            (Person, "Hùng"),
+            (Person, "Trần Văn Bảy"),
+            (Person, "Sơn"),
+            (Person, "Phạm Văn Long"),
+            (Person, "Đỗ Minh Quân"),
+        ],
+    );
+}
+
+#[test]
+fn kinship_words_not_followed_by_a_name_in_the_same_sentence_suggest_nothing() {
+    let f = found(&["anh em trong nhà đưa cho anh. Ngày hôm sau bà con đến; tên gọi khác: không; đổi tên Công ty"]);
+
+    assert!(!f.iter().any(|(t, _)| *t == Person), "{f:?}");
+}
+
+
+#[test]
+fn a_comma_read_as_a_full_stop_and_a_place_name_wrapped_onto_the_next_line_stay_in_one_mention() {
+    let f = found(&[
+        "sinh năm 1990; nơi cư trú: thôn Đông. xã Tân Lập, thành phố Hà",
+        "Nội; về huyện Gia Lâm, T. Hà",
+        "Nam để bán; Tòa án nhân dân khu vực 10 - Hà",
+        "Nội xét xử.",
+    ]);
+
+    assert_has(
+        &f,
+        &[
+            (Address, "thôn Đông xã Tân Lập thành phố Hà Nội"),
+            (Jurisdiction, "huyện Gia Lâm T Hà Nam"),
+            (Jurisdiction, "khu vực 10 Hà Nội"),
+        ],
+    );
+}
+
+#[test]
+fn kv_is_khu_vuc_in_the_recipient_list() {
+    let f = found(&["- VKSND KV 10 - Hà Nội;", "- Chi cục THADS KV 10 - Hà Nội;"]);
+
+    assert_eq!(jurisdictions(&f), ["KV 10 Hà Nội", "KV 10 Hà Nội"]);
+}
+
+#[test]
+fn numbers_of_public_legal_documents_are_not_document_numbers() {
+    let f = found(&[
+        "theo Nghị quyết số 326/2016/UBTVQH14 ngày 30/12/2016 của Ủy ban thường vụ Quốc hội; Thông tư liên tịch",
+        "số 01/2017/TTLT-BCA ngày 5/5/2017; Nghị định số 100/2019/NĐ-CP; Quyết định số 12/2025/QĐ-XXST ngày 1/2/2025",
+    ]);
+
+    let numbers: Vec<&str> = f.iter().filter(|(t, _)| *t == DocumentNumber).map(|(_, s)| s.as_str()).collect();
+    assert_eq!(numbers, ["12 2025 QĐ XXST"]);
 }

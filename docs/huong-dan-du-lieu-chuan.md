@@ -9,12 +9,12 @@ Dữ liệu chuẩn là danh sách **mọi** Thực thể cần che trong một 
 - **Người**: kể cả người tiến hành tố tụng (thẩm phán, hội thẩm, thư ký, kiểm sát viên…), vì mặc định là che hết rồi bỏ che khi Duyệt.
 - **Địa chỉ**: cả cụm, kể cả tỉnh/thành.
 - **Giấy tờ**: CCCD/CMND/hộ chiếu, số giam.
-- **Ngày sinh**: cả "sinh năm".
+- **Số văn bản**: số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định. Không đánh dấu số của văn bản pháp luật công khai (Nghị quyết, Nghị định, Thông tư, Luật).
 - **Liên lạc, Biển số, Tài khoản, Tổ chức** (tổ chức của đương sự).
-- **Khu vực** của Tòa án, Viện kiểm sát: chỉ phần địa danh ("khu vực 10 - Hà Nội", "thành phố Hà Nội"), không gồm chữ "Tòa án nhân dân". Tòa án và VKS cùng khu vực, mọi cách viết, gắn vào cùng một Thực thể.
-- Chỗ không thuộc Loại nào: dùng Loại **Khác** và đặt tên loại (ví dụ "Trường học").
+- **Khu vực**: địa danh hành chính đứng riêng, chỉ phần địa danh, không gồm tên cơ quan. Ví dụ "khu vực 10 - Hà Nội" sau "Tòa án nhân dân", "xã Phú Minh" sau "Công an", "thị xã Sơn Tây" trong thân bài. Các cơ quan cùng khu vực, mọi cách viết, gắn vào cùng một Thực thể. Không đánh dấu cấp tỉnh hay thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội"); tên tỉnh đi kèm cấp dưới ("xã X, tỉnh Y") thì gộp vào Lần nhắc đó.
+- **Khác**, có đặt tên loại: số khung, số máy ("Số khung", "Số máy"), IMEI; chỗ không thuộc Loại nào (ví dụ "Trường học"). Chỉ đánh dấu phần số, không gồm chữ "số khung:".
 
-Không đánh dấu: số bản án/thụ lý/quyết định, ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
+Không đánh dấu: ngày sinh, năm sinh (phần mềm không tự đề xuất; muốn che thì đánh dấu tay khi Duyệt), ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
 
 Mỗi Thực thể chỉ đánh dấu một lần, với mọi Lần nhắc gắn vào cùng một Thực thể. Ví dụ "Khuất Văn T", "bị cáo T" và tên bị OCR đọc sai đều thuộc cùng một Người. Như vậy bộ đo kiểm tra được cả việc gom Thực thể (ticket 05).
 

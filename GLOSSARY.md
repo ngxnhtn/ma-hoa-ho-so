@@ -17,14 +17,17 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh của Tòa án, Viện kiểm sát), và Khác (người dùng tự đặt tên loại, ví dụ "Trường học", dùng làm phần chữ của Nhãn).
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Số văn bản (số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh hành chính đứng riêng), và Khác (có Tên loại riêng, ví dụ "Trường học", "Số khung", dùng làm phần chữ của Nhãn).
 
 **Khu vực** (`Jurisdiction`):
-Địa hạt của Tòa án, Viện kiểm sát: phần địa danh sau tên cơ quan ("khu vực 10 - Hà Nội", "thành phố Hà Nội"). Tòa án và Viện kiểm sát cùng khu vực là một Thực thể.
+Địa danh hành chính đứng riêng, không nằm trong cả cụm **Địa chỉ**: địa hạt của một cơ quan (phần sau "Tòa án nhân dân", "Viện kiểm sát nhân dân", "Công an", "Ủy ban nhân dân", "Thi hành án dân sự": "khu vực 10 - Hà Nội", "xã Gia Lâm") hoặc nơi được nhắc trong thân bài ("ở thị xã Sơn Tây"). Các cơ quan cùng khu vực là một Thực thể. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
 _Avoid_: tòa án (khi nói về Thực thể này), địa hạt
 
+**Số văn bản** (`DocumentNumber`):
+Số hiệu của một văn bản tố tụng: bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định. Che vì số này đủ để tra ra vụ án.
+
 **Tên loại** (`category`):
-Tên người dùng đặt cho một Thực thể Loại Khác (ví dụ "Trường học"), dùng làm phần chữ của Nhãn: `Trường học #1`.
+Tên riêng của một Thực thể Loại Khác, dùng làm phần chữ của Nhãn: `Trường học #1`. Người dùng tự đặt, hoặc Đề xuất lấy theo chữ đứng trước số ("Số khung", "Số máy", "IMEI").
 
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
@@ -38,7 +41,7 @@ Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che
 _Avoid_: box, highlight
 
 **Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `tỉnh A` (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A"). Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Công an xã A"). Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
 
 **Nhãn tuỳ chỉnh** (`custom_label`):

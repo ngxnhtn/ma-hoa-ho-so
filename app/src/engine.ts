@@ -25,6 +25,7 @@ export type EntityType =
   | "Person"
   | "Address"
   | "IdNumber"
+  | "DocumentNumber"
   | "BirthDate"
   | "Contact"
   | "LicensePlate"

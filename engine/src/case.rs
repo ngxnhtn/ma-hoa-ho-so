@@ -22,6 +22,8 @@ pub enum EntityType {
     Person,
     Address,
     IdNumber,
+    /// Số bản án, thụ lý, quyết định, cáo trạng, biên bản…: đủ để tra ra vụ án.
+    DocumentNumber,
     BirthDate,
     Contact,
     LicensePlate,
@@ -37,10 +39,11 @@ pub enum EntityType {
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 10] = [
+    pub const ALL: [EntityType; 11] = [
         Self::Person,
         Self::Address,
         Self::IdNumber,
+        Self::DocumentNumber,
         Self::BirthDate,
         Self::Contact,
         Self::LicensePlate,
@@ -61,6 +64,7 @@ impl EntityType {
             Self::Person => "Người",
             Self::Address => "Địa chỉ",
             Self::IdNumber => "Giấy tờ",
+            Self::DocumentNumber => "Số văn bản",
             Self::BirthDate => "Ngày sinh",
             Self::Contact => "Liên lạc",
             Self::LicensePlate => "Biển số",
@@ -233,22 +237,37 @@ impl Case {
     /// sinh: hai người cùng năm sinh là hai Thực thể. Đề xuất trùng chỗ với Lần
     /// nhắc đã có thì bỏ.
     pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
-        let mut groups: Vec<(EntityType, String, Vec<Mention>)> = Vec::new();
+        struct Group {
+            entity_type: EntityType,
+            category: Option<String>,
+            value: String,
+            mentions: Vec<Mention>,
+        }
+        let mut groups: Vec<Group> = Vec::new();
         for s in suggestions {
             if self.entities.iter().any(|e| e.mentions.iter().any(|m| self.same_place(m, &s.mention))) {
                 continue;
             }
             let key = value_key(s.entity_type, &s.mention.text);
-            let same = |(t, v, _): &&mut (EntityType, String, Vec<Mention>)| {
-                *t == s.entity_type && s.entity_type.groups_identical_values() && value_key(*t, v) == key
+            let same = |g: &&mut Group| {
+                g.entity_type == s.entity_type
+                    && g.category == s.category
+                    && s.entity_type.groups_identical_values()
+                    && value_key(g.entity_type, &g.value) == key
             };
             match groups.iter_mut().find(same) {
-                Some((_, _, mentions)) => mentions.push(s.mention),
-                None => groups.push((s.entity_type, s.mention.text.clone(), vec![s.mention])),
+                Some(g) => g.mentions.push(s.mention),
+                None => groups.push(Group {
+                    entity_type: s.entity_type,
+                    category: s.category,
+                    value: s.mention.text.clone(),
+                    mentions: vec![s.mention],
+                }),
             }
         }
-        for (entity_type, value, mentions) in groups {
-            self.insert(entity_type, value, mentions, Origin::Suggestion);
+        for g in groups {
+            let id = self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion);
+            self.entity_mut(id).expect("vừa thêm").category = g.category;
         }
     }
 

@@ -21,7 +21,7 @@ fn truth(entities: &[(EntityType, &[&[RedactionRegion]])]) -> GroundTruth {
 }
 
 fn suggest(entity_type: EntityType, regions: &[RedactionRegion]) -> Suggestion {
-    Suggestion { entity_type, mention: mention(regions) }
+    Suggestion { entity_type, category: None, mention: mention(regions) }
 }
 
 use EntityType::{Address, Person};

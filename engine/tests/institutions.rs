@@ -1,4 +1,4 @@
-//! Nhãn của khu vực Tòa án, Viện kiểm sát: "khu vực A", "tỉnh A".
+//! Nhãn của Khu vực theo cấp: "khu vực A", "xã A", "huyện A", "tỉnh A".
 
 mod common;
 
@@ -26,7 +26,7 @@ fn a_court_and_a_procuracy_of_the_same_area_share_one_label() {
         "kháng cáo lên Tòa án nhân dân thành phố Hà Nội; chuyển hồ sơ cho Tòa án nhân dân khu vực 3 - Hà Nội.",
     ]);
 
-    assert_eq!(l, [("khu vực A".into(), 3), ("tỉnh A".into(), 1), ("khu vực B".into(), 1)]);
+    assert_eq!(l, [("khu vực A".into(), 3), ("khu vực B".into(), 1)]);
 }
 
 #[test]
@@ -48,14 +48,27 @@ fn the_level_comes_from_the_place_and_cities_inside_provinces_are_areas() {
     add_entity(&mut case, "thành phố Đà Nẵng", EntityType::Jurisdiction);
 
     let l: Vec<_> = case.entities().into_iter().map(|e| e.label.unwrap_or_default()).collect();
-    assert_eq!(l, ["tỉnh A", "khu vực A", "tỉnh B"]);
+    assert_eq!(l, ["tỉnh A", "thành phố A", "tỉnh B"]);
 }
 
 #[test]
-fn tp_is_thanh_pho_and_a_trailing_capital_word_does_not_change_the_area() {
-    let l = labels(&["kháng cáo lên Tòa án nhân dân thành phố Hà Nội; TAND TP Hà Nội Quyết định"]);
+fn tp_is_thanh_pho() {
+    let l = labels(&["Công an thành phố Bắc Ninh khởi tố; TAND TP Bắc Ninh xét xử"]);
 
-    assert_eq!(l, [("tỉnh A".into(), 2)]);
+    assert_eq!(l, [("thành phố A".into(), 2)]);
+}
+
+#[test]
+fn each_level_has_its_own_letters_and_a_ward_with_its_district_is_the_ward() {
+    let l = labels(&[
+        "Công an xã Phú Minh; Tòa án nhân dân khu vực 10 - Hà Nội; Công an huyện Gia Lâm; về xã Tân Lập;",
+        "VKSND khu vực 10; ở xã Phú Minh, huyện Gia Lâm.",
+    ]);
+
+    assert_eq!(
+        l,
+        [("xã A".into(), 2), ("khu vực A".into(), 2), ("huyện A".into(), 1), ("xã B".into(), 1)]
+    );
 }
 
 #[test]
@@ -69,8 +82,10 @@ fn ground_truth_saved_with_the_old_court_type_still_opens() {
 }
 
 #[test]
-fn a_central_city_name_misread_by_one_letter_is_still_provincial() {
-    let l = labels(&["kháng cáo lên Tòa án nhân dân thành phố Hà Nội; TAND TP Hà Nôl Hiện"]);
+fn a_central_city_marked_by_hand_is_provincial_even_misread_by_one_letter() {
+    use common::add_entity;
+    let mut case = Case::new(lines_doc(&[&["TAND TP Hà Nôl Hiện"]]));
+    add_entity(&mut case, "TP Hà Nôl Hiện", EntityType::Jurisdiction);
 
-    assert_eq!(l, [("tỉnh A".into(), 2)]);
+    assert_eq!(case.entities()[0].label.as_deref(), Some("tỉnh A"));
 }

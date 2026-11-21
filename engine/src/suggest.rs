@@ -13,13 +13,16 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::institution;
-use crate::search::{mention_from_spans, merge_spans};
+use crate::search::{levenshtein, mention_from_spans, merge_spans};
 use crate::{DocumentText, EntityType, Mention, fold};
 
 /// Một Lần nhắc được đề xuất che, kèm Loại thực thể dự đoán.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
     pub entity_type: EntityType,
+    /// Tên loại của Đề xuất Loại Khác ("Số khung").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     pub mention: Mention,
 }
 
@@ -33,10 +36,11 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
         for i in 0..toks.len() {
             rules_at(&toks, i, &mut found);
         }
-        for (entity_type, parts) in drop_overlaps(found) {
+        for (entity_type, category, parts) in drop_overlaps(found) {
             let tokens = parts.into_iter().flat_map(|r| toks[r].iter());
             let spans = merge_spans(tokens.map(|t| (t.page, t.word, t.chars.clone())));
-            out.push(Suggestion { entity_type, mention: mention_from_spans(text, spans) });
+            let category = category.map(String::from);
+            out.push(Suggestion { entity_type, category, mention: mention_from_spans(text, spans) });
         }
     }
     out
@@ -135,6 +139,19 @@ fn cue_at(toks: &[Tok], i: usize, cue: &[&str]) -> Option<usize> {
     .then_some(end)
 }
 
+/// Như [`cue_at`], nhưng một chữ (từ 4 ký tự) được sai một ký tự vì OCR ("klểm soát").
+fn near_cue_at(toks: &[Tok], i: usize, cue: &[&str]) -> Option<usize> {
+    let end = i + cue.len();
+    let words = toks.get(i..end)?;
+    let misread = words.iter().zip(cue).filter(|(t, c)| t.folded != **c).collect::<Vec<_>>();
+    let near = match misread.as_slice() {
+        [] => true,
+        [(t, c)] => c.len() >= 4 && levenshtein(&t.folded, c) <= 1,
+        _ => false,
+    };
+    (near && words[1..].iter().all(Tok::joined_by_space)).then_some(end)
+}
+
 /// Dấu hiệu đầu tiên trong `cues` khớp ở `i` (dấu hiệu dài hơn nên đặt trước).
 fn any_cue_at(toks: &[Tok], i: usize, cues: &[&[&str]]) -> Option<usize> {
     cues.iter().find_map(|c| cue_at(toks, i, c))
@@ -162,6 +179,8 @@ const NAME_CUES: &[&[&str]] = &[
     &["nguoi", "lam", "chung"],
     &["nguoi", "dai", "dien"],
     &["nguoi", "khoi", "kien"],
+    &["giam", "dinh", "vien"],
+    &["dieu", "tra", "vien"],
     &["nguoi", "bi", "kien"],
     &["nguyen", "don"],
     &["bi", "don"],
@@ -203,7 +222,8 @@ const ADDRESS_CUES: &[&[&str]] = &[
 ];
 
 /// Dấu hiệu địa chỉ không cần dấu hai chấm theo sau.
-const ADDRESS_CUES_NO_COLON: &[&[&str]] = &[&["cu", "tru", "tai"], &["tru", "tai"]];
+const ADDRESS_CUES_NO_COLON: &[&[&str]] =
+    &[&["cu", "tru", "tai"], &["dia", "chi", "tai"], &["tru", "tai"], &["o", "tai"]];
 
 /// Trường không phải tên người, không phải địa chỉ.
 const OTHER_FIELD_CUES: &[&[&str]] = &[
@@ -259,6 +279,9 @@ const ID_CUES: &[&[&str]] = &[
 const ACCOUNT_CUES: &[&[&str]] = &[&["so", "tai", "khoan"], &["tai", "khoan", "so"], &["tai", "khoan"], &["stk"]];
 
 const PLATE_CUES: &[&[&str]] = &[&["bien", "kiem", "soat"], &["bien", "so"], &["bks"]];
+
+/// Số nhận diện của xe, điện thoại: Đề xuất Loại Khác với Tên loại đi kèm.
+const CODE_CUES: &[(&[&str], &str)] = &[(&["so", "khung"], "Số khung"), (&["so", "may"], "Số máy"), (&["imei"], "IMEI")];
 
 /// Số đứng sau những dấu hiệu này không phải số điện thoại.
 const NOT_PHONE_CUES: &[&[&str]] = &[&["ma", "so", "thue"], &["ma", "so", "doanh", "nghiep"], &["mst"]];
@@ -324,12 +347,21 @@ fn continues_name(toks: &[Tok], i: usize, j: usize) -> bool {
 /// Tên người bắt đầu ở `i`: 2–6 chữ viết hoa đầu liền nhau (cho phép xuống
 /// dòng), dừng trước dấu hiệu của trường khác ("Thư ký", "CMND"…).
 fn name_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
+    name_from(toks, i, 2)
+}
+
+/// Như [`name_at`], với ít nhất `min` chữ.
+fn name_from(toks: &[Tok], i: usize, min: usize) -> Option<Range<usize>> {
     let mut j = i;
     while j < toks.len() && j - i < 6 && continues_name(toks, i, j) {
         j += 1;
     }
-    (j - i >= 2).then_some(i..j)
+    (j - i >= min).then_some(i..j)
 }
+
+/// Từ xưng hô (viết thường, nguyên dấu) đứng trước tên người giữa câu. Viết hoa
+/// thì không nhận, vì "Anh" đầu câu có thể là tên.
+const KINSHIP: &[&str] = &["anh", "chị", "em", "cháu", "ông", "bà", "cô", "chú", "bác", "cậu", "dì"];
 
 /// Tên đứng ngay trước token `i` ("Nguyễn Văn A, sinh năm"): cho phép tên một
 /// chữ, nhưng không nhận giá trị của trường khác ("Giới tính: Nam, sinh năm").
@@ -355,9 +387,9 @@ fn birth_cue_start(toks: &[Tok], i: usize) -> bool {
     i == 0 || t.sep.contains([',', ';', ':', '(', '\n']) || toks[i - 1].is_capitalized()
 }
 
-/// Một Đề xuất tìm được: Loại và các đoạn token (một Lần nhắc có thể gồm nhiều
-/// đoạn không liền nhau).
-type Found = (EntityType, Vec<Range<usize>>);
+/// Một Đề xuất tìm được: Loại, Tên loại (Loại Khác) và các đoạn token (một Lần
+/// nhắc có thể gồm nhiều đoạn không liền nhau).
+type Found = (EntityType, Option<&'static str>, Vec<Range<usize>>);
 
 fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     use EntityType::*;
@@ -367,7 +399,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     if is_honorific(t)
         && let Some(r) = name_at(toks, i + 1)
     {
-        found.push((Person, vec![r]));
+        found.push((Person, None, vec![r]));
     }
     // Người: dấu hiệu ("Bị cáo:", "Mẹ đẻ:", "Vợ:"…) + (kính ngữ) + tên.
     let name_cue = any_cue_at(toks, i, NAME_CUES)
@@ -375,8 +407,25 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     if let Some(j) = name_cue
         && let Some(r) = name_at(toks, skip_honorific(toks, j))
     {
-        found.push((Person, vec![r]));
+        found.push((Person, None, vec![r]));
     }
+    // Người trong thân bài: từ xưng hô viết thường + tên, cả tên một chữ ("anh
+    // Tuấn", "cháu Lê Văn Minh"); "tên (là)" + tên, có thể trong ngoặc kép.
+    let name_start = if KINSHIP.contains(&t.text.as_str()) {
+        Some(i + 1)
+    } else if t.text == "tên" {
+        Some(skip_word(toks, i + 1, &["la"]))
+    } else {
+        None
+    };
+    if let Some(j) = name_start
+        && toks.get(j).is_some_and(|n| marks_in(n, &["", "“", "\""]))
+        && any_cue_at(toks, j, ORG_CUES).is_none()
+        && let Some(r) = name_from(toks, j, 1)
+    {
+        found.push((Person, None, vec![r]));
+    }
+
     // Người: mục đánh số đầu dòng "1/ Tên, …" (không nhận đề mục viết hoa "1. VỀ TỘI DANH").
     if t.is_number()
         && t.text.len() <= 2
@@ -387,7 +436,7 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         && toks.get(r.end).is_some_and(|after| after.sep.contains([',', '(']))
         && !toks[r.clone()].iter().all(Tok::is_all_caps)
     {
-        found.push((Person, vec![r]));
+        found.push((Person, None, vec![r]));
     }
     // Người: tên đứng ngay trước ", sinh năm/ngày".
     if t.folded == "sinh"
@@ -395,11 +444,12 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         && toks.get(i + 1).is_some_and(|n| n.folded == "nam" || n.folded == "ngay")
         && let Some(r) = name_before(toks, i)
     {
-        found.push((Person, vec![r]));
+        found.push((Person, None, vec![r]));
     }
 
-    // Ngày sinh: "sinh năm 1986", "sinh ngày / ngày sinh dd/mm/yyyy hoặc dd tháng mm năm yyyy";
-    // kèm nơi sinh "tại …" ngay sau.
+    // Nơi sinh "tại …" ngay sau ngày sinh ("sinh năm 1986", "sinh ngày / ngày sinh
+    // dd/mm/yyyy hoặc dd tháng mm năm yyyy"). Bản thân ngày sinh không Đề xuất:
+    // người dùng không che nó (dữ liệu chuẩn), muốn che thì đánh dấu tay.
     let birth = if t.folded == "sinh" && birth_cue_start(toks, i) {
         match toks.get(i + 1).map(|n| n.folded.as_str()) {
             Some("nam") => toks.get(i + 2).filter(|y| y.is_number() && y.text.len() == 4).map(|_| i + 2..i + 3),
@@ -413,11 +463,10 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     };
     if let Some(r) = birth {
         let place = r.end;
-        found.push((BirthDate, vec![r]));
         if toks.get(place).is_some_and(|n| n.folded == "tai" && n.joined_by_space())
             && let Some(a) = address_at(toks, place + 1)
         {
-            found.push((Address, vec![a]));
+            found.push((Address, None, vec![a]));
         }
     }
 
@@ -426,60 +475,92 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         && colon_after(toks, j)
         && let Some(r) = address_at(toks, j)
     {
-        found.push((Address, vec![r]));
+        found.push((Address, None, vec![r]));
     }
     if let Some(j) = any_cue_at(toks, i, ADDRESS_CUES_NO_COLON)
         && let Some(r) = address_at(toks, j)
     {
-        found.push((Address, vec![r]));
+        found.push((Address, None, vec![r]));
+    }
+    // "tại:" (nơi sinh khi OCR đọc hỏng năm sinh: "sinh năm 19(86 tại: …").
+    if t.folded == "tai"
+        && colon_after(toks, i + 1)
+        && let Some(r) = address_at(toks, i + 1)
+    {
+        found.push((Address, None, vec![r]));
+    }
+    // Địa chỉ không có dấu hiệu, trong thân bài: "thôn Phú Mỹ, xã Tân Lập", "ngõ 12 phố Huế".
+    if STREET_WORDS.contains(&t.text.as_str())
+        && let Some(end) = chain_end(toks, i, true)
+    {
+        let address = i..end;
+        found.push((Address, None, vec![address]));
     }
 
     // Giấy tờ: số giam, CCCD/CMND/hộ chiếu.
     if let Some(j) = cue_at(toks, i, &["so", "giam"])
         && let Some(r) = number_at(toks, j, 2, 20)
     {
-        found.push((IdNumber, vec![r]));
+        found.push((IdNumber, None, vec![r]));
     }
     if let Some(j) = any_cue_at(toks, i, ID_CUES)
         && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 12)
     {
-        found.push((IdNumber, vec![r]));
+        found.push((IdNumber, None, vec![r]));
+    }
+
+    // Số văn bản: "Bản án số: 123/2025/HS-ST", "thụ lý số 45/2025/TLST - HS".
+    if t.folded == "so"
+        && !LEGAL_DOCUMENTS.iter().any(|c| (1..=4).any(|back| i >= back && cue_at(toks, i - back, c).is_some()))
+        && let Some(r) = document_number_at(toks, i + 1)
+    {
+        found.push((DocumentNumber, None, vec![r]));
+    }
+
+    // Khác: số khung, số máy của xe, IMEI của điện thoại ("IMEI 1: …").
+    if let Some((j, category)) = CODE_CUES.iter().find_map(|(c, name)| cue_at(toks, i, c).map(|j| (j, *name))) {
+        let label_number = toks.get(j).is_some_and(|n| n.is_number() && n.text.len() == 1 && colon_after(toks, j + 1));
+        if let Some(r) = number_at(toks, j + usize::from(label_number), 4, 25) {
+            found.push((Other, Some(category), vec![r]));
+        }
     }
 
     // Tài khoản, biển số.
     if let Some(j) = any_cue_at(toks, i, ACCOUNT_CUES)
         && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 20)
     {
-        found.push((BankAccount, vec![r]));
+        found.push((BankAccount, None, vec![r]));
     }
-    if let Some(j) = any_cue_at(toks, i, PLATE_CUES)
-        && let Some(r) = plate_at(toks, skip_word(toks, j, &["xe"]))
+    if let Some(j) = PLATE_CUES.iter().find_map(|c| near_cue_at(toks, i, c))
+        && let Some(r) = plate_at(toks, skip_word(toks, skip_word(toks, j, &["xe"]), &["so"]))
     {
-        found.push((LicensePlate, vec![r]));
+        found.push((LicensePlate, None, vec![r]));
     }
 
-    // Tòa án, Viện kiểm sát: tên kèm địa danh ("… khu vực 10 - Hà Nội", "… tỉnh Bắc Ninh").
-    // Khu vực: địa danh sau "Tòa án nhân dân/Viện kiểm sát nhân dân/TAND/VKSND";
-    // tên cơ quan vẫn để nhìn thấy.
+    // Khu vực: địa danh sau tên cơ quan ("Tòa án nhân dân", "Công an", "UBND"…;
+    // tên cơ quan vẫn để nhìn thấy), hoặc địa danh đứng riêng trong thân bài.
     if let Some(j) = any_cue_at(toks, i, institution::CUES) {
         if let Some(end) = location_end(toks, j, false) {
-            let place = j..end;
-            found.push((Jurisdiction, vec![place]));
+            push_area(toks, j..end, found);
         } else if toks[i].is_all_caps()
             && let Some(k) = (j..toks.len()).find(|&k| toks[k].new_line())
             && let Some(end) = location_end(toks, k, true)
         {
             // Tiêu đề hai cột: "TÒA ÁN NHÂN DÂN  CỘNG HÒA…" / "KHU VỰC 10- HÀ NỘI  Độc lập…".
-            let place = k..end;
-            found.push((Jurisdiction, vec![place]));
+            push_area(toks, k..end, found);
         }
+    }
+    if STANDALONE_DIVISIONS.contains(&t.text.as_str())
+        && let Some(end) = place_chain_end(toks, i)
+    {
+        push_area(toks, i..end, found);
     }
 
     // Tổ chức: "Công ty/Doanh nghiệp tư nhân/Hợp tác xã" + tên.
     if let Some(j) = any_cue_at(toks, i, ORG_CUES)
         && let Some(r) = organization_at(toks, i, j)
     {
-        found.push((Organization, vec![r]));
+        found.push((Organization, None, vec![r]));
     }
 
     // Liên lạc: số điện thoại, email (không cần dấu hiệu).
@@ -487,12 +568,12 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         && !cue_ends_at(toks, i, NOT_PHONE_CUES)
         && let Some(r) = phone_at(toks, i)
     {
-        found.push((Contact, vec![r]));
+        found.push((Contact, None, vec![r]));
     }
     if (i == 0 || toks[i - 1].word != t.word)
         && let Some(r) = email_at(toks, i)
     {
-        found.push((Contact, vec![r]));
+        found.push((Contact, None, vec![r]));
     }
 }
 
@@ -530,8 +611,12 @@ fn address_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
         if k > i {
             let s = &toks[k].sep;
             let after_abbreviation = ABBREVIATIONS.contains(&toks[k - 1].folded.as_str());
-            // Dấu chấm kết thúc câu khi có dấu cách theo sau; "B2.05" thì không.
-            let sentence_end = s.contains('.') && s.contains(char::is_whitespace) && !after_abbreviation;
+            // Dấu chấm kết thúc câu khi có dấu cách theo sau; "B2.05" thì không,
+            // dấu phẩy OCR đọc thành chấm trước một cấp viết thường ("thôn Đông. xã") cũng không.
+            let next_level = toks[k].text.chars().next().is_some_and(char::is_lowercase)
+                && level_at(toks, k, true, true).is_some();
+            let sentence_end =
+                s.contains('.') && s.contains(char::is_whitespace) && !after_abbreviation && !next_level;
             let new_item = s.contains('\n') && s.trim_start().starts_with(['-', '+', '*']);
             depth += s.matches('(').count() as i32 - s.matches(')').count() as i32;
             if s.contains(';') || s.contains(':') || depth < 0 || new_item || sentence_end || starts_field(toks, k) {
@@ -561,6 +646,38 @@ fn number_at(toks: &[Tok], i: usize, min_digits: usize, max_digits: usize) -> Op
         k += 1;
     }
     (digits >= min_digits).then_some(i..k)
+}
+
+/// Văn bản quy phạm pháp luật: công khai, số của nó không phải Số văn bản cần che.
+const LEGAL_DOCUMENTS: &[&[&str]] =
+    &[&["nghi", "quyet"], &["nghi", "dinh"], &["thong", "tu"], &["phap", "lenh"], &["chi", "thi"], &["luat"]];
+
+/// Số văn bản bắt đầu ở `i` (ngay sau "số"): các nhóm số và mã viết hoa nối
+/// bằng "/", "-", "." (có thể có dấu cách hoặc xuống dòng sau dấu nối), có ít
+/// nhất một "/" và một năm hoặc mã ("123/2025/HS-ST", "30/CT - VKS-HS"); hoặc
+/// một số đứng trước "ngày" ("Quyết định số 15 ngày …"). Không nhận số nhà
+/// ("số 12/3") hay số thứ tự ("Trại tạm giam số 01- Công an").
+fn document_number_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
+    let first = toks.get(i).filter(|t| t.is_number())?;
+    let is_code = |t: &Tok| t.text.chars().count() >= 2 && t.text.chars().all(|c| c.is_uppercase() || c.is_ascii_digit());
+    let is_year = |t: &Tok| t.is_number() && t.text.len() == 4 && (t.text.starts_with("19") || t.text.starts_with("20"));
+    let (mut slash, mut year_or_code) = (false, false);
+    let mut k = i + 1;
+    while let Some(t) = toks.get(k) {
+        let marks: String = t.sep.chars().filter(|c| !c.is_whitespace()).collect();
+        let linked = !marks.is_empty() && marks.chars().all(|c| matches!(c, '/' | '-' | '–' | '—' | '.'));
+        if !(linked && (t.is_number() || is_code(t))) {
+            break;
+        }
+        slash |= marks.contains('/');
+        year_or_code |= is_year(t) || (is_code(t) && !t.is_number());
+        k += 1;
+    }
+    let shaped = slash && year_or_code;
+    let before_date = k == i + 1
+        && first.text.len() <= 5
+        && toks.get(k).is_some_and(|n| n.folded == "ngay" && n.joined_by_space());
+    (shaped || before_date).then_some(i..k)
 }
 
 /// Biển số sau dấu hiệu: tối đa 5 nhóm chữ/số ("29 A1 - 123.45"), có cả chữ lẫn số.
@@ -634,29 +751,145 @@ fn organization_at(toks: &[Tok], cue_start: usize, j: usize) -> Option<Range<usi
     toks[j..k].iter().any(Tok::is_capitalized).then_some(cue_start..k)
 }
 
+/// Khu vực `place`, trừ cấp tỉnh đứng riêng ("thành phố Hà Nội", "tỉnh Bắc Ninh").
+fn push_area(toks: &[Tok], place: Range<usize>, found: &mut Vec<Found>) {
+    let text: Vec<&str> = toks[place.clone()].iter().map(|t| t.text.as_str()).collect();
+    if !institution::is_provincial(&text.join(" ")) {
+        found.push((EntityType::Jurisdiction, None, vec![place]));
+    }
+}
+
+/// Chữ chỉ cấp mở đầu một địa danh đứng riêng trong thân bài. Viết thường,
+/// nguyên dấu: "xa" là chữ khác, "XÃ HỘI" là quốc hiệu.
+const STANDALONE_DIVISIONS: &[&str] = &["xã", "phường", "huyện", "quận", "thị", "thành"];
+
+/// Chữ chỉ cấp hành chính (bỏ dấu, dài trước).
+const DIVISIONS: &[&[&str]] = &[
+    &["thanh", "pho"],
+    &["thi", "xa"],
+    &["thi", "tran"],
+    &["tinh"],
+    &["tp"],
+    &["tx"],
+    &["tt"],
+    &["huyen"],
+    &["quan"],
+    &["phuong"],
+    &["xa"],
+];
+
+/// Chữ viết tắt chỉ cấp, chỉ nhận ở cấp sau dấu phẩy và khi có dấu chấm ("T. Hà Nam").
+const DIVISION_ABBREVIATIONS: &[&str] = &["h", "t", "q", "p", "x"];
+
+/// Chữ chỉ cấp bắt đầu ở `k`; trả về vị trí ngay sau nó.
+fn division_at(toks: &[Tok], k: usize, abbreviated: bool) -> Option<usize> {
+    any_cue_at(toks, k, DIVISIONS).or_else(|| {
+        let dotted = toks.get(k + 1).is_some_and(|n| n.sep.contains('.'));
+        (abbreviated && dotted && DIVISION_ABBREVIATIONS.contains(&toks.get(k)?.folded.as_str())).then_some(k + 1)
+    })
+}
+
+/// "khu vực" (hoặc "KV") ở `j`, cho phép OCR đọc sai một ký tự ở một trong hai chữ ("kbu vực").
+fn khu_vuc_at(toks: &[Tok], j: usize) -> Option<usize> {
+    if toks.get(j)?.folded == "kv" {
+        return Some(j + 1);
+    }
+    let (a, b) = (toks.get(j)?, toks.get(j + 1)?);
+    let near = |t: &Tok, w: &str| t.folded == w || levenshtein(&t.folded, w) <= 1;
+    let ok = (a.folded == "khu" && near(b, "vuc")) || (near(a, "khu") && b.folded == "vuc");
+    (ok && b.joined_by_space()).then_some(j + 2)
+}
+
 /// Địa danh sau tên cơ quan: "khu vực 10 - Hà Nội", "khu vực 10, thành phố Hà
-/// Nội", "tỉnh/thành phố/TP./huyện X". Trả về vị trí ngay sau địa danh; không có
-/// địa danh thì `None` ("Tòa án nhân dân tối cao" hay "các Tòa án nhân dân"
+/// Nội", "xã/huyện/tỉnh/thành phố/TP. X". Trả về vị trí ngay sau địa danh; không
+/// có địa danh thì `None` ("Tòa án nhân dân tối cao" hay "các Tòa án nhân dân"
 /// không chỉ ra cơ quan cụ thể nào). `at_line_start`: địa danh bắt đầu ở đầu
 /// một dòng khác (tiêu đề hai cột).
 fn location_end(toks: &[Tok], j: usize, at_line_start: bool) -> Option<usize> {
-    const DIVISIONS: &[&[&str]] = &[&["thanh", "pho"], &["thi", "xa"], &["tinh"], &["tp"], &["huyen"], &["quan"]];
     let first = toks.get(j)?;
     if !(at_line_start || first.joined_by_space()) {
         return None;
     }
-    let (place_start, region_number) = if let Some(k) = cue_at(toks, j, &["khu", "vuc"]) {
-        toks.get(k).filter(|t| t.is_number() && t.joined_by_space())?;
-        // Sau số khu vực có thể có tên tỉnh, kèm hoặc không kèm "thành phố/tỉnh".
-        let after = k + 1;
-        let division =
-            toks.get(after).filter(|t| marks_in(t, &["", ",", "-"])).and_then(|_| any_cue_at(toks, after, DIVISIONS));
-        (division.unwrap_or(after), true)
-    } else {
-        (any_cue_at(toks, j, DIVISIONS)?, false)
+    let Some(k) = khu_vuc_at(toks, j) else { return place_chain_end(toks, j) };
+    toks.get(k).filter(|t| t.is_number() && t.joined_by_space())?;
+    // Sau số khu vực có thể có tên tỉnh, kèm hoặc không kèm "thành phố/tỉnh",
+    // nối bằng gạch (OCR đọc ra đủ kiểu: "-", "—", "—-"), phẩy hoặc dấu cách.
+    let after = k + 1;
+    let province = match toks.get(after) {
+        Some(t) if dash_or_comma(t) => place_chain_end(toks, after).unwrap_or_else(|| place_name_end(toks, after)),
+        _ => after,
     };
-    let end = place_name_end(toks, place_start);
-    (end > place_start || region_number).then_some(end)
+    Some(province.max(after))
+}
+
+/// Khu vực bắt đầu bằng chữ chỉ cấp ở `start`, kèm các cấp trên nối sau nó
+/// ("xã Phú Minh, huyện Gia Lâm, T. Hà Nam", "huyện Ba Vì, Hà Nội").
+fn place_chain_end(toks: &[Tok], start: usize) -> Option<usize> {
+    chain_end(toks, start, false)
+}
+
+/// Chữ (viết thường, nguyên dấu) mở đầu cấp dưới xã của một địa chỉ. "tổ" chỉ
+/// nhận kèm số ("tổ 5"), vì "tổ Công tác" không phải địa chỉ.
+const STREET_WORDS: &[&str] = &["thôn", "xóm", "ấp", "ngõ", "ngách", "hẻm", "đường", "phố", "tổ"];
+
+/// Cấp bắt đầu ở `k`: vị trí ngay sau chữ chỉ cấp, và cấp này có thể đánh số
+/// ("thôn 5", "ngõ 12"). `streets`: nhận cả cấp dưới xã (địa chỉ).
+fn level_at(toks: &[Tok], k: usize, streets: bool, after_another: bool) -> Option<(usize, bool)> {
+    let t = toks.get(k)?;
+    let city_street = t.text == "phố" && k > 0 && toks[k - 1].folded == "thanh";
+    if streets && STREET_WORDS.contains(&t.text.as_str()) && !city_street {
+        return Some((k + 1, true));
+    }
+    division_at(toks, k, after_another).map(|d| (d, false))
+}
+
+/// Tên của cấp bắt đầu ở `d`: số ("thôn 5"), hoặc tên viết hoa.
+fn level_name_end(toks: &[Tok], d: usize, numbered: bool) -> usize {
+    match toks.get(d) {
+        Some(t) if numbered && t.digits() > 0 && t.joined_by_space() => d + 1,
+        Some(_) if toks[d - 1].text == "tổ" => d,
+        _ => place_name_end(toks, d),
+    }
+}
+
+/// Cụm địa danh bắt đầu bằng một cấp ở `start`, kèm các cấp nối sau nó bằng
+/// dấu cách, phẩy hay gạch; dừng khi chữ sau không mở đầu một cấp nữa.
+fn chain_end(toks: &[Tok], start: usize, streets: bool) -> Option<usize> {
+    let (d, numbered) = level_at(toks, start, streets, false)?;
+    let mut end = level_name_end(toks, d, numbered);
+    if end == d {
+        return None;
+    }
+    while toks.get(end).is_some_and(dash_or_comma) {
+        if let Some((d, numbered)) = level_at(toks, end, streets, true) {
+            let next = level_name_end(toks, d, numbered);
+            if next == d {
+                break;
+            }
+            end = next;
+        } else {
+            // Tên thành phố trực thuộc trung ương không kèm "thành phố" ("…, Hà Nội").
+            let words: Vec<&str> = toks[end..].iter().take(3).map(|t| t.folded.as_str()).collect();
+            if toks[end].is_capitalized()
+                && !toks[end].joined_by_space()
+                && let Some(n) = institution::central_city_len(&words)
+            {
+                end += n;
+            }
+            break;
+        }
+    }
+    Some(end)
+}
+
+/// Token nối với token trước bằng dấu cách, dấu phẩy, hay một dấu gạch OCR đọc
+/// ra đủ kiểu ("-", "–", "—", "—-", "—.").
+fn dash_or_comma(t: &Tok) -> bool {
+    let marks: String = t.sep.chars().filter(|c| !c.is_whitespace()).collect();
+    let dashes = marks.chars().filter(|c| matches!(c, '-' | '–' | '—')).count();
+    marks.chars().count() <= 3
+        && marks.chars().all(|c| matches!(c, '-' | '–' | '—' | ',' | '.'))
+        && (!marks.contains('.') || dashes > 0)
 }
 
 /// Tên địa danh bắt đầu ở `start`: chữ viết hoa đầu, cùng kiểu chữ (viết hoa
@@ -666,19 +899,20 @@ fn location_end(toks: &[Tok], j: usize, at_line_start: bool) -> Option<usize> {
 fn place_name_end(toks: &[Tok], start: usize) -> usize {
     let Some(first) = toks.get(start) else { return start };
     let first_ok = first.is_capitalized()
-        && marks_in(first, &["", "-", "–", ".", ","])
+        && (dash_or_comma(first) || marks_in(first, &["."]))
         && !starts_field(toks, start)
         && !(first.new_line() && is_not_name(first));
     if !first_ok {
         return start;
     }
     let mut end = start + 1;
+    // Tên địa danh mới có một chữ thì được ngắt sang dòng sau ("thành phố Hà" / "Nội").
     while end < toks.len()
         && end - start < 5
         && toks[end].is_capitalized()
         && toks[end].is_all_caps() == first.is_all_caps()
-        && !toks[end].new_line()
-        && marks_in(&toks[end], &["", "-", "–"])
+        && (!toks[end].new_line() || end == start + 1)
+        && marks_in(&toks[end], &["", "-", "–", "—"])
         && !starts_field(toks, end)
     {
         end += 1;
@@ -697,7 +931,7 @@ fn drop_overlaps(mut found: Vec<Found>) -> Vec<Found> {
     let span = |parts: &[Range<usize>]| {
         (parts.iter().map(|r| r.start).min().unwrap_or(0), parts.iter().map(|r| r.len()).sum::<usize>())
     };
-    found.sort_by_key(|(_, parts)| {
+    found.sort_by_key(|(_, _, parts)| {
         let (start, len) = span(parts);
         (start, std::cmp::Reverse(len))
     });
@@ -705,11 +939,11 @@ fn drop_overlaps(mut found: Vec<Found>) -> Vec<Found> {
         a.iter().any(|x| b.iter().any(|y| x.start < y.end && y.start < x.end))
     };
     let mut out: Vec<Found> = Vec::new();
-    for (t, parts) in found {
-        if parts.iter().all(Range::is_empty) || out.iter().any(|(_, o)| overlaps(o, &parts)) {
+    for f in found {
+        if f.2.iter().all(Range::is_empty) || out.iter().any(|o| overlaps(&o.2, &f.2)) {
             continue;
         }
-        out.push((t, parts));
+        out.push(f);
     }
     out
 }
