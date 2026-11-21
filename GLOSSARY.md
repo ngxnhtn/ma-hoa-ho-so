@@ -20,14 +20,14 @@ _Avoid_: đối tượng, tên
 Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Số văn bản (số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh hành chính đứng riêng), và Khác (có Tên loại riêng, ví dụ "Trường học", "Số khung", dùng làm phần chữ của Nhãn).
 
 **Khu vực** (`Jurisdiction`):
-Địa danh hành chính đứng riêng, không nằm trong cả cụm **Địa chỉ**: địa hạt của một cơ quan (phần sau "Tòa án nhân dân", "Viện kiểm sát nhân dân", "Công an", "Ủy ban nhân dân", "Thi hành án dân sự": "khu vực 10 - Hà Nội", "xã Gia Lâm") hoặc nơi được nhắc trong thân bài ("ở thị xã Sơn Tây"). Các cơ quan cùng khu vực là một Thực thể. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
+Địa danh hành chính đứng riêng, không nằm trong cả cụm **Địa chỉ**: phần địa danh trong tên một cơ quan nhà nước (Tòa án, Viện kiểm sát, Công an…: "Tòa án nhân dân khu vực 10 - Hà Nội", "Công an xã Gia Lâm") hoặc nơi được nhắc trong thân bài ("ở thị xã Sơn Tây"). Các cơ quan cùng khu vực là một Thực thể. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
 _Avoid_: tòa án (khi nói về Thực thể này), địa hạt
 
 **Số văn bản** (`DocumentNumber`):
-Số hiệu của một văn bản tố tụng: bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định. Che vì số này đủ để tra ra vụ án.
+Số hiệu của một văn bản tố tụng (bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định) được nhắc trong Tài liệu. Che vì số này đủ để tra ra vụ án. Văn bản tố tụng ở đây là thứ được nhắc tới, không phải một **Tài liệu**; số của văn bản pháp luật công khai (Nghị quyết, Thông tư…) không phải Số văn bản.
 
 **Tên loại** (`category`):
-Tên riêng của một Thực thể Loại Khác, dùng làm phần chữ của Nhãn: `Trường học #1`. Người dùng tự đặt, hoặc Đề xuất lấy theo chữ đứng trước số ("Số khung", "Số máy", "IMEI").
+Tên riêng của một Thực thể Loại Khác, dùng làm phần chữ của Nhãn: `Trường học #1`, `Số khung #1`. Người dùng tự đặt, hoặc đi kèm Đề xuất (số khung, số máy, IMEI).
 
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.

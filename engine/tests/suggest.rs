@@ -407,7 +407,7 @@ fn court_locations_are_covered_whole_in_other_spellings() {
 }
 
 #[test]
-fn every_dash_ocr_reads_between_the_area_number_and_the_province_keeps_the_province_covered() {
+fn every_dash_ocr_reads_between_the_khu_vuc_number_and_the_province_keeps_the_province_covered() {
     let cases: &[(&[&str], &str)] = &[
         (&["Viện kiểm sát nhân dân khu vực 10 — Hà Nội tham gia"], "khu vực 10 Hà Nội"),
         (&["tại trụ sở Tòa án nhân dân khu vực 10—", "Hà Nội xét xử"], "khu vực 10 Hà Nội"),
@@ -421,7 +421,7 @@ fn every_dash_ocr_reads_between_the_area_number_and_the_province_keeps_the_provi
 }
 
 #[test]
-fn places_after_police_peoples_committees_and_enforcement_offices_are_areas() {
+fn places_after_police_peoples_committees_and_enforcement_offices_are_jurisdictions() {
     let f = found(&[
         "bị Công an xã Phú Minh bắt giữ; Ủy ban nhân dân xã Tân Lập xác nhận; Chi cục Thi hành án dân sự",
         "khu vực 10 - Hà Nội thi hành; Cơ quan Cảnh sát điều tra Công an huyện Gia Lâm, T. Hà Nam khởi tố;",
@@ -432,7 +432,7 @@ fn places_after_police_peoples_committees_and_enforcement_offices_are_areas() {
 }
 
 #[test]
-fn places_named_on_their_own_in_the_narrative_are_areas() {
+fn places_named_on_their_own_in_the_narrative_are_jurisdictions() {
     let f = found(&[
         "ông không có mặt ở thị xã Sơn Tây; bị cáo đến xã Tân Lập (nay là xã Phúc Thọ) rồi về huyện Ba Vì, Hà Nội.",
     ]);
@@ -579,4 +579,47 @@ fn numbers_of_public_legal_documents_are_not_document_numbers() {
 
     let numbers: Vec<&str> = f.iter().filter(|(t, _)| *t == DocumentNumber).map(|(_, s)| s.as_str()).collect();
     assert_eq!(numbers, ["12 2025 QĐ XXST"]);
+}
+
+#[test]
+fn review_cases_birthplace_after_a_comma_provinces_without_tinh_and_sentence_start_places() {
+    let f = found(&[
+        "Ông Hùng, sinh năm 1990, tại xã Tân Lập, thành phố Hà Nội; Bà Lan khai.",
+        "Bị bắt ở huyện Châu Đức, Bà Rịa - Vũng Tàu. Xã Phú Minh xác nhận; đến TP Bắc Ninh rồi về khu vực 10 - Hà Nội.",
+    ]);
+
+    assert_has(
+        &f,
+        &[
+            (Person, "Hùng"),
+            (Address, "xã Tân Lập thành phố Hà Nội"),
+            (Person, "Lan"),
+            (Jurisdiction, "huyện Châu Đức Bà Rịa Vũng Tàu"),
+            (Jurisdiction, "Xã Phú Minh"),
+            (Jurisdiction, "TP Bắc Ninh"),
+            (Jurisdiction, "khu vực 10 Hà Nội"),
+        ],
+    );
+}
+
+#[test]
+fn titles_institutions_and_places_after_a_kinship_word_are_not_names() {
+    let f = found(&["anh Công an xã; ông Chủ tịch UBND; bà Thẩm phán; em Hà Nội; ông Giám đốc; Ông Trưởng phòng"]);
+
+    assert!(!f.iter().any(|(t, _)| *t == Person), "{f:?}");
+}
+
+#[test]
+fn so_may_followed_by_a_phone_number_is_a_contact() {
+    let f = found(&["gọi vào số máy 0912345678 của bị cáo"]);
+
+    assert_eq!(f, [(Contact, "0912345678".into())]);
+}
+
+#[test]
+fn a_full_name_after_ong_at_a_line_end_is_caught_but_a_lone_capital_word_is_not() {
+    let f = found(&["Thư ký phiên tòa: Ông", "Nguyễn Văn Bình. Có mặt Bà", "Điều 51 Bộ luật Hình sự; con ông: Lê Văn Cả;"]);
+
+    let people: Vec<&str> = f.iter().filter(|(t, _)| *t == Person).map(|(_, s)| s.as_str()).collect();
+    assert_eq!(people, ["Nguyễn Văn Bình", "Lê Văn Cả"]);
 }

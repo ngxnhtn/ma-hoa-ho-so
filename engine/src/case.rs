@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::mention_from_spans;
-use crate::institution;
+use crate::jurisdiction;
 use crate::{
     DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
     label, search,
@@ -136,7 +136,7 @@ struct Entity {
 /// địa danh đã chuẩn hoá (cùng một khu vực viết nhiều kiểu).
 fn value_key(entity_type: EntityType, value: &str) -> String {
     if entity_type == EntityType::Jurisdiction {
-        institution::key(value)
+        jurisdiction::key(value)
     } else {
         value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
     }
@@ -146,7 +146,7 @@ fn value_key(entity_type: EntityType, value: &str) -> String {
 /// hoặc chữ cái cho Khu vực ("khu vực A").
 fn automatic_label(e: &Entity, n: usize) -> String {
     if e.entity_type == EntityType::Jurisdiction {
-        institution::label(&e.value, n)
+        jurisdiction::label(&e.value, n)
     } else {
         format!("{} #{n}", e.category.as_deref().unwrap_or(e.entity_type.label_prefix()))
     }
@@ -204,8 +204,7 @@ impl Case {
                 })
                 .collect();
             if !mentions.is_empty() {
-                let id = case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
-                let entity = case.entity_mut(id).expect("vừa tạo");
+                let entity = case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
                 entity.category = e.category.clone();
                 entity.custom_label = e.custom_label.clone();
             }
@@ -266,8 +265,7 @@ impl Case {
             }
         }
         for g in groups {
-            let id = self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion);
-            self.entity_mut(id).expect("vừa thêm").category = g.category;
+            self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion).category = g.category;
         }
     }
 
@@ -469,7 +467,9 @@ impl Case {
         Ok(id)
     }
 
-    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, origin: Origin) -> EntityId {
+    /// Thêm Thực thể mới (chưa Giữ lại, chưa có Tên loại hay Nhãn tuỳ chỉnh) và
+    /// trả về nó để người gọi đặt nốt các trường đó.
+    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, origin: Origin) -> &mut Entity {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         mentions.sort_by_key(|m| self.position(m));
@@ -483,7 +483,7 @@ impl Case {
             custom_label: None,
             mentions,
         });
-        id
+        self.entities.last_mut().expect("vừa thêm")
     }
 
     fn first_appearance(&self, e: &Entity) -> Position {

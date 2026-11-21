@@ -10,7 +10,7 @@ use pdfium_render::prelude::*;
 mod case;
 mod eval;
 mod font;
-mod institution;
+mod jurisdiction;
 mod label;
 mod ocr;
 mod output;

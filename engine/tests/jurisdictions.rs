@@ -17,7 +17,7 @@ fn labels(lines: &[&str]) -> Vec<(String, usize)> {
 }
 
 #[test]
-fn a_court_and_a_procuracy_of_the_same_area_share_one_label() {
+fn a_court_and_a_procuracy_of_the_same_jurisdiction_share_one_label() {
     let l = labels(&[
         "TÒA ÁN NHÂN DÂN",
         "KHU VỰC 10- HÀ NỘI",
@@ -30,7 +30,7 @@ fn a_court_and_a_procuracy_of_the_same_area_share_one_label() {
 }
 
 #[test]
-fn an_area_is_one_entity_with_or_without_its_province() {
+fn a_khu_vuc_is_one_entity_with_or_without_its_province() {
     let l = labels(&[
         "Tòa án nhân dân khu vực 10 xét xử; Tòa án nhân dân khu vực 10 thành phố Hà Nội;",
         "TAND khu vực 10 - Hà Nội đã thụ lý.",
@@ -40,7 +40,7 @@ fn an_area_is_one_entity_with_or_without_its_province() {
 }
 
 #[test]
-fn the_level_comes_from_the_place_and_cities_inside_provinces_are_areas() {
+fn the_level_comes_from_the_place_and_cities_inside_provinces_are_jurisdictions() {
     use common::add_entity;
     let mut case = Case::new(lines_doc(&[&["tỉnh Bắc Ninh; thành phố Thủ Đức; thành phố Đà Nẵng"]]));
     add_entity(&mut case, "tỉnh Bắc Ninh", EntityType::Jurisdiction);
@@ -88,4 +88,11 @@ fn a_central_city_marked_by_hand_is_provincial_even_misread_by_one_letter() {
     add_entity(&mut case, "TP Hà Nôl Hiện", EntityType::Jurisdiction);
 
     assert_eq!(case.entities()[0].label.as_deref(), Some("tỉnh A"));
+}
+
+#[test]
+fn kv_and_a_misread_khu_vuc_are_the_same_jurisdiction() {
+    let l = labels(&["Tòa án nhân dân khu vực 10 - Hà Nội; VKSND KV 10 - Hà Nội; Viện kiểm sát nhân dân kbu vực 10 – Hà Nội"]);
+
+    assert_eq!(l, [("khu vực A".into(), 3)]);
 }
