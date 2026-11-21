@@ -219,8 +219,7 @@ fn save_ground_truth(output: PathBuf, session: State<Session>) -> CmdResult<()> 
 /// Mở dữ liệu chuẩn của Tài liệu đang mở để sửa tiếp (thay các Thực thể hiện có).
 #[tauri::command]
 fn open_ground_truth(input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
-    let truth: GroundTruth = serde_json::from_slice(&std::fs::read(&input).map_err(to_message)?)
-        .map_err(|e| format!("dữ liệu chuẩn không hợp lệ: {e}"))?;
+    let truth = GroundTruth::from_json(&std::fs::read(&input).map_err(to_message)?).map_err(to_message)?;
     let mut s = session.0.lock().unwrap();
     let current = document_name(s.path.as_ref().ok_or(NO_DOCUMENT)?);
     if truth.document != current {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { PageCanvas, type EditableRegion } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
@@ -47,7 +47,9 @@ export function App() {
   const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
   const [status, setStatus] = useState("");
   const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
-  const [caseState, setCase] = useState<CaseView>(EMPTY_CASE);
+  const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
+  /** Có thay đổi chưa lưu (chưa xuất Bản đã che hay lưu dữ liệu chuẩn). */
+  const [dirty, setDirty] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   const generation = useRef(0);
@@ -57,12 +59,22 @@ export function App() {
    */
   const ocrByGeneration = useRef(new Map<number, Ocr>());
 
+  /**
+   * Hồ sơ vừa đổi: chỉ số Lần nhắc đang chọn có thể đã trỏ sang Lần nhắc khác,
+   * nên bỏ chọn.
+   */
+  const setCase = useCallback((v: CaseView, changed = true) => {
+    setCaseState(v);
+    setSelectedMention(null);
+    if (changed) setDirty(true);
+  }, []);
+
   const applyOcr = useCallback((g: number, next: Ocr) => {
     ocrByGeneration.current.set(g, next);
     if (g !== generation.current) return;
     setOcr(next);
-    if (next.state === "done") void caseView().then(setCase);
-  }, []);
+    if (next.state === "done") void caseView().then((v) => setCase(v, false));
+  }, [setCase]);
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
@@ -117,6 +129,9 @@ export function App() {
   }, [selectedId, deleteSelected, goToPage]);
 
   async function onOpen() {
+    if ((dirty || regions.length > 0) && !(await ask("Bỏ các thay đổi chưa lưu của Tài liệu này?", { kind: "warning" }))) {
+      return;
+    }
     const picked = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (!picked) return;
     try {
@@ -129,7 +144,8 @@ export function App() {
       setRegions([]);
       setSelectedId(null);
       setSelectedMention(null);
-      setCase(EMPTY_CASE);
+      setCase(EMPTY_CASE, false);
+      setDirty(false);
       setResults([]);
       if (early) applyOcr(opened.generation, early);
       else setOcr({ state: "running", done: 0, total: opened.pages.length });
@@ -149,6 +165,7 @@ export function App() {
     setStatus("Đang xuất…");
     try {
       await exportRedacted(regions, output);
+      setDirty(false);
       setStatus(`Đã xuất Bản đã che: ${output}`);
     } catch (e) {
       setStatus(`Xuất thất bại: ${e}`);
@@ -166,7 +183,6 @@ export function App() {
   async function removeSelectedMention() {
     if (!selectedMention) return;
     setCase(await removeMention(selectedMention));
-    setSelectedMention(null);
   }
 
   const info = pages[page];
@@ -255,7 +271,7 @@ export function App() {
             />
             <SearchPanel
               key={generation.current}
-              enabled={ocr.state === "done"}
+              caseReady={ocr.state === "done"}
               entityTypes={types}
               entities={caseState.entities}
               onSearch={search}
@@ -267,19 +283,14 @@ export function App() {
               entityTypes={types}
               entities={caseState.entities}
               onGoTo={setPage}
-              onRemove={async (id) => {
-                setSelectedMention(null);
-                setCase(await removeEntity(id));
-              }}
+              onRemove={async (id) => setCase(await removeEntity(id))}
             />
             <GroundTruthPanel
               documentPath={path}
-              enabled={ocr.state === "done"}
+              caseReady={ocr.state === "done"}
               unattached={regions.length}
-              onOpened={(v) => {
-                setSelectedMention(null);
-                setCase(v);
-              }}
+              onSaved={() => setDirty(false)}
+              onOpened={(v) => setCase(v, false)}
             />
           </aside>
         )}

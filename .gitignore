@@ -1,4 +1,7 @@
 pdfs/
+# Văn bản OCR và dữ liệu chuẩn chứa toàn văn Tài liệu: không bao giờ commit.
+*.ocr.json
+*.truth.json
 *.hoso
 target/
 vendor/

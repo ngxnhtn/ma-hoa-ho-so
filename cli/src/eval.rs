@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use engine::{
-    DocumentText, Engine, EntityType, GroundTruth, OcrEngine, Scorecard, TypeScore, ground_truth_path, score, suggest,
+    DocumentText, Engine, GroundTruth, OcrEngine, Scorecard, TypeScore, document_sibling, ground_truth_path,
+    is_redacted_output, score, suggest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,16 +13,16 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf]) -> anyhow::R
     let mut total = Scorecard::default();
     let mut scored = 0;
     for pdf in documents(paths)? {
-        let name = pdf.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = file_name(&pdf);
         let truth_path = ground_truth_path(&pdf);
         if !truth_path.exists() {
             println!("Bỏ qua {name}: chưa có dữ liệu chuẩn ({}).\n", file_name(&truth_path));
             continue;
         }
-        let truth: GroundTruth = serde_json::from_slice(&std::fs::read(&truth_path)?)
-            .with_context(|| format!("dữ liệu chuẩn không hợp lệ: {}", truth_path.display()))?;
+        let truth = GroundTruth::from_json(&std::fs::read(&truth_path)?)
+            .with_context(|| truth_path.display().to_string())?;
         let text = ocr_cached(engine, ocr, &pdf)?.normalized();
-        let card = score(&truth, &suggest(&text));
+        let card = score(&truth.clipped_to_words(&text), &suggest(&text));
         println!("== {name}");
         print_table(&card);
         total.merge(&card);
@@ -47,44 +48,48 @@ fn documents(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
         }
     }
     out.retain(|p| {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        name.to_lowercase().ends_with(".pdf") && !name.ends_with("_da-che.pdf")
+        let is_pdf = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        is_pdf && !is_redacted_output(p)
     });
     out.sort();
     Ok(out)
-}
-
-fn sibling(pdf: &Path, ext: &str) -> PathBuf {
-    let stem = pdf.file_stem().unwrap_or_default().to_string_lossy();
-    pdf.with_file_name(format!("{stem}.{ext}"))
 }
 
 fn file_name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Kết quả OCR lưu cạnh Tài liệu, kèm mã băm của file PDF để biết khi nào phải OCR lại.
+/// Kết quả OCR lưu cạnh Tài liệu (`<tên>.ocr.json`), kèm mã băm của file PDF
+/// và dấu hiệu của engine OCR để biết khi nào phải OCR lại.
 #[derive(Serialize, Deserialize)]
 struct OcrCache {
     pdf_hash: String,
+    ocr: String,
     text: DocumentText,
 }
 
 fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) -> anyhow::Result<DocumentText> {
     let pdf = std::fs::read(pdf_path).with_context(|| format!("đọc {}", pdf_path.display()))?;
     let hash = format!("{:016x}", fnv1a(&pdf));
-    let cache_path = sibling(pdf_path, "ocr.json");
+    let fingerprint = ocr.fingerprint();
+    let cache_path = document_sibling(pdf_path, ".ocr.json");
     if let Ok(bytes) = std::fs::read(&cache_path)
         && let Ok(cache) = serde_json::from_slice::<OcrCache>(&bytes)
         && cache.pdf_hash == hash
+        && cache.ocr == fingerprint
     {
         return Ok(cache.text);
     }
     let name = file_name(pdf_path);
     let progress = |done, total| eprintln!("OCR {name} {done}/{total}");
     let text = engine.ocr_document(&pdf, ocr, &progress, &Default::default())?;
-    let cache = OcrCache { pdf_hash: hash, text };
-    std::fs::write(&cache_path, serde_json::to_vec(&cache)?).with_context(|| format!("ghi {}", cache_path.display()))?;
+    let cache = OcrCache { pdf_hash: hash, ocr: fingerprint, text };
+    // Không lưu được thì chỉ chậm hơn lần sau, không phải lỗi.
+    if let Err(e) = serde_json::to_vec(&cache).map_err(anyhow::Error::from).and_then(|json| {
+        std::fs::write(&cache_path, json).map_err(anyhow::Error::from)
+    }) {
+        eprintln!("Cảnh báo: không lưu được kết quả OCR vào {}: {e}", cache_path.display());
+    }
     Ok(cache.text)
 }
 
@@ -99,7 +104,7 @@ fn print_table(card: &Scorecard) {
         "Loại", "Chuẩn", "Đã che", "Độ phủ", "Đúng Loại", "Đề xuất", "Đúng", "Chính xác"
     );
     for (t, s) in card.rows() {
-        print_row(name(t), &s);
+        print_row(t.label_prefix(), &s);
     }
     print_row("Tổng", &card.total());
     println!();
@@ -109,18 +114,14 @@ fn print_row(label: &str, s: &TypeScore) {
     println!(
         "{:<11} {:>6} {:>7} {:>7} {:>9} {:>8} {:>5} {:>10}",
         label,
-        s.truth,
+        s.truth_mentions,
         s.covered,
         percent(s.recall()),
         s.covered_same_type,
-        s.predicted,
+        s.suggested,
         s.correct,
         percent(s.precision())
     );
-}
-
-fn name(t: EntityType) -> &'static str {
-    t.label_prefix()
 }
 
 fn percent(r: Option<f32>) -> String {

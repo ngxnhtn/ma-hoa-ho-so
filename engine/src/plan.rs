@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::word_core;
 use crate::{DocumentText, LabeledEntity, MentionRef, RedactionRegion, Word};
 
 /// Một Vùng che trong Bản đã che, kèm Nhãn nếu nó thuộc một Thực thể.
@@ -57,7 +56,7 @@ pub(crate) fn text_layer(text: &DocumentText, entities: &[LabeledEntity], region
             if m.spans.is_empty()
                 && let Some(r) = m.regions.first()
                 && let Some(anchor) = text.pages.get(r.page).and_then(|p| {
-                    p.words.iter().position(|w| word_core(&w.bbox).intersects(&r.rect))
+                    p.words.iter().position(|w| w.is_under(&r.rect))
                 })
             {
                 labels.entry((r.page, anchor)).or_default().push(e.label.as_str());
@@ -79,7 +78,7 @@ pub(crate) fn text_layer(text: &DocumentText, entities: &[LabeledEntity], region
                     None => {
                         let hidden = regions
                             .iter()
-                            .any(|r| r.region.page == p && word_core(&w.bbox).intersects(&r.region.rect));
+                            .any(|r| r.region.page == p && w.is_under(&r.region.rect));
                         (!hidden).then(|| w.clone())
                     }
                 })

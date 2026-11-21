@@ -4,7 +4,8 @@ import { TargetPicker } from "./TargetPicker";
 import type { EntityId, EntityTypeInfo, EntityView, Mention, SearchOptions, SearchResult, Target } from "./engine";
 
 interface Props {
-  enabled: boolean;
+  /** OCR đã xong (Hồ sơ đã có). */
+  caseReady: boolean;
   entityTypes: EntityTypeInfo[];
   entities: EntityView[];
   onSearch(query: string, options: SearchOptions): Promise<SearchResult[]>;
@@ -69,11 +70,11 @@ export function SearchPanel(p: Props) {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={p.enabled ? "Ví dụ: Khuất Văn Thanh" : "Đang OCR…"}
-          disabled={!p.enabled}
+          placeholder={p.caseReady ? "Ví dụ: Khuất Văn Thanh" : "Đang OCR…"}
+          disabled={!p.caseReady}
           style={{ flex: 1 }}
         />
-        <button type="submit" disabled={!p.enabled}>
+        <button type="submit" disabled={!p.caseReady}>
           Tìm
         </button>
       </form>

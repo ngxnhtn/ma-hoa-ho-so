@@ -37,7 +37,7 @@ fn a_truth_mention_covered_by_a_suggestion_of_the_same_type_counts_everywhere() 
     let card = score(&truth(&[(Person, &[&[NAME]])]), &[suggest(Person, &[NAME])]);
 
     let p = card.row(Person);
-    assert_eq!((p.truth, p.covered, p.covered_same_type, p.predicted, p.correct), (1, 1, 1, 1, 1));
+    assert_eq!((p.truth_mentions, p.covered, p.covered_same_type, p.suggested, p.correct), (1, 1, 1, 1, 1));
     assert_eq!(p.recall(), Some(1.0));
     assert_eq!(p.precision(), Some(1.0));
 }
@@ -68,7 +68,7 @@ fn a_suggestion_of_another_type_still_covers_but_not_with_the_right_type() {
 
     assert_eq!(card.row(Person).covered, 1);
     assert_eq!(card.row(Person).covered_same_type, 0);
-    assert_eq!(card.row(Address).predicted, 1);
+    assert_eq!(card.row(Address).suggested, 1);
     assert_eq!(card.row(Address).correct, 1, "che đúng chỗ, chỉ sai Loại");
 }
 
@@ -90,7 +90,7 @@ fn regions_on_another_page_do_not_cover() {
 }
 
 #[test]
-fn a_mention_broken_across_two_lines_needs_both_lines_covered() {
+fn a_mention_broken_across_two_lines_is_not_covered_by_its_first_line_alone() {
     let line2 = region(0, 50.0, 120.0, 100.0, 10.0);
 
     let card = score(&truth(&[(Person, &[&[NAME, line2]])]), &[suggest(Person, &[NAME])]);
@@ -103,11 +103,31 @@ fn scorecards_of_several_documents_add_up_and_empty_rows_have_no_ratio() {
     let mut card = score(&truth(&[(Person, &[&[NAME]])]), &[suggest(Person, &[NAME])]);
     card.merge(&score(&truth(&[(Person, &[&[NAME]]), (Address, &[&[NAME]])]), &[]));
 
-    assert_eq!((card.row(Person).truth, card.row(Person).covered), (2, 1));
+    assert_eq!((card.row(Person).truth_mentions, card.row(Person).covered), (2, 1));
     assert_eq!(card.row(Person).recall(), Some(0.5));
     assert_eq!(card.row(Address).precision(), None, "không có đề xuất nào");
     let total = card.total();
-    assert_eq!((total.truth, total.covered, total.predicted), (3, 1, 1));
+    assert_eq!((total.truth_mentions, total.covered, total.suggested), (3, 1, 1));
     let types: Vec<_> = card.rows().map(|(t, _)| t).collect();
     assert_eq!(types, [Person, Address], "chỉ các Loại có số liệu, theo thứ tự Loại");
+}
+
+#[test]
+fn each_line_of_a_mention_must_be_covered_on_its_own() {
+    let long = region(0, 50.0, 100.0, 300.0, 10.0);
+    let tail = region(0, 50.0, 120.0, 8.0, 10.0);
+
+    let card = score(&truth(&[(Person, &[&[long, tail]])]), &[suggest(Person, &[long])]);
+
+    assert_eq!(card.row(Person).covered, 0, "đuôi tên ở dòng sau bị sót");
+}
+
+#[test]
+fn suggestions_count_with_the_same_margin_they_get_when_exported() {
+    let word = region(0, 100.0, 100.0, 40.0, 10.0);
+    let with_margin = RedactionRegion { rect: word.rect.inflated(1.0, 600.0, 800.0), ..word };
+
+    let card = score(&truth(&[(Person, &[&[with_margin]])]), &[suggest(Person, &[word])]);
+
+    assert_eq!(card.row(Person).covered, 1);
 }

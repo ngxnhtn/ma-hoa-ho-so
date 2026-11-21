@@ -1,12 +1,14 @@
 //! Chấm điểm đề xuất tự động so với dữ liệu chuẩn.
 //!
-//! - Lần nhắc chuẩn "đã che" khi các Vùng che đề xuất (bất kể Loại) phủ ít
-//!   nhất 90% diện tích của nó; "đúng Loại" khi chỉ tính đề xuất cùng Loại.
+//! - Lần nhắc chuẩn "đã che" khi các Vùng che đề xuất (bất kể Loại, kèm lề
+//!   như khi xuất) phủ ít nhất 90% diện tích của **từng** dòng của nó; "đúng
+//!   Loại" khi chỉ tính đề xuất cùng Loại.
 //! - Lần nhắc đề xuất "đúng" khi ít nhất 50% diện tích nằm trong Vùng che chuẩn
 //!   (bất kể Loại).
 
 use std::collections::BTreeMap;
 
+use crate::case::MENTION_PADDING_PT;
 use crate::{EntityType, GroundTruth, Rect, RedactionRegion, Suggestion};
 
 const COVERED: f32 = 0.9;
@@ -15,13 +17,13 @@ const CORRECT: f32 = 0.5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TypeScore {
     /// Số Lần nhắc chuẩn.
-    pub truth: usize,
+    pub truth_mentions: usize,
     /// Số Lần nhắc chuẩn đã được che.
     pub covered: usize,
     /// Số Lần nhắc chuẩn đã được che bởi đề xuất cùng Loại.
     pub covered_same_type: usize,
     /// Số Lần nhắc đề xuất.
-    pub predicted: usize,
+    pub suggested: usize,
     /// Số Lần nhắc đề xuất đúng chỗ.
     pub correct: usize,
 }
@@ -29,19 +31,19 @@ pub struct TypeScore {
 impl TypeScore {
     /// Độ phủ; `None` khi không có Lần nhắc chuẩn nào.
     pub fn recall(&self) -> Option<f32> {
-        ratio(self.covered, self.truth)
+        ratio(self.covered, self.truth_mentions)
     }
 
     /// Độ chính xác; `None` khi không có đề xuất nào.
     pub fn precision(&self) -> Option<f32> {
-        ratio(self.correct, self.predicted)
+        ratio(self.correct, self.suggested)
     }
 
     fn add(&mut self, o: &TypeScore) {
-        self.truth += o.truth;
+        self.truth_mentions += o.truth_mentions;
         self.covered += o.covered;
         self.covered_same_type += o.covered_same_type;
-        self.predicted += o.predicted;
+        self.suggested += o.suggested;
         self.correct += o.correct;
     }
 }
@@ -83,35 +85,51 @@ impl Scorecard {
 
 pub fn score(truth: &GroundTruth, suggestions: &[Suggestion]) -> Scorecard {
     let mut rows: BTreeMap<EntityType, TypeScore> = BTreeMap::new();
-    let all: Vec<&RedactionRegion> = suggestions.iter().flat_map(|s| &s.mention.regions).collect();
+    // Đề xuất được tính như khi xuất: có lề quanh khung từ OCR.
+    let padded: Vec<(EntityType, RedactionRegion)> = suggestions
+        .iter()
+        .flat_map(|s| {
+            s.mention.regions.iter().map(|r| {
+                let rect = Rect {
+                    x: r.rect.x - MENTION_PADDING_PT,
+                    y: r.rect.y - MENTION_PADDING_PT,
+                    width: r.rect.width + 2.0 * MENTION_PADDING_PT,
+                    height: r.rect.height + 2.0 * MENTION_PADDING_PT,
+                };
+                (s.entity_type, RedactionRegion { page: r.page, rect })
+            })
+        })
+        .collect();
+    let all: Vec<&RedactionRegion> = padded.iter().map(|(_, r)| r).collect();
     let truth_regions: Vec<&RedactionRegion> =
         truth.entities.iter().flat_map(|e| e.mentions.iter().flat_map(|m| &m.regions)).collect();
 
     for e in &truth.entities {
-        let same: Vec<&RedactionRegion> = suggestions
-            .iter()
-            .filter(|s| s.entity_type == e.entity_type)
-            .flat_map(|s| &s.mention.regions)
-            .collect();
+        let same: Vec<&RedactionRegion> =
+            padded.iter().filter(|(t, _)| *t == e.entity_type).map(|(_, r)| r).collect();
         let row = rows.entry(e.entity_type).or_default();
         for m in &e.mentions {
-            row.truth += 1;
-            if coverage(&m.regions, &all) >= COVERED {
+            row.truth_mentions += 1;
+            if every_line_covered(&m.regions, &all) {
                 row.covered += 1;
             }
-            if coverage(&m.regions, &same) >= COVERED {
+            if every_line_covered(&m.regions, &same) {
                 row.covered_same_type += 1;
             }
         }
     }
     for s in suggestions {
         let row = rows.entry(s.entity_type).or_default();
-        row.predicted += 1;
+        row.suggested += 1;
         if coverage(&s.mention.regions, &truth_regions) >= CORRECT {
             row.correct += 1;
         }
     }
     Scorecard { rows }
+}
+
+fn every_line_covered(target: &[RedactionRegion], cover: &[&RedactionRegion]) -> bool {
+    !target.is_empty() && target.iter().all(|t| coverage(std::slice::from_ref(t), cover) >= COVERED)
 }
 
 /// Tỉ lệ diện tích của `target` nằm trong hợp các `cover` (cùng trang), ước
@@ -122,7 +140,7 @@ fn coverage(target: &[RedactionRegion], cover: &[&RedactionRegion]) -> f32 {
         let on_page: Vec<&Rect> = cover.iter().filter(|c| c.page == t.page).map(|c| &c.rect).collect();
         for (x, y) in grid(&t.rect) {
             total += 1;
-            if on_page.iter().any(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom()) {
+            if on_page.iter().any(|r| r.contains(x, y)) {
                 inside += 1;
             }
         }

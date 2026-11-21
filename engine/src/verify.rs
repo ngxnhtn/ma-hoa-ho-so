@@ -4,6 +4,7 @@
 use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::{DocumentText, Engine, OcrEngine, PageText, Rect, Result, SearchOptions, Word, search};
 
@@ -26,9 +27,10 @@ pub struct Leak {
 }
 
 impl Engine {
-    /// Tìm mọi chỗ còn lộ `values` trong Bản đã che. Giá trị từ hai chữ trở
-    /// lên: tìm bỏ qua dấu và chịu lỗi OCR. Giá trị một chữ: khớp đúng cả dấu,
-    /// tránh báo nhầm ("An" không khớp "ăn", "Ấn").
+    /// Tìm mọi chỗ còn lộ `values` trong Bản đã che. Giá trị có từ hai chữ
+    /// (có chữ cái) trở lên: tìm bỏ qua dấu và chịu lỗi OCR. Giá trị khác (một
+    /// chữ, số, ngày tháng): khớp đúng cả dấu và hoa/thường, tránh báo nhầm
+    /// ("An" không khớp "an", "ăn"; "12/03/1990" không khớp "12/03/1991").
     pub fn find_leaks(&self, pdf: &[u8], values: &[String], ocr: &dyn OcrEngine) -> Result<Vec<Leak>> {
         let layer = DocumentText {
             pages: (0..self.pages(pdf)?.len())
@@ -40,10 +42,14 @@ impl Engine {
 
         let mut leaks = Vec::new();
         for value in values {
-            let opts = options_for(value);
+            let fuzzy = is_phrase(value);
+            let opts = if fuzzy { SearchOptions { ignore_diacritics: true, ocr_tolerant: true } } else { SearchOptions::default() };
             for (place, doc) in [(LeakPlace::TextLayer, &layer), (LeakPlace::Image, &image)] {
                 for m in search(doc, value, opts) {
-                    leaks.push(Leak { value: value.clone(), page: m.first_page(), found: m.text, place });
+                    // Khớp đúng thì phân biệt cả hoa/thường: "An" không phải "an".
+                    if fuzzy || tokens(&m.text) == tokens(value) {
+                        leaks.push(Leak { value: value.clone(), page: m.first_page(), found: m.text, place });
+                    }
                 }
             }
         }
@@ -51,13 +57,13 @@ impl Engine {
     }
 }
 
-fn options_for(value: &str) -> SearchOptions {
-    let words = value.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
-    if words >= 2 {
-        SearchOptions { ignore_diacritics: true, ocr_tolerant: true }
-    } else {
-        SearchOptions::default()
-    }
+/// Có ít nhất hai từ chứa chữ cái (tên, địa chỉ), khác với một chữ hay số.
+fn is_phrase(value: &str) -> bool {
+    tokens(value).iter().filter(|t| t.chars().any(char::is_alphabetic)).count() >= 2
+}
+
+fn tokens(s: &str) -> Vec<String> {
+    s.nfc().collect::<String>().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
 /// Chữ của lớp chữ thành các từ (vị trí không cần, chỉ thứ tự và dòng).

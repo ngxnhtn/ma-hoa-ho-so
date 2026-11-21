@@ -13,6 +13,10 @@ use crate::{Error, Rect, Result, Word};
 pub trait OcrEngine: Sync {
     /// Các từ trên ảnh theo thứ tự đọc, toạ độ tính bằng điểm PDF (ảnh dựng ở `dpi`).
     fn recognize(&self, image: &GrayImage, dpi: f32) -> Result<Vec<Word>>;
+
+    /// Chuỗi nhận dạng engine và dữ liệu của nó: đổi khi kết quả OCR có thể đổi,
+    /// để không dùng lại kết quả OCR đã lưu của phiên bản cũ.
+    fn fingerprint(&self) -> String;
 }
 
 /// Tesseract chạy như một tiến trình riêng: ảnh vào qua stdin, TSV ra qua
@@ -58,6 +62,21 @@ impl OcrEngine for Tesseract {
             return Err(Error::Ocr(format!("Tesseract thất bại ({}): {}", out.status, stderr.trim())));
         }
         Ok(parse_tsv(&String::from_utf8_lossy(&out.stdout), dpi))
+    }
+
+    fn fingerprint(&self) -> String {
+        let version = Command::new(&self.program)
+            .arg("--version")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or_default().to_string())
+            .unwrap_or_default();
+        let data = std::fs::metadata(self.tessdata_dir.join(format!("{LANGUAGE}.traineddata")))
+            .map(|m| {
+                let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                format!("{}:{}", m.len(), modified.map_or(0, |d| d.as_secs()))
+            })
+            .unwrap_or_default();
+        format!("tesseract|{version}|{LANGUAGE}:{data}")
     }
 }
 

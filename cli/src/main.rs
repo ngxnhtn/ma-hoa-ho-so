@@ -54,8 +54,8 @@ enum Command {
         ocr: OcrArgs,
     },
     /// So đề xuất tự động với dữ liệu chuẩn (`<tên>.truth.json` cạnh mỗi Tài
-    /// liệu); in độ phủ và độ chính xác theo Loại thực thể. Nhận file hoặc thư
-    /// mục; bỏ qua Bản đã che (`*_da-che.pdf`). Kết quả OCR được lưu ở
+    /// liệu); in độ phủ và độ chính xác theo Loại thực thể. Nhận đường dẫn tới
+    /// Tài liệu hoặc thư mục; bỏ qua Bản đã che (`*_da-che.pdf`). Kết quả OCR được lưu ở
     /// `<tên>.ocr.json` để lần sau khỏi chạy lại.
     Eval {
         #[arg(required = true)]
@@ -67,7 +67,8 @@ enum Command {
     /// nếu có rò rỉ, 2 nếu có lỗi.
     Verify {
         redacted: PathBuf,
-        /// Dữ liệu chuẩn (`.truth.json`) hoặc file văn bản, mỗi dòng một giá trị gốc.
+        /// Dữ liệu chuẩn (`.truth.json`: giá trị gốc và chữ của mọi Lần nhắc) hoặc
+        /// file văn bản, mỗi dòng một giá trị gốc.
         #[arg(long)]
         values: PathBuf,
         #[command(flatten)]
@@ -130,8 +131,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 fn read_values(path: &Path) -> anyhow::Result<Vec<String>> {
     let bytes = read(path)?;
     let mut values: Vec<String> = if path.extension().is_some_and(|e| e == "json") {
-        let truth: GroundTruth = serde_json::from_slice(&bytes).context("dữ liệu chuẩn không hợp lệ")?;
-        truth.entities.into_iter().map(|e| e.value).collect()
+        GroundTruth::from_json(&bytes)?.values()
     } else {
         String::from_utf8_lossy(&bytes).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
     };

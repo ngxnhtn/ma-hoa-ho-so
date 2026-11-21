@@ -39,15 +39,20 @@ impl Rect {
         Rect { x, y, width: (self.right() + by).min(page_width) - x, height: (self.bottom() + by).min(page_height) - y }
     }
 
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
+    }
+
+    /// Phần chung của hai hình chữ nhật, nếu có.
+    pub fn intersection(&self, other: &Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let (right, bottom) = (self.right().min(other.right()), self.bottom().min(other.bottom()));
+        (right > x && bottom > y).then_some(Rect { x, y, width: right - x, height: bottom - y })
+    }
+
     pub fn intersects(&self, other: &Rect) -> bool {
         self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
     }
-}
-
-/// Phần lõi theo chiều dọc của khung từ OCR, để Vùng che của dòng kề không
-/// "chạm" nhầm vào từ.
-pub(crate) fn word_core(r: &Rect) -> Rect {
-    Rect { y: r.y + r.height * 0.15, height: r.height * 0.7, ..*r }
 }
 
 /// Một từ OCR đọc được.
@@ -59,6 +64,15 @@ pub struct Word {
     pub confidence: f32,
     /// Số thứ tự dòng trên trang, theo thứ tự đọc.
     pub line: u32,
+}
+
+impl Word {
+    /// Từ nằm dưới Vùng che `r`. Chỉ xét phần lõi theo chiều dọc của khung
+    /// từ, để Vùng che của dòng kề chạm nhẹ không tính.
+    pub fn is_under(&self, r: &Rect) -> bool {
+        let b = &self.bbox;
+        Rect { y: b.y + b.height * 0.15, height: b.height * 0.7, ..*b }.intersects(r)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

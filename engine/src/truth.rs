@@ -5,12 +5,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EntityType, Mention};
+use crate::{DocumentText, EntityType, Error, Mention, Rect, Result};
 
 /// Nơi lưu dữ liệu chuẩn của Tài liệu: `<tên gốc>.truth.json`, cùng thư mục.
 pub fn ground_truth_path(document: &Path) -> PathBuf {
-    let stem = document.file_stem().unwrap_or_default().to_string_lossy();
-    document.with_file_name(format!("{stem}.truth.json"))
+    crate::document_sibling(document, ".truth.json")
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18,6 +17,48 @@ pub struct GroundTruth {
     /// Tên file của Tài liệu.
     pub document: String,
     pub entities: Vec<TruthEntity>,
+}
+
+impl GroundTruth {
+    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+        serde_json::from_slice(bytes).map_err(|e| Error::InvalidGroundTruth(e.to_string()))
+    }
+
+    /// Mọi chữ không được còn lộ trong Bản đã che: giá trị gốc của từng Thực
+    /// thể và chữ của từng Lần nhắc (dạng ngắn như "bị cáo T", chỗ OCR đọc sai).
+    pub fn values(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let all = self.entities.iter().flat_map(|e| {
+            std::iter::once(e.value.as_str()).chain(e.mentions.iter().map(|m| m.text.as_str()))
+        });
+        for v in all.map(str::trim).filter(|v| !v.is_empty()) {
+            if !out.iter().any(|o| o == v) {
+                out.push(v.to_string());
+            }
+        }
+        out
+    }
+
+    /// Bản để chấm điểm: Vùng che vẽ tay (Lần nhắc không có đoạn ký tự OCR)
+    /// được thu về phần giao với các từ OCR nằm dưới nó, vì đề xuất tự động chỉ
+    /// có thể che theo từ OCR. Vùng che không có từ nào bên dưới giữ nguyên.
+    pub fn clipped_to_words(&self, text: &DocumentText) -> GroundTruth {
+        let mut out = self.clone();
+        for m in out.entities.iter_mut().flat_map(|e| e.mentions.iter_mut()).filter(|m| m.spans.is_empty()) {
+            for r in &mut m.regions {
+                let words = text.pages.get(r.page).map_or(&[][..], |p| &p.words[..]);
+                let ink: Option<Rect> = words
+                    .iter()
+                    .filter(|w| w.is_under(&r.rect))
+                    .map(|w| w.bbox)
+                    .reduce(|a, b| a.union(&b));
+                if let Some(clipped) = ink.and_then(|i| i.intersection(&r.rect)) {
+                    r.rect = clipped;
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

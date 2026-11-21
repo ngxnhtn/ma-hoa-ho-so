@@ -64,3 +64,23 @@ fn single_word_values_must_match_exactly_to_avoid_false_alarms() {
     let pdf = text_pdf(&[&["bị cáo An khai"]]);
     assert_eq!(places(&engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap(), "An"), [LeakPlace::Image]);
 }
+
+#[test]
+fn single_word_values_are_case_sensitive() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["tại đây an toàn"]]);
+
+    assert!(engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap().is_empty());
+}
+
+#[test]
+fn values_without_two_words_of_letters_must_match_exactly() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["sinh ngày 12/03/1991"]]);
+
+    assert!(engine.find_leaks(&pdf, &values(&["12/03/1990"]), &tesseract()).unwrap().is_empty());
+    let pdf = text_pdf(&[&["sinh ngày 12/03/1990"]]);
+    assert_eq!(places(&engine.find_leaks(&pdf, &values(&["12/03/1990"]), &tesseract()).unwrap(), "12/03/1990"), [
+        LeakPlace::Image
+    ]);
+}

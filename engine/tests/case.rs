@@ -67,8 +67,9 @@ fn mentions_already_owned_are_not_added_twice() {
     let id = new_entity(&mut case, "Khuất Văn Thanh", EntityType::Person);
 
     let again = case.search("Khuất Văn Thanh", EXACT).into_iter().map(|r| r.mention).collect();
-    case.add_mentions(Target::Existing(id), again).unwrap();
+    let result = case.add_mentions(Target::Existing(id), again);
 
+    assert!(matches!(result, Err(engine::Error::NothingToAdd)), "báo rõ là không có gì mới");
     assert_eq!(labels(&case), [("Người #1".into(), "Khuất Văn Thanh".into(), 1)]);
 }
 

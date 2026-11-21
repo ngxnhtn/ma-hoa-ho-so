@@ -46,6 +46,10 @@ pub enum Error {
     Ocr(String),
     #[error("đã huỷ")]
     Cancelled,
+    #[error("không có Lần nhắc mới: mọi kết quả đã thuộc Thực thể khác")]
+    NothingToAdd,
+    #[error("dữ liệu chuẩn không hợp lệ: {0}")]
+    InvalidGroundTruth(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -257,8 +261,20 @@ fn render(page: &PdfPage, dpi: f32) -> Result<RgbImage> {
     Ok(page.render_with_config(&config)?.as_image()?.into_rgb8())
 }
 
+const REDACTED_SUFFIX: &str = "_da-che.pdf";
+
+/// File đi kèm Tài liệu, cùng thư mục: `<tên gốc><suffix>`.
+pub fn document_sibling(document: &Path, suffix: &str) -> std::path::PathBuf {
+    let stem = document.file_stem().unwrap_or_default().to_string_lossy();
+    document.with_file_name(format!("{stem}{suffix}"))
+}
+
 /// Đường dẫn mặc định của Bản đã che: `<tên gốc>_da-che.pdf`, cùng thư mục với Tài liệu.
 pub fn redacted_output_path(input: &Path) -> std::path::PathBuf {
-    let stem = input.file_stem().unwrap_or_default().to_string_lossy();
-    input.with_file_name(format!("{stem}_da-che.pdf"))
+    document_sibling(input, REDACTED_SUFFIX)
+}
+
+/// File là Bản đã che (theo tên), không phải Tài liệu gốc.
+pub fn is_redacted_output(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n.to_string_lossy().ends_with(REDACTED_SUFFIX))
 }

@@ -5,9 +5,11 @@ import { defaultGroundTruthPath, openGroundTruth, saveGroundTruth, type CaseView
 
 interface Props {
   documentPath: string;
-  enabled: boolean;
+  /** OCR đã xong (Hồ sơ đã có). */
+  caseReady: boolean;
   /** Số Vùng che vẽ tay chưa gắn Thực thể (không vào dữ liệu chuẩn). */
   unattached: number;
+  onSaved(): void;
   onOpened(view: CaseView): void;
 }
 
@@ -29,6 +31,7 @@ export function GroundTruthPanel(p: Props) {
     if (!output) return;
     try {
       await saveGroundTruth(output);
+      p.onSaved();
       setMessage(`Đã lưu: ${output}`);
     } catch (e) {
       setMessage(`Không lưu được: ${e}`);
@@ -55,10 +58,10 @@ export function GroundTruthPanel(p: Props) {
     <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Dữ liệu chuẩn</h3>
       <div style={{ display: "flex", gap: 6 }}>
-        <button onClick={() => void onSave()} disabled={!p.enabled}>
+        <button onClick={() => void onSave()} disabled={!p.caseReady}>
           Lưu…
         </button>
-        <button onClick={() => void onOpen()} disabled={!p.enabled}>
+        <button onClick={() => void onOpen()} disabled={!p.caseReady}>
           Mở để sửa…
         </button>
       </div>

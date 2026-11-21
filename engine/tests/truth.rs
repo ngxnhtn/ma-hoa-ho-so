@@ -125,3 +125,73 @@ fn ground_truth_whose_ocr_words_no_longer_match_keeps_its_regions() {
     assert!(m.spans.is_empty());
     assert_eq!(m.regions, truth.entities[0].mentions[0].regions);
 }
+
+#[test]
+fn a_hand_drawn_region_grazing_the_next_line_does_not_claim_its_words() {
+    let d = doc(&["bị cáo Xuyên khai", "bị cáo Bình khai"]);
+    let mut grazing = over_word(&d, 0, 2);
+    grazing.rect.height += 9.0; // lấn 1pt sang dòng dưới (dòng cách 20pt, chữ cao 12pt)
+    let mut case = Case::new(d);
+    case.add_region(Target::New { entity_type: EntityType::Person, value: "Xuyên".into() }, grazing).unwrap();
+
+    let taken: Vec<_> = case.search("Bình", EXACT).iter().map(|r| r.taken_by).collect();
+
+    assert_eq!(taken, [None]);
+}
+
+#[test]
+fn adding_only_mentions_that_are_already_taken_is_an_error_not_a_phantom_entity() {
+    let mut case = Case::new(doc(&["bị cáo Thành khai"]));
+    add_entity(&mut case, "Thành", EntityType::Person);
+    let again: Vec<_> = case.search("Thành", EXACT).into_iter().map(|r| r.mention).collect();
+
+    let result = case.add_mentions(Target::New { entity_type: EntityType::Person, value: "Thành".into() }, again);
+
+    assert!(matches!(result, Err(engine::Error::NothingToAdd)), "{result:?}");
+    assert_eq!(case.entities().len(), 1);
+}
+
+#[test]
+fn reopening_ground_truth_drops_mentions_on_missing_pages_and_empty_entities() {
+    let d = doc(&["bị cáo Thành khai"]);
+    let mut case = Case::new(d.clone());
+    add_entity(&mut case, "Thành", EntityType::Person);
+    let mut truth = case.ground_truth("x.pdf");
+    let mut stray = truth.entities[0].mentions[0].clone();
+    stray.spans.clear();
+    stray.regions[0].page = 7;
+    truth.entities[0].mentions.push(stray);
+    truth.entities.push(engine::TruthEntity { entity_type: EntityType::Address, value: "rỗng".into(), mentions: vec![] });
+
+    let reopened = Case::from_ground_truth(d, &truth);
+
+    let e = reopened.entities();
+    assert_eq!((e.len(), e[0].mentions.len()), (1, 1));
+    reopened.redaction_plan(&[]); // không được panic
+}
+
+#[test]
+fn ground_truth_values_to_check_include_every_mention_text() {
+    let mut case = Case::new(doc(&["Bị cáo Khuất Văn Thanh", "Thanh khai"]));
+    let id = add_entity(&mut case, "Khuất Văn Thanh", EntityType::Person);
+    let short = case.search("Thanh", EXACT).into_iter().filter(|r| r.taken_by.is_none()).map(|r| r.mention);
+    case.add_mentions(Target::Existing(id), short.collect()).unwrap();
+
+    let values = case.ground_truth("x.pdf").values();
+
+    assert_eq!(values, ["Khuất Văn Thanh", "Thanh"]);
+}
+
+#[test]
+fn hand_drawn_truth_is_clipped_to_the_ocr_words_under_it_for_scoring() {
+    let d = doc(&["Công an thành phố LIA Nội xét xử"]);
+    let lia = over_word(&d, 0, 4);
+    let mut drawn = lia;
+    drawn.rect = drawn.rect.inflated(4.0, 600.0, 800.0); // vẽ rộng tay
+    let mut case = Case::new(d.clone());
+    case.add_region(Target::New { entity_type: EntityType::Address, value: "Hà Nội".into() }, drawn).unwrap();
+
+    let clipped = case.ground_truth("x.pdf").clipped_to_words(&d);
+
+    assert_eq!(clipped.entities[0].mentions[0].regions, [lia]);
+}
