@@ -56,7 +56,7 @@ Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên 
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
-Lần nhắc do phần mềm tự nhận diện và gợi ý che, kèm Loại thực thể dự đoán. Người dùng chấp nhận hoặc bỏ khi Duyệt.
+Lần nhắc do phần mềm tự nhận diện, kèm Loại thực thể dự đoán. Mặc định Đề xuất trở thành Thực thể và bị che ngay; khi Duyệt, người dùng Giữ lại hoặc xoá những Thực thể không cần che.
 _Avoid_: dự đoán, prediction
 
 **Dữ liệu chuẩn** (`GroundTruth`):

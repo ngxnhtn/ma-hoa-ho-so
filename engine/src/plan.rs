@@ -47,10 +47,11 @@ pub(crate) fn text_layer(text: &DocumentText, entities: &[LabeledEntity], region
     let mut labels: HashMap<(usize, usize), Vec<&str>> = HashMap::new();
     for e in entities {
         for m in &e.mentions {
+            let Some(label) = e.label.as_deref() else { continue };
             for (i, s) in m.spans.iter().enumerate() {
                 let at = labels.entry((s.page, s.word)).or_default();
                 if i == 0 {
-                    at.push(e.label.as_str());
+                    at.push(label);
                 }
             }
             if m.spans.is_empty()
@@ -59,7 +60,7 @@ pub(crate) fn text_layer(text: &DocumentText, entities: &[LabeledEntity], region
                     p.words.iter().position(|w| w.is_under(&r.rect))
                 })
             {
-                labels.entry((r.page, anchor)).or_default().push(e.label.as_str());
+                labels.entry((r.page, anchor)).or_default().push(label);
             }
         }
     }

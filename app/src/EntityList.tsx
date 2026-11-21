@@ -33,13 +33,13 @@ export function EntityList(p: Props) {
                     title="Giữ lại: không che Thực thể này"
                   />
                   <a href="#" onClick={(ev) => (ev.preventDefault(), p.onGoTo(e.first_page))} style={{ whiteSpace: "nowrap" }}>
-                    {e.label}
+                    {e.label ?? "Giữ lại"}
                   </a>
                   <span style={{ flex: 1 }}>
                     {e.value}
-                    {e.auto && (
-                      <span title="Do nhận diện tự động đề xuất, hãy soát lại" style={{ marginLeft: 4, fontSize: 11, color: "#2563eb" }}>
-                        tự động
+                    {e.suggested && (
+                      <span title="Từ Đề xuất của nhận diện tự động, hãy soát lại" style={{ marginLeft: 4, fontSize: 11, color: "#2563eb" }}>
+                        Đề xuất
                       </span>
                     )}
                   </span>

@@ -44,7 +44,7 @@ export function SelectionPanel(p: Props) {
       <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <h3 style={{ margin: 0, fontSize: 15 }}>Lần nhắc đã chọn</h3>
         <div style={{ fontSize: 13 }}>
-          <b>{e.label}</b> — {e.value} (Lần nhắc {at.index + 1}/{e.mention_count})
+          <b>{e.label ?? "Giữ lại"}</b> — {e.value} (Lần nhắc {at.index + 1}/{e.mention_count})
         </div>
         <button onClick={() => void p.onRemoveMention()}>Bỏ Lần nhắc này (không che chỗ này nữa)</button>
       </section>

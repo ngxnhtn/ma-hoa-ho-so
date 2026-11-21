@@ -1,18 +1,19 @@
-//! Nhận diện tự động bằng luật: đề xuất Thực thể từ văn bản OCR, dựa vào cấu
+//! Nhận diện tự động bằng luật: Đề xuất Thực thể từ văn bản OCR, dựa vào cấu
 //! trúc cố định của phần lý lịch trong bản án, cáo trạng.
 //!
 //! Văn bản được tách thành token (chuỗi chữ/số liền nhau) kèm "dấu ngăn cách"
-//! đứng trước mỗi token (dấu câu, dấu cách, xuống dòng). Nhãn được so trên dạng
-//! chữ thường bỏ dấu, nên chịu được lỗi OCR về dấu ("Mẹ dẻ", "Thâm phán"). Tên
-//! người nhận ra nhờ chữ viết hoa đầu và việc không có dấu câu xen giữa.
+//! đứng trước mỗi token (dấu câu, dấu cách, xuống dòng). Mỗi trường dữ liệu có
+//! một **dấu hiệu** đứng trước ("Nơi cư trú:", "Bố đẻ:", "sinh năm"). Dấu hiệu
+//! được so trên dạng chữ thường bỏ dấu nên chịu được lỗi OCR về dấu ("Mẹ dẻ",
+//! "Thâm phán"); dấu hiệu một chữ trùng tên người ("vợ"/Võ) thì so nguyên dấu.
+//! Tên người nhận ra nhờ chữ viết hoa đầu và việc không có dấu câu xen giữa.
 
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
-use unicode_normalization::UnicodeNormalization;
 
-use crate::search::mention_from_spans;
-use crate::{DocumentText, EntityType, Mention, WordSpan};
+use crate::search::{mention_from_spans, merge_spans};
+use crate::{DocumentText, EntityType, Mention, fold};
 
 /// Một Lần nhắc được đề xuất che, kèm Loại thực thể dự đoán.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,8 +32,9 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
         for i in 0..toks.len() {
             rules_at(&toks, i, &mut found);
         }
-        for (entity_type, range) in resolve(found) {
-            out.push(Suggestion { entity_type, mention: mention_from_spans(text, spans(&toks[range])) });
+        for (entity_type, range) in drop_overlaps(found) {
+            let spans = merge_spans(toks[range].iter().map(|t| (t.page, t.word, t.chars.clone())));
+            out.push(Suggestion { entity_type, mention: mention_from_spans(text, spans) });
         }
     }
     out
@@ -57,6 +59,10 @@ impl Tok {
         self.text.chars().next().is_some_and(char::is_uppercase) && self.text.chars().all(char::is_alphabetic)
     }
 
+    fn is_all_caps(&self) -> bool {
+        self.text.chars().count() > 1 && self.text.chars().all(char::is_uppercase)
+    }
+
     fn digits(&self) -> usize {
         self.text.chars().filter(char::is_ascii_digit).count()
     }
@@ -65,14 +71,25 @@ impl Tok {
         self.text.chars().all(|c| c.is_ascii_digit())
     }
 
+    fn lower(&self) -> String {
+        self.text.to_lowercase()
+    }
+
     /// Không có dấu câu nào ngăn cách với token trước (chỉ dấu cách, xuống dòng).
     fn joined_by_space(&self) -> bool {
         self.sep.chars().all(char::is_whitespace)
     }
 
-    /// Dính liền token trước trong cùng một nhóm số/ký hiệu ("956G2/29B", "29A-123.45").
-    fn glued(&self) -> bool {
-        !self.sep.is_empty() && self.sep.chars().all(|c| matches!(c, '/' | '-' | '.'))
+    fn new_line(&self) -> bool {
+        self.sep.contains('\n')
+    }
+
+    /// Nối với token trước trong một dãy số mà OCR có thể chèn dấu cách
+    /// ("001 090 012 345", "29 A1 - 123.45"). Chỉ qua dòng mới khi dòng trên
+    /// kết thúc bằng dấu nối ("29H1-" xuống dòng "123.45").
+    fn in_number_group(&self) -> bool {
+        let marks: String = self.sep.chars().filter(|c| !c.is_whitespace()).collect();
+        marks.chars().all(|c| matches!(c, '/' | '-' | '.')) && (!self.new_line() || !marks.is_empty())
     }
 }
 
@@ -104,139 +121,90 @@ fn tokens(text: &DocumentText, page: usize) -> Vec<Tok> {
     out
 }
 
-fn fold(s: &str) -> String {
-    s.nfd()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .flat_map(char::to_lowercase)
-        .map(|c| if c == 'đ' { 'd' } else { c })
-        .collect()
-}
+// ---------------------------------------------------------------------------
+// Dấu hiệu
 
-/// Các đoạn ký tự của một dãy token, gộp theo từ OCR.
-fn spans(toks: &[Tok]) -> Vec<WordSpan> {
-    let mut out: Vec<WordSpan> = Vec::new();
-    for t in toks {
-        match out.last_mut() {
-            Some(s) if s.page == t.page && s.word == t.word => s.chars.end = t.chars.end,
-            _ => out.push(WordSpan { page: t.page, word: t.word, chars: t.chars.clone() }),
-        }
-    }
-    out
-}
-
-/// Nhãn `label` (dạng bỏ dấu) bắt đầu ở token `i`; trả về vị trí ngay sau nhãn.
-fn label_at(toks: &[Tok], i: usize, label: &[&str]) -> Option<usize> {
-    let end = i + label.len();
+/// Dấu hiệu `cue` (dạng bỏ dấu) bắt đầu ở token `i`; trả về vị trí ngay sau nó.
+fn cue_at(toks: &[Tok], i: usize, cue: &[&str]) -> Option<usize> {
+    let end = i + cue.len();
     (end <= toks.len()
-        && toks[i..end].iter().zip(label).all(|(t, l)| t.folded == *l)
+        && toks[i..end].iter().zip(cue).all(|(t, c)| t.folded == *c)
         && toks[i + 1..end].iter().all(Tok::joined_by_space))
     .then_some(end)
 }
 
-/// Nhãn đầu tiên trong `labels` khớp ở `i` (nhãn dài hơn nên đặt trước).
-fn any_label_at(toks: &[Tok], i: usize, labels: &[&[&str]]) -> Option<usize> {
-    labels.iter().find_map(|l| label_at(toks, i, l))
+/// Dấu hiệu đầu tiên trong `cues` khớp ở `i` (dấu hiệu dài hơn nên đặt trước).
+fn any_cue_at(toks: &[Tok], i: usize, cues: &[&[&str]]) -> Option<usize> {
+    cues.iter().find_map(|c| cue_at(toks, i, c))
 }
 
-/// Bỏ qua token `skip` (ví dụ "số") đứng ngay sau nhãn.
+/// Có dấu hiệu nào trong `cues` kết thúc ngay trước token `end`.
+fn cue_ends_at(toks: &[Tok], end: usize, cues: &[&[&str]]) -> bool {
+    cues.iter().any(|c| end >= c.len() && cue_at(toks, end - c.len(), c) == Some(end))
+}
+
+/// Ngay sau dấu hiệu là dấu hai chấm (OCR hay đọc thành ";" hoặc ".").
+fn colon_after(toks: &[Tok], end: usize) -> bool {
+    toks.get(end).is_some_and(|t| t.sep.contains([':', ';', '.']))
+}
+
+/// Bỏ qua token `skip` (ví dụ "số") đứng ngay sau dấu hiệu.
 fn skip_word(toks: &[Tok], i: usize, skip: &[&str]) -> usize {
     if toks.get(i).is_some_and(|t| skip.contains(&t.folded.as_str())) { i + 1 } else { i }
 }
 
-// ---------------------------------------------------------------------------
-// Luật
-
-/// Chữ (viết thường, **nguyên dấu**) không bao giờ là một phần tên người. So
-/// nguyên dấu vì bỏ dấu thì trùng tên: "phường"/Phương, "huyện"/Huyền,
-/// "trong"/Trọng, "họ"/Hồ. Cố ý không có chữ trùng tên như "anh", "thành".
-const NOT_NAME: &[&str] = &[
-    "không", "chưa", "có", "ông", "bà", "bị", "tòa", "toà", "viện", "trại", "số", "ngày", "người", "các", "tại",
-    "và", "cháu", "chị", "em", "nay", "thôn", "xã", "huyện", "tỉnh", "phố", "phường", "quận", "địa", "nơi", "tên",
-    "họ", "theo", "trong",
-];
-
-fn is_not_name(t: &Tok) -> bool {
-    NOT_NAME.contains(&t.text.to_lowercase().as_str())
-}
-
-/// Tên người bắt đầu ở `i`: 1–6 chữ viết hoa đầu liền nhau (cho phép xuống dòng).
-fn name_at(toks: &[Tok], i: usize, min: usize) -> Option<Range<usize>> {
-    let mut j = i;
-    while j < toks.len()
-        && j - i < 6
-        && toks[j].is_capitalized()
-        && !is_not_name(&toks[j])
-        && (j == i || toks[j].joined_by_space())
-    {
-        j += 1;
-    }
-    (j - i >= min).then_some(i..j)
-}
-
-/// Kính ngữ "Ông/Bà" đứng trước tên. "Ông" so dạng bỏ dấu vì OCR hay đọc
-/// thành "Ong"; "Bà" phải nguyên dấu vì "Ba" cũng là tên người.
-fn is_honorific(t: &Tok) -> bool {
-    t.folded == "ong" || t.text.to_lowercase() == "bà"
-}
-
-/// Bỏ qua kính ngữ hoặc từ xưng hô viết thường đứng giữa nhãn và tên
-/// ("Mẹ đẻ: bà …", "cho cháu …"). Không bỏ "Anh" viết hoa vì đó có thể là tên.
-fn skip_honorific(toks: &[Tok], i: usize) -> usize {
-    match toks.get(i) {
-        Some(t) if is_honorific(t) || ["cháu", "anh", "chị", "em"].contains(&t.text.as_str()) => i + 1,
-        _ => i,
-    }
-}
-
-/// Nhãn đứng trước tên người (dạng bỏ dấu).
-const NAME_LABELS: &[&[&str]] = &[
+/// Dấu hiệu đứng trước tên người.
+const NAME_CUES: &[&[&str]] = &[
     &["nguoi", "co", "quyen", "loi", "nghia", "vu", "lien", "quan"],
     &["nguoi", "bi", "hai"],
     &["nguoi", "lam", "chung"],
     &["nguoi", "dai", "dien"],
+    &["nguoi", "khoi", "kien"],
+    &["nguoi", "bi", "kien"],
+    &["nguyen", "don"],
+    &["bi", "don"],
     &["ho", "va", "ten"],
     &["ho", "ten"],
     &["bi", "cao"],
+    &["bi", "can"],
     &["bi", "hai"],
     &["luat", "su"],
     &["bo", "de"],
     &["me", "de"],
-    &["vo"],
-    &["chong"],
 ];
 
-const ADDRESS_LABELS: &[&[&str]] = &[
+/// Dấu hiệu một chữ trùng tên người khi bỏ dấu ("vợ"/Võ): so nguyên dấu, cần ":".
+const EXACT_NAME_CUES: &[&str] = &["vợ", "chồng"];
+
+const ADDRESS_CUES: &[&[&str]] = &[
     &["noi", "dang", "ky", "ho", "khau", "thuong", "tru"],
     &["noi", "dang", "ky", "thuong", "tru"],
     &["dang", "ky", "ho", "khau", "thuong", "tru"],
     &["dang", "ky", "thuong", "tru"],
     &["noi", "sinh", "va", "cu", "tru"],
+    &["noi", "o", "hien", "nay"],
+    &["cho", "o", "hien", "nay"],
     &["noi", "cu", "tru"],
     &["noi", "tam", "tru"],
+    &["noi", "dkhktt"],
+    &["noi", "hktt"],
     &["noi", "sinh"],
     &["noi", "o"],
     &["cho", "o"],
+    &["que", "quan"],
     &["dia", "chi"],
     &["tam", "tru"],
     &["thuong", "tru"],
+    &["cu", "tru"],
     &["dkhktt"],
     &["hktt"],
 ];
 
-/// Nhãn địa chỉ không cần dấu hai chấm theo sau.
-const ADDRESS_LABELS_NO_COLON: &[&[&str]] = &[&["cu", "tru", "tai"], &["tru", "tai"]];
+/// Dấu hiệu địa chỉ không cần dấu hai chấm theo sau.
+const ADDRESS_CUES_NO_COLON: &[&[&str]] = &[&["cu", "tru", "tai"], &["tru", "tai"]];
 
-/// Từ có thể mở đầu một địa chỉ viết thường.
-const PLACE_WORDS: &[&str] = &[
-    "thon", "xom", "xa", "so", "to", "ap", "duong", "pho", "phuong", "thi", "tran", "khu", "ban", "lang", "ngo",
-    "ngach", "hem", "huyen", "quan", "tinh", "thanh", "tp", "tt", "tx", "cum", "doi", "khom", "can", "nha", "toa",
-];
-
-/// Chữ viết tắt mà dấu chấm sau nó không kết thúc địa chỉ ("H. Thanh Oai", "TP. Hà Nội").
-const ABBREVIATIONS: &[&str] = &["tp", "tx", "tt", "p", "q", "h", "x", "t"];
-
-/// Nhãn của trường tiếp theo: địa chỉ dừng trước đó.
-const FIELD_LABELS: &[&[&str]] = &[
+/// Trường không phải tên người, không phải địa chỉ.
+const OTHER_FIELD_CUES: &[&[&str]] = &[
     &["quoc", "tich"],
     &["dan", "toc"],
     &["ton", "giao"],
@@ -246,16 +214,37 @@ const FIELD_LABELS: &[&[&str]] = &[
     &["tien", "an"],
     &["tien", "su"],
     &["ten", "goi"],
-    &["bo", "de"],
-    &["me", "de"],
     &["con", "ong"],
     &["con", "ba"],
     &["so", "giam"],
     &["co", "mat"],
     &["vang", "mat"],
+    &["thu", "ky"],
+    &["dai", "dien"],
+    &["hoi", "tham"],
+    &["tham", "phan"],
+    &["kiem", "sat"],
+    &["sinh", "ngay"],
+    &["cccd"],
+    &["cmnd"],
+    &["cmtnd"],
 ];
 
-const ID_LABELS: &[&[&str]] = &[
+/// Tên người, địa chỉ dừng trước dấu hiệu của trường tiếp theo. Dấu hiệu
+/// nhiều chữ chỉ tính khi đứng ở ranh giới (đầu dòng, sau dấu câu), vì giữa câu
+/// chúng có thể trùng chữ thường ("Hà Nội" + "Cư trú" bỏ dấu thành "noi cu tru").
+fn starts_field(toks: &[Tok], i: usize) -> bool {
+    let at_boundary = i == 0 || toks[i].sep.contains(|c: char| c == '\n' || c.is_ascii_punctuation());
+    let matches = |cues: &[&[&str]]| {
+        cues.iter().any(|c| (c.len() == 1 || at_boundary) && cue_at(toks, i, c).is_some())
+    };
+    matches(OTHER_FIELD_CUES)
+        || matches(NAME_CUES)
+        || matches(ADDRESS_CUES)
+        || (EXACT_NAME_CUES.contains(&toks[i].lower().as_str()) && colon_after(toks, i + 1))
+}
+
+const ID_CUES: &[&[&str]] = &[
     &["can", "cuoc", "cong", "dan"],
     &["chung", "minh", "nhan", "dan"],
     &["can", "cuoc"],
@@ -265,17 +254,104 @@ const ID_LABELS: &[&[&str]] = &[
     &["cmtnd"],
 ];
 
-const ACCOUNT_LABELS: &[&[&str]] = &[&["so", "tai", "khoan"], &["tai", "khoan", "so"], &["tai", "khoan"], &["stk"]];
+const ACCOUNT_CUES: &[&[&str]] = &[&["so", "tai", "khoan"], &["tai", "khoan", "so"], &["tai", "khoan"], &["stk"]];
 
-const PLATE_LABELS: &[&[&str]] = &[&["bien", "kiem", "soat"], &["bien", "so"]];
+const PLATE_CUES: &[&[&str]] = &[&["bien", "kiem", "soat"], &["bien", "so"], &["bks"]];
 
-const ORG_LABELS: &[&[&str]] = &[&["doanh", "nghiep", "tu", "nhan"], &["hop", "tac", "xa"], &["cong", "ty"]];
+/// Số đứng sau những dấu hiệu này không phải số điện thoại.
+const NOT_PHONE_CUES: &[&[&str]] = &[&["ma", "so", "thue"], &["ma", "so", "doanh", "nghiep"], &["mst"]];
+
+/// Đơn vị tiền: số đứng trước không phải số điện thoại.
+const CURRENCY: &[&str] = &["dong", "d", "vnd", "usd"];
+
+const ORG_CUES: &[&[&str]] = &[&["doanh", "nghiep", "tu", "nhan"], &["hop", "tac", "xa"], &["cong", "ty"]];
 
 /// Chữ thường được phép nằm trong tên tổ chức.
 const ORG_WORDS: &[&str] = &[
-    "tnhh", "mtv", "co", "phan", "thuong", "mai", "dich", "vu", "xay", "dung", "dau", "tu", "san", "xuat", "va",
-    "nhap", "khau", "van", "tai", "phat", "trien", "cong", "nghe", "mot", "thanh", "vien",
+    "tnhh", "mtv", "co", "phan", "thuong", "mai", "dich", "vu", "xay", "dung", "dau", "tu", "san", "xuat", "nhap",
+    "khau", "van", "tai", "phat", "trien", "cong", "nghe", "mot", "thanh", "vien",
 ];
+
+/// Chữ (viết thường, **nguyên dấu**) không bao giờ là một phần tên người. So
+/// nguyên dấu vì bỏ dấu thì trùng tên: "phường"/Phương, "huyện"/Huyền,
+/// "trong"/Trọng, "họ"/Hồ. Cố ý không có chữ trùng tên như "anh", "thành".
+const NOT_NAME: &[&str] = &[
+    "không", "chưa", "có", "ông", "bà", "bị", "tòa", "toà", "viện", "trại", "số", "ngày", "người", "các", "tại",
+    "và", "cháu", "chị", "em", "nay", "thôn", "xã", "huyện", "tỉnh", "phố", "phường", "quận", "địa", "nơi", "tên",
+    "họ", "theo", "trong", "rịa",
+];
+
+/// Từ có thể mở đầu một địa chỉ viết thường.
+const PLACE_WORDS: &[&str] = &[
+    "thon", "xom", "xa", "so", "to", "ap", "duong", "pho", "phuong", "thi", "tran", "khu", "ban", "lang", "ngo",
+    "ngach", "hem", "huyen", "quan", "tinh", "thanh", "tp", "tt", "tx", "cum", "doi", "khom", "can", "nha", "toa",
+    "phong", "lo", "tang", "chung", "kiot",
+];
+
+/// Chữ viết tắt mà dấu chấm sau nó không kết thúc địa chỉ ("H. Thanh Oai", "TP. Hà Nội").
+const ABBREVIATIONS: &[&str] = &["tp", "tx", "tt", "p", "q", "h", "x", "t"];
+
+// ---------------------------------------------------------------------------
+// Luật
+
+fn is_not_name(t: &Tok) -> bool {
+    NOT_NAME.contains(&t.lower().as_str())
+}
+
+/// Kính ngữ "Ông/Bà" đứng trước tên. "Ông" so dạng bỏ dấu vì OCR hay đọc
+/// thành "Ong"; "Bà" phải nguyên dấu vì "Ba" cũng là tên người.
+fn is_honorific(t: &Tok) -> bool {
+    t.folded == "ong" || t.lower() == "bà"
+}
+
+/// Bỏ qua kính ngữ hoặc từ xưng hô viết thường đứng giữa dấu hiệu và tên
+/// ("Mẹ đẻ: bà …", "cho cháu …"). Không bỏ "Anh" viết hoa vì đó có thể là tên.
+fn skip_honorific(toks: &[Tok], i: usize) -> usize {
+    match toks.get(i) {
+        Some(t) if is_honorific(t) || ["cháu", "anh", "chị", "em"].contains(&t.text.as_str()) => i + 1,
+        _ => i,
+    }
+}
+
+/// Một chữ có thể là một phần tên người đứng ở vị trí `j` của tên bắt đầu ở `i`.
+fn continues_name(toks: &[Tok], i: usize, j: usize) -> bool {
+    let t = &toks[j];
+    t.is_capitalized() && !is_not_name(t) && (j == i || (t.joined_by_space() && !starts_field(toks, j)))
+}
+
+/// Tên người bắt đầu ở `i`: 2–6 chữ viết hoa đầu liền nhau (cho phép xuống
+/// dòng), dừng trước dấu hiệu của trường khác ("Thư ký", "CMND"…).
+fn name_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
+    let mut j = i;
+    while j < toks.len() && j - i < 6 && continues_name(toks, i, j) {
+        j += 1;
+    }
+    (j - i >= 2).then_some(i..j)
+}
+
+/// Tên đứng ngay trước token `i` ("Nguyễn Văn A, sinh năm"): cho phép tên một
+/// chữ, nhưng không nhận giá trị của trường khác ("Giới tính: Nam, sinh năm").
+fn name_before(toks: &[Tok], i: usize) -> Option<Range<usize>> {
+    let mut start = i;
+    while start > 0 && i - start < 6 {
+        let t = &toks[start - 1];
+        if !t.is_capitalized() || is_not_name(t) || (start < i && !toks[start].joined_by_space()) {
+            break;
+        }
+        start -= 1;
+    }
+    if start == i || (toks[start].sep.contains(':') && cue_ends_at(toks, start, OTHER_FIELD_CUES)) {
+        return None;
+    }
+    Some(start..i)
+}
+
+/// "sinh" là đầu dấu hiệu ngày sinh, không phải một phần từ khác ("phát sinh",
+/// "học sinh"): đứng đầu dòng, sau dấu câu, hoặc ngay sau một tên.
+fn birth_cue_start(toks: &[Tok], i: usize) -> bool {
+    let t = &toks[i];
+    i == 0 || t.sep.contains([',', ';', ':', '(', '\n']) || toks[i - 1].is_capitalized()
+}
 
 fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>) {
     use EntityType::*;
@@ -283,23 +359,27 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
 
     // Người: "Ông/Bà" + tên.
     if is_honorific(t)
-        && let Some(r) = name_at(toks, i + 1, 2)
+        && let Some(r) = name_at(toks, i + 1)
     {
         found.push((Person, r));
     }
-    // Người: nhãn ("Bị cáo:", "Mẹ đẻ:"…) + (kính ngữ) + tên.
-    if let Some(j) = any_label_at(toks, i, NAME_LABELS)
-        && let Some(r) = name_at(toks, skip_honorific(toks, j), 2)
+    // Người: dấu hiệu ("Bị cáo:", "Mẹ đẻ:", "Vợ:"…) + (kính ngữ) + tên.
+    let name_cue = any_cue_at(toks, i, NAME_CUES)
+        .or_else(|| (EXACT_NAME_CUES.contains(&t.lower().as_str()) && colon_after(toks, i + 1)).then_some(i + 1));
+    if let Some(j) = name_cue
+        && let Some(r) = name_at(toks, skip_honorific(toks, j))
     {
         found.push((Person, r));
     }
-    // Người: mục đánh số đầu dòng "1/ Tên".
+    // Người: mục đánh số đầu dòng "1/ Tên, …" (không nhận đề mục viết hoa "1. VỀ TỘI DANH").
     if t.is_number()
         && t.text.len() <= 2
-        && (i == 0 || t.sep.contains('\n'))
+        && (i == 0 || t.new_line())
         && let Some(next) = toks.get(i + 1)
         && matches!(next.sep.trim(), "/" | "." | ")")
-        && let Some(r) = name_at(toks, i + 1, 2)
+        && let Some(r) = name_at(toks, i + 1)
+        && toks.get(r.end).is_some_and(|after| after.sep.contains([',', '(']))
+        && !toks[r.clone()].iter().all(Tok::is_all_caps)
     {
         found.push((Person, r));
     }
@@ -312,78 +392,76 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
         found.push((Person, r));
     }
 
-    // Ngày sinh: "sinh năm 1986" (+ nơi sinh "tại …"), "sinh ngày / ngày sinh dd/mm/yyyy".
-    if label_at(toks, i, &["sinh", "nam"]).is_some()
-        && toks.get(i + 2).is_some_and(|y| y.is_number() && y.text.len() == 4)
-    {
-        found.push((BirthDate, i + 2..i + 3));
-        if toks.get(i + 3).is_some_and(|n| n.folded == "tai" && n.joined_by_space())
-            && let Some(r) = address_at(toks, i + 4)
+    // Ngày sinh: "sinh năm 1986", "sinh ngày / ngày sinh dd/mm/yyyy hoặc dd tháng mm năm yyyy";
+    // kèm nơi sinh "tại …" ngay sau.
+    let birth = if t.folded == "sinh" && birth_cue_start(toks, i) {
+        match toks.get(i + 1).map(|n| n.folded.as_str()) {
+            Some("nam") => toks.get(i + 2).filter(|y| y.is_number() && y.text.len() == 4).map(|_| i + 2..i + 3),
+            Some("ngay") => date_at(toks, i + 2),
+            _ => None,
+        }
+    } else if cue_at(toks, i, &["ngay", "sinh"]).is_some() && birth_cue_start(toks, i) {
+        date_at(toks, i + 2)
+    } else {
+        None
+    };
+    if let Some(r) = birth {
+        let place = r.end;
+        found.push((BirthDate, r));
+        if toks.get(place).is_some_and(|n| n.folded == "tai" && n.joined_by_space())
+            && let Some(a) = address_at(toks, place + 1)
         {
-            found.push((Address, r));
+            found.push((Address, a));
         }
     }
-    if let Some(j) = any_label_at(toks, i, &[&["sinh", "ngay"], &["ngay", "sinh"]])
-        && let Some(r) = number_at(toks, j, 4)
-    {
-        found.push((BirthDate, r));
-    }
 
-    // Địa chỉ: nhãn + ":" + cụm địa chỉ.
-    if let Some(j) = any_label_at(toks, i, ADDRESS_LABELS)
-        && toks.get(j).is_some_and(|n| n.sep.contains(':'))
+    // Địa chỉ: dấu hiệu + ":" + cụm địa chỉ.
+    if let Some(j) = any_cue_at(toks, i, ADDRESS_CUES)
+        && colon_after(toks, j)
         && let Some(r) = address_at(toks, j)
     {
         found.push((Address, r));
     }
-    if let Some(j) = any_label_at(toks, i, ADDRESS_LABELS_NO_COLON)
+    if let Some(j) = any_cue_at(toks, i, ADDRESS_CUES_NO_COLON)
         && let Some(r) = address_at(toks, j)
     {
         found.push((Address, r));
     }
 
     // Giấy tờ: số giam, CCCD/CMND/hộ chiếu.
-    if let Some(j) = label_at(toks, i, &["so", "giam"])
-        && let Some(r) = number_at(toks, j, 2)
+    if let Some(j) = cue_at(toks, i, &["so", "giam"])
+        && let Some(r) = number_at(toks, j, 2, 20)
     {
         found.push((IdNumber, r));
     }
-    if let Some(j) = any_label_at(toks, i, ID_LABELS)
-        && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6)
+    if let Some(j) = any_cue_at(toks, i, ID_CUES)
+        && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 12)
     {
         found.push((IdNumber, r));
     }
 
     // Tài khoản, biển số.
-    if let Some(j) = any_label_at(toks, i, ACCOUNT_LABELS)
-        && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6)
+    if let Some(j) = any_cue_at(toks, i, ACCOUNT_CUES)
+        && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 20)
     {
         found.push((BankAccount, r));
     }
-    if let Some(j) = any_label_at(toks, i, PLATE_LABELS)
+    if let Some(j) = any_cue_at(toks, i, PLATE_CUES)
         && let Some(r) = plate_at(toks, skip_word(toks, j, &["xe"]))
     {
         found.push((LicensePlate, r));
     }
 
     // Tổ chức: "Công ty/Doanh nghiệp tư nhân/Hợp tác xã" + tên.
-    if let Some(j) = any_label_at(toks, i, ORG_LABELS) {
-        let mut k = j;
-        while k < toks.len()
-            && toks[k].joined_by_space()
-            && (toks[k].is_capitalized()
-                || toks[k].text.chars().all(char::is_uppercase)
-                || ORG_WORDS.contains(&toks[k].folded.as_str()))
-        {
-            k += 1;
-        }
-        if toks[j..k].iter().any(Tok::is_capitalized) {
-            found.push((Organization, i..k));
-        }
+    if let Some(j) = any_cue_at(toks, i, ORG_CUES)
+        && let Some(r) = organization_at(toks, i, j)
+    {
+        found.push((Organization, r));
     }
 
-    // Liên lạc: số điện thoại, email (không cần nhãn).
-    if (i == 0 || !toks[i].glued())
+    // Liên lạc: số điện thoại, email (không cần dấu hiệu).
+    if (i == 0 || !t.in_number_group() || toks[i - 1].digits() == 0)
+        && !cue_ends_at(toks, i, NOT_PHONE_CUES)
         && let Some(r) = phone_at(toks, i)
     {
         found.push((Contact, r));
@@ -395,40 +473,45 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<(EntityType, Range<usize>)>)
     }
 }
 
-/// Tên đứng ngay trước token `i` ("Nguyễn Văn A, sinh năm"): cho phép tên một chữ.
-fn name_before(toks: &[Tok], i: usize) -> Option<Range<usize>> {
-    let mut start = i;
-    while start > 0
-        && i - start < 6
-        && toks[start - 1].is_capitalized()
-        && !is_not_name(&toks[start - 1])
-        && (start == i || toks[start].joined_by_space())
-    {
-        start -= 1;
+/// Ngày tháng năm bắt đầu ở `i`: "05/06/2001", "05 /06/ 2001", "05 tháng 06
+/// năm 2001", hoặc chỉ một năm.
+fn date_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
+    let first = toks.get(i)?;
+    if !first.is_number() {
+        return None;
     }
-    (start < i).then_some(start..i)
+    if toks.get(i + 1).is_some_and(|t| t.folded == "thang")
+        && toks.get(i + 2).is_some_and(Tok::is_number)
+        && toks.get(i + 3).is_some_and(|t| t.folded == "nam")
+        && toks.get(i + 4).is_some_and(Tok::is_number)
+    {
+        return Some(i..i + 5);
+    }
+    let mut k = i + 1;
+    while k < toks.len() && k - i < 3 && toks[k].is_number() && matches!(toks[k].sep.trim(), "/" | "-" | ".") {
+        k += 1;
+    }
+    (k - i == 3 || first.text.len() == 4).then_some(i..k)
 }
 
-/// Cụm địa chỉ bắt đầu ở `i`, tới dấu ";", hết câu, nhãn trường tiếp theo,
-/// hoặc mục mới đầu dòng.
+/// Cụm địa chỉ bắt đầu ở `i`, tới dấu ";", hết câu, dấu hiệu trường tiếp
+/// theo, hoặc mục mới đầu dòng.
 fn address_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     let first = toks.get(i)?;
-    if !(first.is_capitalized() || first.is_number() || PLACE_WORDS.contains(&first.folded.as_str())) {
+    if !(first.is_capitalized() || first.digits() > 0 || PLACE_WORDS.contains(&first.folded.as_str())) {
         return None;
     }
     let mut depth = 0i32;
     let mut k = i;
     while k < toks.len() && k - i < 40 {
-        let t = &toks[k];
         if k > i {
-            let s = &t.sep;
+            let s = &toks[k].sep;
             let after_abbreviation = ABBREVIATIONS.contains(&toks[k - 1].folded.as_str());
+            // Dấu chấm kết thúc câu khi có dấu cách theo sau; "B2.05" thì không.
+            let sentence_end = s.contains('.') && s.contains(char::is_whitespace) && !after_abbreviation;
             let new_item = s.contains('\n') && s.trim_start().starts_with(['-', '+', '*']);
             depth += s.matches('(').count() as i32 - s.matches(')').count() as i32;
-            if s.contains(';') || s.contains(':') || depth < 0 || new_item || (s.contains('.') && !after_abbreviation) {
-                break;
-            }
-            if any_label_at(toks, k, FIELD_LABELS).is_some() {
+            if s.contains(';') || s.contains(':') || depth < 0 || new_item || sentence_end || starts_field(toks, k) {
                 break;
             }
         }
@@ -437,43 +520,65 @@ fn address_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     Some(i..k)
 }
 
-/// Nhóm số/ký hiệu dính liền bắt đầu ở `i` ("956G2/29B", "05/06/2001"), có ít
-/// nhất `min_digits` chữ số.
-fn number_at(toks: &[Tok], i: usize, min_digits: usize) -> Option<Range<usize>> {
+/// Dãy số sau dấu hiệu ("956G2/29B", "001 090 012 345"): có ít nhất
+/// `min_digits` và không quá `max_digits` chữ số.
+fn number_at(toks: &[Tok], i: usize, min_digits: usize, max_digits: usize) -> Option<Range<usize>> {
     let first = toks.get(i)?;
     if first.digits() == 0 {
         return None;
     }
+    let mut digits = first.digits();
     let mut k = i + 1;
-    while k < toks.len() && toks[k].glued() && toks[k].digits() > 0 {
+    while k < toks.len()
+        && toks[k].in_number_group()
+        && toks[k].digits() > 0
+        && digits + toks[k].digits() <= max_digits
+    {
+        digits += toks[k].digits();
         k += 1;
     }
-    (toks[i..k].iter().map(Tok::digits).sum::<usize>() >= min_digits).then_some(i..k)
+    (digits >= min_digits).then_some(i..k)
 }
 
-/// Biển số sau nhãn: các nhóm chữ/số ngăn bởi "-" hoặc "." (OCR hay chèn dấu
-/// cách quanh dấu gạch: "29H1 - 123.45"), tối đa 4 nhóm, có cả chữ lẫn số.
+/// Biển số sau dấu hiệu: tối đa 5 nhóm chữ/số ("29 A1 - 123.45"), có cả chữ lẫn số.
 fn plate_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     let first = toks.get(i)?;
     if first.digits() == 0 {
         return None;
     }
     let mut k = i + 1;
-    while k < toks.len() && k - i < 4 && toks[k].digits() > 0 && matches!(toks[k].sep.trim(), "-" | "." | "-.") {
+    while k < toks.len() && k - i < 5 && toks[k].in_number_group() {
+        let t = &toks[k];
+        // Nhóm chữ thuần (không số) chỉ nhận khi ngắn như "A", "LD".
+        if t.digits() == 0 && !(t.text.len() <= 2 && t.text.chars().all(char::is_uppercase)) {
+            break;
+        }
         k += 1;
     }
     let has_letter = toks[i..k].iter().any(|t| t.text.chars().any(char::is_alphabetic));
     (has_letter && toks[i..k].iter().map(Tok::digits).sum::<usize>() >= 3).then_some(i..k)
 }
 
-/// Số điện thoại: 10 chữ số bắt đầu bằng 0, hoặc 11 chữ số bắt đầu bằng 84
-/// (có thể chia nhóm bằng dấu chấm/gạch).
+/// Số điện thoại: 10 chữ số bắt đầu bằng 0, hoặc 11 chữ số bắt đầu bằng 84;
+/// có thể chia nhóm bằng dấu chấm, gạch, dấu cách. Không nhận số tiền.
 fn phone_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
-    let r = number_at(toks, i, 10)?;
-    let digits: String = toks[r.clone()].iter().map(|t| t.text.as_str()).collect();
-    let ok = toks[r.clone()].iter().all(Tok::is_number)
-        && ((digits.len() == 10 && digits.starts_with('0')) || (digits.len() == 11 && digits.starts_with("84")));
-    ok.then_some(r)
+    let first = toks.get(i)?;
+    if !first.is_number() || !(first.text.starts_with('0') || first.text.starts_with("84")) {
+        return None;
+    }
+    let mut digits = first.text.clone();
+    let mut k = i + 1;
+    while k < toks.len()
+        && toks[k].is_number()
+        && toks[k].in_number_group()
+        && digits.len() + toks[k].text.len() <= 11
+    {
+        digits.push_str(&toks[k].text);
+        k += 1;
+    }
+    let shape = (digits.len() == 10 && digits.starts_with('0')) || (digits.len() == 11 && digits.starts_with("84"));
+    let money = toks.get(k).is_some_and(|n| CURRENCY.contains(&n.folded.as_str()));
+    (shape && !money).then_some(i..k)
 }
 
 /// Email: cả từ OCR có chứa "@".
@@ -484,8 +589,30 @@ fn email_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     (has_at && end - i >= 3).then_some(i..end)
 }
 
-/// Bỏ các đề xuất chồng nhau: giữ đề xuất bắt đầu sớm hơn, rồi dài hơn.
-fn resolve(mut found: Vec<(EntityType, Range<usize>)>) -> Vec<(EntityType, Range<usize>)> {
+/// Tên tổ chức sau dấu hiệu (kể cả dấu hiệu): chữ viết hoa, chữ thường quen
+/// thuộc ("thương mại"), "&", "và" nối hai phần tên, "Số 1".
+fn organization_at(toks: &[Tok], cue_start: usize, j: usize) -> Option<Range<usize>> {
+    let mut k = j;
+    while k < toks.len() {
+        let t = &toks[k];
+        let sep_ok = t.joined_by_space() || t.sep.trim() == "&";
+        let word_ok = t.is_capitalized()
+            || t.text.chars().all(char::is_uppercase)
+            || ORG_WORDS.contains(&t.folded.as_str())
+            || (t.is_number() && k > 0 && toks[k - 1].folded == "so")
+            || (t.folded == "va"
+                && toks.get(k + 1).is_some_and(Tok::is_capitalized)
+                && any_cue_at(toks, k + 1, ORG_CUES).is_none());
+        if !(sep_ok && word_ok) {
+            break;
+        }
+        k += 1;
+    }
+    toks[j..k].iter().any(Tok::is_capitalized).then_some(cue_start..k)
+}
+
+/// Bỏ các Đề xuất chồng nhau: giữ Đề xuất bắt đầu sớm hơn, rồi dài hơn.
+fn drop_overlaps(mut found: Vec<(EntityType, Range<usize>)>) -> Vec<(EntityType, Range<usize>)> {
     found.sort_by_key(|(_, r)| (r.start, std::cmp::Reverse(r.end)));
     let mut out: Vec<(EntityType, Range<usize>)> = Vec::new();
     for (t, r) in found {

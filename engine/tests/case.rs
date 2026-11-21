@@ -11,7 +11,7 @@ fn doc(lines: &[&str]) -> DocumentText {
 }
 
 fn labels(case: &Case) -> Vec<(String, String, usize)> {
-    case.entities().into_iter().map(|e| (e.label, e.value, e.mentions.len())).collect()
+    case.entities().into_iter().map(|e| (e.label.unwrap_or_default(), e.value, e.mentions.len())).collect()
 }
 
 #[test]

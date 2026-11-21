@@ -10,7 +10,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{DocumentText, Rect, RedactionRegion};
+use crate::{DocumentText, Rect, RedactionRegion, fold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SearchOptions {
@@ -120,17 +120,8 @@ fn tokens(s: &str) -> impl Iterator<Item = (Range<usize>, String)> + '_ {
 }
 
 fn normalize(token: &str, opts: SearchOptions) -> String {
-    let lower: String = token.nfc().flat_map(char::to_lowercase).collect();
-    let folded: String = if opts.ignore_diacritics {
-        lower
-            .nfd()
-            .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-            .map(|c| if c == 'đ' { 'd' } else { c })
-            .nfc()
-            .collect()
-    } else {
-        lower
-    };
+    let folded: String =
+        if opts.ignore_diacritics { fold(token) } else { token.nfc().flat_map(char::to_lowercase).collect() };
     if opts.ocr_tolerant {
         folded
             .chars()
@@ -202,15 +193,19 @@ fn levenshtein(a: &str, b: &str) -> usize {
 }
 
 fn mention(doc: &DocumentText, window: &[Token]) -> Mention {
-    // Gộp các token cùng một từ thành một đoạn.
+    mention_from_spans(doc, merge_spans(window.iter().map(|t| (t.page, t.word, t.chars.clone()))))
+}
+
+/// Gộp các khoảng ký tự liên tiếp thuộc cùng một từ OCR thành một đoạn.
+pub(crate) fn merge_spans(parts: impl Iterator<Item = (usize, usize, Range<usize>)>) -> Vec<WordSpan> {
     let mut spans: Vec<WordSpan> = Vec::new();
-    for t in window {
+    for (page, word, chars) in parts {
         match spans.last_mut() {
-            Some(s) if s.page == t.page && s.word == t.word => s.chars.end = t.chars.end,
-            _ => spans.push(WordSpan { page: t.page, word: t.word, chars: t.chars.clone() }),
+            Some(s) if s.page == page && s.word == word => s.chars.end = chars.end,
+            _ => spans.push(WordSpan { page, word, chars }),
         }
     }
-    mention_from_spans(doc, spans)
+    spans
 }
 
 /// Dựng Lần nhắc từ các đoạn ký tự: chữ và Vùng che đều lấy từ văn bản OCR,

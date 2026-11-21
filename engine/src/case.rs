@@ -40,6 +40,12 @@ impl EntityType {
         Self::Organization,
     ];
 
+    /// Hai Đề xuất cùng chữ của Loại này là cùng một Thực thể. Không đúng với
+    /// Ngày sinh: hai người khác nhau có thể cùng năm sinh.
+    pub fn groups_identical_values(self) -> bool {
+        self != Self::BirthDate
+    }
+
     pub fn label_prefix(self) -> &'static str {
         match self {
             Self::Person => "Người",
@@ -76,9 +82,10 @@ pub struct LabeledEntity {
     pub entity_type: EntityType,
     /// Giữ lại: không che, không chiếm số Nhãn.
     pub kept: bool,
-    /// Do nhận diện tự động tạo ra (người dùng nên soát lại).
-    pub auto: bool,
-    pub label: String,
+    /// Sinh ra từ Đề xuất của nhận diện tự động (người dùng nên soát lại).
+    pub suggested: bool,
+    /// `None` khi Giữ lại: Thực thể không bị che thì không có Nhãn.
+    pub label: Option<String>,
     /// Giá trị gốc (cho Bảng đối chiếu).
     pub value: String,
     /// Theo thứ tự đọc.
@@ -98,7 +105,7 @@ struct Entity {
     entity_type: EntityType,
     value: String,
     kept: bool,
-    auto: bool,
+    origin: Origin,
     /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
 }
@@ -106,6 +113,13 @@ struct Entity {
 /// Khoá so giá trị khi gộp Đề xuất: chữ thường, khoảng trắng gọn.
 fn value_key(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Thực thể do người dùng tạo hay sinh ra từ Đề xuất.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    User,
+    Suggestion,
 }
 
 /// Vị trí trong thứ tự đọc: (trang, chỉ số từ, ký tự).
@@ -153,7 +167,7 @@ impl Case {
                 })
                 .collect();
             if !mentions.is_empty() {
-                case.insert(e.entity_type, e.value.clone(), mentions, false);
+                case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
             }
         }
         case
@@ -172,26 +186,37 @@ impl Case {
         }
     }
 
-    /// Biến Đề xuất thành Thực thể tự động (bị che theo mặc định). Đề xuất cùng
-    /// Loại và cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể;
-    /// Đề xuất trùng chỗ với Lần nhắc đã có thì bỏ. Trả về số Thực thể tạo mới.
-    pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) -> usize {
+    /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Loại và
+    /// cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể, trừ Ngày
+    /// sinh: hai người cùng năm sinh là hai Thực thể. Đề xuất trùng chỗ với Lần
+    /// nhắc đã có thì bỏ.
+    pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
         let mut groups: Vec<(EntityType, String, Vec<Mention>)> = Vec::new();
         for s in suggestions {
             if self.entities.iter().any(|e| e.mentions.iter().any(|m| self.same_place(m, &s.mention))) {
                 continue;
             }
             let key = value_key(&s.mention.text);
-            match groups.iter_mut().find(|(t, v, _)| *t == s.entity_type && value_key(v) == key) {
+            let same = |(t, v, _): &&mut (EntityType, String, Vec<Mention>)| {
+                *t == s.entity_type && s.entity_type.groups_identical_values() && value_key(v) == key
+            };
+            match groups.iter_mut().find(same) {
                 Some((_, _, mentions)) => mentions.push(s.mention),
                 None => groups.push((s.entity_type, s.mention.text.clone(), vec![s.mention])),
             }
         }
-        let created = groups.len();
         for (entity_type, value, mentions) in groups {
-            self.insert(entity_type, value, mentions, true);
+            self.insert(entity_type, value, mentions, Origin::Suggestion);
         }
-        created
+    }
+
+    /// Vùng che của các Lần nhắc thuộc Thực thể Giữ lại (để đánh dấu khi Duyệt, không che).
+    pub fn kept_regions(&self) -> Vec<RedactionRegion> {
+        self.entities
+            .iter()
+            .filter(|e| e.kept)
+            .flat_map(|e| e.mentions.iter().flat_map(|m| m.regions.iter().copied()))
+            .collect()
     }
 
     /// Bật/tắt Giữ lại cho một Thực thể.
@@ -277,18 +302,15 @@ impl Case {
         ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
-            let prefix = e.entity_type.label_prefix();
-            let label = if e.kept {
-                format!("{prefix} (giữ lại)")
-            } else {
+            let label = (!e.kept).then(|| {
                 let n = out.iter().filter(|o| o.entity_type == e.entity_type && !o.kept).count() + 1;
-                format!("{prefix} #{n}")
-            };
+                format!("{} #{n}", e.entity_type.label_prefix())
+            });
             out.push(LabeledEntity {
                 id: e.id,
                 entity_type: e.entity_type,
                 kept: e.kept,
-                auto: e.auto,
+                suggested: e.origin == Origin::Suggestion,
                 label,
                 value: e.value.clone(),
                 mentions: e.mentions.clone(),
@@ -304,14 +326,15 @@ impl Case {
         let entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
         let mut regions = Vec::new();
         for e in &entities {
+            let Some(text) = &e.label else { continue };
             for (index, m) in e.mentions.iter().enumerate() {
                 for r in &m.regions {
                     let Some(page) = self.text.pages.get(r.page) else { continue };
                     let padded = r.rect.inflated(MENTION_PADDING_PT, page.width_pt, page.height_pt);
-                    let rect = label::fit(&padded, &e.label, page.width_pt);
+                    let rect = label::fit(&padded, text, page.width_pt);
                     regions.push(LabeledRegion {
                         region: RedactionRegion { page: r.page, rect },
-                        label: Some(e.label.clone()),
+                        label: Some(text.clone()),
                         mention: Some(MentionRef { entity: e.id, index }),
                     });
                 }
@@ -328,7 +351,7 @@ impl Case {
                 self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))?
             }
             Target::New { entity_type, value } => {
-                self.insert(entity_type, value, Vec::new(), false);
+                self.insert(entity_type, value, Vec::new(), Origin::User);
                 self.entities.len() - 1
             }
         };
@@ -342,11 +365,11 @@ impl Case {
         Ok(id)
     }
 
-    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, auto: bool) -> EntityId {
+    fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, origin: Origin) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         mentions.sort_by_key(|m| self.position(m));
-        self.entities.push(Entity { id, entity_type, value, kept: false, auto, mentions });
+        self.entities.push(Entity { id, entity_type, value, kept: false, origin, mentions });
         id
     }
 

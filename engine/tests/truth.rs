@@ -16,7 +16,7 @@ fn over_word(d: &DocumentText, line: u32, word_in_line: usize) -> RedactionRegio
 }
 
 fn summary(case: &Case) -> Vec<(String, String, usize)> {
-    case.entities().into_iter().map(|e| (e.label, e.value, e.mentions.len())).collect()
+    case.entities().into_iter().map(|e| (e.label.unwrap_or_default(), e.value, e.mentions.len())).collect()
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn a_hand_drawn_region_can_be_attached_to_a_new_entity() {
     case.add_region(target, lia).unwrap();
 
     let e = &case.entities()[0];
-    assert_eq!((e.label.as_str(), e.mentions[0].regions.as_slice()), ("Địa chỉ #1", &[lia][..]));
+    assert_eq!((e.label.as_deref(), e.mentions[0].regions.as_slice()), (Some("Địa chỉ #1"), &[lia][..]));
     assert_eq!(e.mentions[0].text, "LIA", "chữ OCR nằm dưới Vùng che, để người Duyệt nhận ra");
     let plan = case.redaction_plan(&[]);
     assert_eq!(plan.regions[0].label.as_deref(), Some("Địa chỉ #1"));

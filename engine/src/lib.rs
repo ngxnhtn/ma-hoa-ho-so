@@ -26,7 +26,7 @@ pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use search::{Mention, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
-pub use text::{DocumentText, PageText, Rect, Word};
+pub use text::{DocumentText, PageText, Rect, Word, fold};
 pub use truth::{GroundTruth, TruthEntity, ground_truth_path};
 pub use verify::{Leak, LeakPlace};
 

@@ -63,9 +63,10 @@ export interface EntityView {
   entity_type: EntityType;
   /** Giữ lại: không che, không chiếm số Nhãn. */
   kept: boolean;
-  /** Do nhận diện tự động tạo ra. */
-  auto: boolean;
-  label: string;
+  /** Sinh ra từ Đề xuất của nhận diện tự động. */
+  suggested: boolean;
+  /** `null` khi Giữ lại. */
+  label: string | null;
   value: string;
   mention_count: number;
   first_page: number;
@@ -87,8 +88,8 @@ export interface LabeledRegion {
 export interface CaseView {
   entities: EntityView[];
   regions: LabeledRegion[];
-  /** Vùng che của Thực thể Giữ lại: chỉ đánh dấu, không che. */
-  kept: RedactionRegion[];
+  /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
+  kept_regions: RedactionRegion[];
 }
 
 export interface OpenedDocument {
@@ -96,7 +97,9 @@ export interface OpenedDocument {
   pages: PageInfo[];
 }
 
-export const openDocument = (path: string) => invoke<OpenedDocument>("open_document", { path });
+/** `suggest`: tự biến Đề xuất thành Thực thể khi OCR xong. */
+export const openDocument = (path: string, suggest: boolean) =>
+  invoke<OpenedDocument>("open_document", { path, suggest });
 
 export async function renderPage(index: number, dpi: number): Promise<string> {
   const png = await invoke<ArrayBuffer>("render_page", { index, dpi });

@@ -35,7 +35,8 @@ type Ocr =
   | { state: "done" }
   | { state: "failed"; error: string };
 
-const EMPTY_CASE: CaseView = { entities: [], regions: [], kept: [] };
+const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [] };
+const SUGGEST_KEY = "tu-de-xuat-khi-mo";
 
 export function App() {
   const [path, setPath] = useState<string | null>(null);
@@ -53,6 +54,8 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
+  /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
+  const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
   const generation = useRef(0);
   /**
    * Trạng thái OCR mới nhất theo từng lượt mở Tài liệu. Sự kiện có thể đến
@@ -136,7 +139,7 @@ export function App() {
     const picked = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (!picked) return;
     try {
-      const opened = await openDocument(picked);
+      const opened = await openDocument(picked, autoSuggest);
       generation.current = opened.generation;
       const early = ocrByGeneration.current.get(opened.generation);
       setPath(picked);
@@ -195,6 +198,17 @@ export function App() {
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "system-ui, sans-serif" }}>
       <header style={{ display: "flex", gap: 8, alignItems: "center", padding: 8, borderBottom: "1px solid #ddd" }}>
         <button onClick={onOpen}>Mở Tài liệu…</button>
+        <label title="Tắt khi đánh dấu Dữ liệu chuẩn" style={{ fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={autoSuggest}
+            onChange={(e) => {
+              setAutoSuggest(e.target.checked);
+              localStorage.setItem(SUGGEST_KEY, e.target.checked ? "on" : "off");
+            }}
+          />{" "}
+          Tự đề xuất khi mở
+        </label>
         <button onClick={onExport} disabled={!path || ocrRunning} title={ocrRunning ? "Chờ OCR xong" : undefined}>
           Xuất Bản đã che…
         </button>
@@ -234,7 +248,7 @@ export function App() {
                 regions={onPage}
                 entityRegions={caseState.regions.filter((r) => r.region.page === page)}
                 hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
-                keptRegions={caseState.kept.filter((r) => r.page === page)}
+                keptRegions={caseState.kept_regions.filter((r) => r.page === page)}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}

@@ -79,7 +79,7 @@ export function TargetPicker(p: Props) {
           </option>
           {p.entities.map((e) => (
             <option key={e.id} value={e.id}>
-              {e.label} — {e.value}
+              {e.label ?? "Giữ lại"} — {e.value}
             </option>
           ))}
         </select>

@@ -54,7 +54,10 @@ export function SearchPanel(p: Props) {
       else n.add(i);
       return n;
     });
-  const labelOf = (id: EntityId | null) => p.entities.find((e) => e.id === id)?.label ?? "Thực thể khác";
+  const labelOf = (id: EntityId | null) => {
+    const e = p.entities.find((x) => x.id === id);
+    return e ? (e.label ?? `${e.value} (Giữ lại)`) : "Thực thể khác";
+  };
   const free = freeIndices(results);
 
   return (

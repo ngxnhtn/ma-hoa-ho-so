@@ -214,3 +214,146 @@ fn a_licence_plate_split_by_spaces_around_the_dash_is_caught_whole() {
 
     assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
 }
+
+// --- Các trường hợp từ review ---
+
+#[test]
+fn a_name_at_a_line_end_does_not_swallow_the_label_starting_the_next_line() {
+    let f = found(&[
+        "Hội thẩm: Ông Nguyễn Văn Hùng",
+        "Thư ký phiên tòa: Bà Lê Thị Mai",
+        "Đại diện Viện kiểm sát: Bà Trần Thị Cúc",
+        "Vợ: Lê Thị Dung",
+        "CMND số 012345678",
+    ]);
+
+    assert_has(
+        &f,
+        &[(Person, "Nguyễn Văn Hùng"), (Person, "Lê Thị Mai"), (Person, "Trần Thị Cúc"), (Person, "Lê Thị Dung")],
+    );
+}
+
+#[test]
+fn a_surname_that_looks_like_a_label_without_diacritics_is_not_a_label() {
+    let f = found(&["làm chứng: anh Võ Văn Kiệt, sinh năm 1980;"]);
+
+    assert_has(&f, &[(Person, "Võ Văn Kiệt")]);
+}
+
+#[test]
+fn gender_and_other_field_values_before_sinh_nam_are_not_names() {
+    let f = found(&["Giới tính: Nam, sinh năm 1990; Dân tộc: Kinh, sinh năm 1991;"]);
+
+    assert!(f.iter().all(|(t, _)| *t != Person), "{f:?}");
+}
+
+#[test]
+fn sinh_nam_inside_other_words_is_not_a_birth_date() {
+    let f = found(&["khoản nợ phát sinh năm 2019 và phát sinh ngày 12/5/2024; học sinh năm 2010"]);
+
+    assert!(f.is_empty(), "{f:?}");
+}
+
+#[test]
+fn money_and_tax_codes_are_not_phone_numbers() {
+    let f = found(&["số tiền 84.000.000.000 đồng và 0.912.345.678 đồng; mã số thuế 0101234567"]);
+
+    assert!(f.is_empty(), "{f:?}");
+}
+
+#[test]
+fn numbers_split_by_ocr_spaces_are_caught_whole_after_their_cue() {
+    let f = found(&[
+        "CCCD số 001 090 012 345; điện thoại 0912 345 678, +84 912 345 678;",
+        "STK 0451 0001 23456; biển số 29 A1 - 123.45; BKS: 30E1 234.56",
+    ]);
+
+    assert_eq!(
+        f,
+        [
+            (IdNumber, "001 090 012 345".into()),
+            (Contact, "0912 345 678".into()),
+            (Contact, "84 912 345 678".into()),
+            (BankAccount, "0451 0001 23456".into()),
+            (LicensePlate, "29 A1 123 45".into()),
+            (LicensePlate, "30E1 234 56".into()),
+        ]
+    );
+}
+
+#[test]
+fn more_address_cues_and_one_field_per_line_layout() {
+    let f = found(&[
+        "Nơi ĐKHKTT: thôn Đông, xã Tam Hưng, huyện Thanh Oai, Hà Nội",
+        "Chỗ ở hiện nay: số 12 ngõ 5 phố Huế, Hà Nội",
+        "Quê quán: xã Yên Sở, Hà Nội",
+        "Cư trú: Lô B2.05 chung cư Hòa Bình, phường Mai Dịch, Hà Nội.",
+        "Địa chỉ: phòng 305 nhà A, Hà Nội.",
+        "Nơi cư trú; thôn Bắc, xã Tân Lập, Hà Nội.",
+    ]);
+
+    assert_eq!(
+        f,
+        [
+            (Address, "thôn Đông xã Tam Hưng huyện Thanh Oai Hà Nội".into()),
+            (Address, "số 12 ngõ 5 phố Huế Hà Nội".into()),
+            (Address, "xã Yên Sở Hà Nội".into()),
+            (Address, "Lô B2 05 chung cư Hòa Bình phường Mai Dịch Hà Nội".into()),
+            (Address, "phòng 305 nhà A Hà Nội".into()),
+            (Address, "thôn Bắc xã Tân Lập Hà Nội".into()),
+        ]
+    );
+}
+
+#[test]
+fn birth_dates_written_in_words_or_with_spaces_and_birthplace_after_them() {
+    let f = found(&[
+        "Họ tên: Lê Văn Tám; Sinh ngày 05 tháng 06 năm 2001 tại xã Yên Sở, Hà Nội;",
+        "Bị can: Đỗ Văn Chín, sinh ngày 05 /06/ 1999;",
+    ]);
+
+    assert_eq!(
+        f,
+        [
+            (Person, "Lê Văn Tám".into()),
+            (BirthDate, "05 tháng 06 năm 2001".into()),
+            (Address, "xã Yên Sở Hà Nội".into()),
+            (Person, "Đỗ Văn Chín".into()),
+            (BirthDate, "05 06 1999".into()),
+        ]
+    );
+}
+
+#[test]
+fn civil_case_parties_are_names() {
+    let f = found(&["Nguyên đơn: Bà Phạm Thị Lan; Bị đơn: Ông Vũ Văn Hải."]);
+
+    assert_eq!(f, [(Person, "Phạm Thị Lan".into()), (Person, "Vũ Văn Hải".into())]);
+}
+
+#[test]
+fn company_names_keep_ampersands_and_numbers() {
+    let f = found(&["ký hợp đồng với Công ty TNHH Thương mại & Dịch vụ Hoàng Long và Công ty Xây dựng Số 1."]);
+
+    assert_eq!(
+        f,
+        [
+            (Organization, "Công ty TNHH Thương mại Dịch vụ Hoàng Long".into()),
+            (Organization, "Công ty Xây dựng Số 1".into()),
+        ]
+    );
+}
+
+#[test]
+fn numbered_headings_in_capitals_are_not_names() {
+    let f = found(&["1. VỀ TỘI DANH:", "3. Ủy Ban Nhân Dân xã đã xác nhận"]);
+
+    assert!(f.is_empty(), "{f:?}");
+}
+
+#[test]
+fn a_licence_plate_wrapped_after_its_dash_is_caught_whole() {
+    let f = found(&["điều khiển xe mô tô, biển kiểm soát 29H1-", "123.45 do người khác đứng tên"]);
+
+    assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
+}

@@ -55,6 +55,17 @@ impl Rect {
     }
 }
 
+/// Dạng so khớp không dấu: chữ thường, bỏ dấu thanh và dấu mũ, đ → d. Dùng
+/// chung cho tìm kiếm bỏ qua dấu, nhận diện tự động và mọi chỗ cần so "bỏ dấu".
+pub fn fold(s: &str) -> String {
+    s.nfd()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'đ' { 'd' } else { c })
+        .nfc()
+        .collect()
+}
+
 /// Một từ OCR đọc được.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Word {

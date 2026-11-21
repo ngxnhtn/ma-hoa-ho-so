@@ -60,9 +60,18 @@ struct OpenedDocument {
     pages: Vec<PageInfo>,
 }
 
-/// Mở Tài liệu và chạy OCR nền; tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua `ocr-finished`.
+/// Mở Tài liệu và chạy OCR nền; tiến độ báo qua sự kiện `ocr-progress`, kết
+/// thúc qua `ocr-finished`. `suggest`: khi OCR xong, biến mọi Đề xuất của nhận
+/// diện tự động thành Thực thể (tắt khi đánh dấu Dữ liệu chuẩn, để dữ liệu chuẩn
+/// không bắt đầu từ chính kết quả cần đo).
 #[tauri::command]
-fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: State<Session>) -> CmdResult<OpenedDocument> {
+fn open_document(
+    path: PathBuf,
+    suggest: bool,
+    app: AppHandle,
+    engine: State<Engine>,
+    session: State<Session>,
+) -> CmdResult<OpenedDocument> {
     let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
     let pages = engine.pages(&pdf).map_err(to_message)?;
     let cancel = Arc::new(AtomicBool::new(false));
@@ -91,10 +100,11 @@ fn open_document(path: PathBuf, app: AppHandle, engine: State<Engine>, session: 
         }
         let error = match result {
             Ok(text) => {
-                // Mặc định che mọi Thực thể do nhận diện tự động đề xuất.
                 let mut case = Case::new(text);
-                let suggestions = engine::suggest(case.text());
-                case.apply_suggestions(suggestions);
+                if suggest {
+                    let suggestions = engine::suggest(case.text());
+                    case.apply_suggestions(suggestions);
+                }
                 s.case = Some(case);
                 None
             }
@@ -133,30 +143,30 @@ struct EntityView {
     id: EntityId,
     entity_type: EntityType,
     kept: bool,
-    auto: bool,
-    label: String,
+    suggested: bool,
+    /// `None` khi Giữ lại.
+    label: Option<String>,
     value: String,
     mention_count: usize,
     first_page: usize,
 }
 
 /// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Nhãn để vẽ, và
-/// Vùng che của Thực thể Giữ lại (không che, chỉ đánh dấu cho người Duyệt).
+/// vị trí các Lần nhắc của Thực thể Giữ lại (không che, chỉ đánh dấu khi Duyệt).
 #[derive(Serialize)]
 struct CaseView {
     entities: Vec<EntityView>,
     regions: Vec<LabeledRegion>,
-    kept: Vec<RedactionRegion>,
+    kept_regions: Vec<RedactionRegion>,
 }
 
 fn view(case: &Case) -> CaseView {
-    let all = case.entities();
-    let kept = all.iter().filter(|e| e.kept).flat_map(|e| e.mentions.iter().flat_map(|m| m.regions.clone())).collect();
-    let entities = all
+    let entities = case
+        .entities()
         .into_iter()
         .map(|e| EntityView {
             kept: e.kept,
-            auto: e.auto,
+            suggested: e.suggested,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             id: e.id,
@@ -165,7 +175,7 @@ fn view(case: &Case) -> CaseView {
             value: e.value,
         })
         .collect();
-    CaseView { entities, regions: case.redaction_plan(&[]).regions, kept }
+    CaseView { entities, regions: case.redaction_plan(&[]).regions, kept_regions: case.kept_regions() }
 }
 
 fn with_case<T>(session: &Session, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {

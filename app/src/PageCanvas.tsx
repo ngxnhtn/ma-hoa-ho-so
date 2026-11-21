@@ -23,7 +23,7 @@ interface Props {
   entityRegions: LabeledRegion[];
   /** Vùng che của các kết quả tìm kiếm trên trang này. */
   hitRegions: RedactionRegion[];
-  /** Lần nhắc của Thực thể Giữ lại trên trang này: viền nét đứt, không che. */
+  /** Vị trí Lần nhắc của Thực thể Giữ lại trên trang này: viền nét đứt, không che. */
   keptRegions: RedactionRegion[];
   selectedId: string | null;
   onSelect(id: string | null): void;

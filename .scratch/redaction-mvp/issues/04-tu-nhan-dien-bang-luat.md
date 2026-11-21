@@ -16,3 +16,11 @@
 Chưa có: chờ dữ liệu chuẩn (`pdfs/*.truth.json`, ticket 03). Khi có, chạy `hoso eval pdfs` và ghi bảng vào đây.
 
 Số Đề xuất trên 6 Tài liệu mẫu (2026-11-22, chưa đối chiếu dữ liệu chuẩn): 11–48 Thực thể mỗi Tài liệu, chủ yếu là Người, Ngày sinh, Địa chỉ; có Liên lạc, Biển số, Tài khoản, Giấy tờ.
+
+## Để lại sau review
+
+- "Ba" không dấu trước tên (OCR mất dấu của "Bà"): chưa nhận, vì "Ba" cũng là tên người.
+- Địa chỉ của chính Toà án/cơ quan ("Toà án…, địa chỉ: …") vẫn được Đề xuất: che thừa, người dùng Giữ lại.
+- `eval` chấm cả Tài liệu, chưa tách riêng phần lý lịch.
+- Hai người khác nhau trùng họ tên bị gộp thành một Thực thể: tách Thực thể thuộc ticket 05.
+- Lần nhắc của Thực thể Giữ lại chưa bấm chọn được trên trang.
