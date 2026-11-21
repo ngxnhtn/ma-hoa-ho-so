@@ -1,0 +1,16 @@
+[package]
+name = "hoso-app"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+engine = { version = "0.1.0", path = "../../engine" }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "2.12.7", features = [] }
+tauri-plugin-dialog = "2.8.4"

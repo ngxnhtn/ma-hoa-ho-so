@@ -1,0 +1,26 @@
+mod common;
+
+use common::*;
+
+#[test]
+fn page_info_reports_size_in_points_and_native_scan_resolution() {
+    let engine = engine();
+    let pages = engine.pages(&mrc_pdf(2)).unwrap();
+
+    assert_eq!(pages.len(), 2);
+    assert!((pages[0].width_pt - PAGE_W_PT).abs() < 0.01);
+    assert!((pages[0].height_pt - PAGE_H_PT).abs() < 0.01);
+    // 834px trên 200pt = 300.24dpi
+    assert!((pages[0].native_dpi - 300.0).abs() < 1.0, "{}", pages[0].native_dpi);
+}
+
+#[test]
+fn rendered_page_includes_the_text_mask_layer_over_the_background() {
+    let engine = engine();
+    let img = engine.render_page(&mrc_pdf(1), 0, 150.0).unwrap();
+
+    // 200pt ở 150dpi = 416.7px
+    assert!((img.width() as i32 - 417).abs() <= 1, "{}", img.width());
+    assert!(mean_luma(&img, 150.0, INK) < 30.0, "lớp mask chữ bị thiếu");
+    assert!(mean_luma(&img, 150.0, (120.0, 30.0, 60.0, 20.0)) > 230.0);
+}
