@@ -23,8 +23,9 @@ fn dir_with(name: &str, paths: &[&str]) -> PathBuf {
     root
 }
 
+/// Như khi dev: có thư mục `vendor/` của repo để tìm.
 fn find(what: Bundled, env: Option<&str>, resources: Option<&Path>, vendor: &Path) -> PathBuf {
-    locate_from(what, env.map(std::ffi::OsStr::new), resources, vendor)
+    locate_from(what, env.map(std::ffi::OsStr::new), resources, Some(vendor))
 }
 
 #[test]
@@ -56,8 +57,19 @@ fn during_development_the_vendor_folder_is_used() {
 }
 
 #[test]
-fn tesseract_found_nowhere_else_comes_from_the_path() {
+fn during_development_tesseract_found_nowhere_else_comes_from_the_path() {
     let empty = dir_with("path", &[]);
 
     assert_eq!(find(Tesseract, None, Some(&empty), &empty), PathBuf::from("tesseract"));
+}
+
+#[test]
+fn a_release_build_never_looks_outside_the_app() {
+    let empty = dir_with("release", &[]);
+
+    // Thiếu thứ đi kèm thì trỏ vào chỗ của nó trong app (báo lỗi khi dùng), không
+    // tìm ở vendor/ của máy build hay chương trình trùng tên trên PATH.
+    assert_eq!(locate_from(Pdfium, None, Some(&empty), None), empty.join("pdfium"));
+    let program = if cfg!(windows) { "tesseract/tesseract.exe" } else { "tesseract/tesseract" };
+    assert_eq!(locate_from(Tesseract, None, Some(&empty), None), empty.join(program));
 }
