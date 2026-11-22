@@ -7,10 +7,10 @@ use engine::{
     Case, DocumentText, Engine, GroundTruth, Mention, Scorecard, Suggestion, TypeScore, document_sibling,
     ground_truth_path, is_redacted_output, misses, score,
 };
-use crate::Ocr;
+use crate::ChosenOcr;
 use serde::{Deserialize, Serialize};
 
-pub fn run(engine: &Engine, ocr: &Ocr, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
+pub fn run(engine: &Engine, ocr: &ChosenOcr, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
     let mut total = Scorecard::default();
     let mut scored = 0;
     for pdf in documents(paths)? {
@@ -90,11 +90,11 @@ struct OcrCache {
     text: DocumentText,
 }
 
-pub(crate) fn ocr_cached(engine: &Engine, ocr: &Ocr, pdf_path: &Path) -> anyhow::Result<DocumentText> {
+pub(crate) fn ocr_cached(engine: &Engine, ocr: &ChosenOcr, pdf_path: &Path) -> anyhow::Result<DocumentText> {
     let pdf = std::fs::read(pdf_path).with_context(|| format!("đọc {}", pdf_path.display()))?;
     let hash = format!("{:016x}", fnv1a(&pdf));
-    let fingerprint = ocr.engine.fingerprint();
-    let cache_path = document_sibling(pdf_path, ocr.cache_suffix);
+    let fingerprint = ocr.engine().fingerprint();
+    let cache_path = document_sibling(pdf_path, ocr.cache_suffix());
     if let Ok(bytes) = std::fs::read(&cache_path)
         && let Ok(cache) = serde_json::from_slice::<OcrCache>(&bytes)
         && cache.pdf_hash == hash
@@ -106,7 +106,7 @@ pub(crate) fn ocr_cached(engine: &Engine, ocr: &Ocr, pdf_path: &Path) -> anyhow:
     let progress = |done, total| eprintln!("OCR {name} {done}/{total}");
     let document = engine.load(pdf).with_context(|| format!("không đọc được PDF {}", pdf_path.display()))?;
     let started = std::time::Instant::now();
-    let text = engine.ocr_document(&document, &*ocr.engine, &progress, &Default::default())?;
+    let text = engine.ocr_document(&document, ocr.engine(), &progress, &Default::default())?;
     let (pages, seconds) = (text.pages.len(), started.elapsed().as_secs_f32());
     eprintln!("OCR {name}: {pages} trang, {seconds:.1} giây ({:.2} giây/trang)", seconds / pages.max(1) as f32);
     let cache = OcrCache { pdf_hash: hash, ocr: fingerprint, text };
@@ -170,23 +170,33 @@ fn print_misses(truth: &GroundTruth, suggestions: &[Suggestion], text: &Document
 }
 
 /// "tr N | <dòng>" đã che chữ. Lần nhắc ở đầu dòng thì kèm cuối dòng trước.
+/// Từ của Lần nhắc tìm theo Vùng che chứ không theo chỉ số từ: dữ liệu chuẩn
+/// đánh dấu trên chữ của một engine OCR vẫn đúng chỗ khi đo engine khác.
 fn in_context(m: &Mention, text: &DocumentText) -> String {
-    let Some(first) = m.spans.first() else {
-        let page = m.regions.first().map_or(0, |r| r.page);
-        return format!("tr {:>2} | (Vùng che vẽ tay)", page + 1);
+    let under = |page: usize, i: usize| {
+        let w = &text.pages[page].words[i];
+        m.regions.iter().any(|r| r.page == page && w.is_under(&r.rect))
     };
-    let page = &text.pages[first.page];
+    let words: Vec<(usize, usize)> = (0..text.pages.len())
+        .flat_map(|p| (0..text.pages[p].words.len()).map(move |i| (p, i)))
+        .filter(|&(p, i)| under(p, i))
+        .collect();
+    let Some(&(p, first)) = words.first() else {
+        let page = m.regions.first().map_or(0, |r| r.page);
+        return format!("tr {:>2} | (không có chữ OCR dưới Vùng che)", page + 1);
+    };
+    let page = &text.pages[p];
     let line_of = |i: usize| page.words[i].line;
     let words_of = |line: u32| -> Vec<usize> { (0..page.words.len()).filter(|&i| line_of(i) == line).collect() };
     let masked_line = |idx: &[usize]| -> Vec<String> {
         crate::masked::mask_words(&idx.iter().map(|&i| page.words[i].text.as_str()).collect::<Vec<_>>())
     };
-    let inside = |i: usize| m.spans.iter().any(|s| s.page == first.page && s.word == i);
+    let inside = |i: usize| words.contains(&(p, i));
 
-    let line = words_of(line_of(first.word));
+    let line = words_of(line_of(first));
     let mut out = String::new();
-    if line.first() == Some(&first.word) && first.word > 0 {
-        let prev = words_of(line_of(first.word - 1));
+    if line.first() == Some(&first) && first > 0 {
+        let prev = words_of(line_of(first - 1));
         let tail = masked_line(&prev);
         out.push_str(&tail[tail.len().saturating_sub(5)..].join(" "));
         out.push_str(" ⏎ ");
@@ -208,7 +218,7 @@ fn in_context(m: &Mention, text: &DocumentText) -> String {
             open = false;
         }
     }
-    let lines = m.spans.iter().map(|s| (s.page, text.pages[s.page].words[s.word].line)).collect::<std::collections::BTreeSet<_>>();
+    let lines = words.iter().map(|&(p, i)| (p, text.pages[p].words[i].line)).collect::<std::collections::BTreeSet<_>>();
     let more = if lines.len() > 1 { format!(" (+{} dòng)", lines.len() - 1) } else { String::new() };
-    format!("tr {:>2} | {out}{more}", first.page + 1)
+    format!("tr {:>2} | {out}{more}", p + 1)
 }

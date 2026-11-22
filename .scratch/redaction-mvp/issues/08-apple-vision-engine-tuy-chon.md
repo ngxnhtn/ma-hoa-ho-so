@@ -20,3 +20,13 @@
   - Apple Vision: Người 92,0% / 93,7%; Địa chỉ 74,6%; tổng 88,3% / 92,5%; 0,65 giây/trang.
   - Apple Vision sửa chính tả: như trên (tổng 88,1% / 92,6%) nhưng 1,15 giây/trang, nên app không bật.
 - Đề xuất: giữ Tesseract mặc định trên macOS; Apple Vision là lựa chọn khi cần nhanh.
+- Sửa theo review:
+  - Thứ tự đọc: Vision có thể đọc cột trái phần đầu, rồi thân bài, rồi mới tới cột phải, làm lớp chữ ẩn và phần tìm kiếm nối nhầm dòng. Giờ khối hai cột (bắt đầu ở hai dòng cùng độ cao đứng tách nhau) được đọc hết cột trái rồi tới cột phải, như Tesseract. Có test với bố cục phần đầu bản án trên trang A4 (test hỏng nếu bỏ bước xếp).
+  - Vision không trả khung cho một từ thì ước khung theo vị trí chữ trong dòng, thay vì bỏ từ đó (từ bị bỏ sẽ lọt khỏi tìm kiếm và kiểm tra rò rỉ).
+  - `eval --missed` với Vision có thể sập: tìm từ của Lần nhắc theo Vùng che thay vì theo chỉ số từ của Tesseract.
+  - Bỏ tuỳ chọn sửa chính tả khỏi code (đã chốt tắt) và cờ `vision-corrected` của CLI.
+  - Trên hệ điều hành khác, `AppleVision` vẫn có nhưng không tạo được: app và CLI không còn rải `cfg`.
+  - Cài đặt: Apple Vision đã chọn mà máy không dùng được thì hiện Tesseract (engine thực sự chạy).
+  - Tài liệu so sánh ghi rõ cách chấm nghiêng về Tesseract (Vùng che chuẩn là khung chữ Tesseract, khung Vision cao bằng dòng) và chuyện Vùng che lấn sang dòng bên cạnh.
+- Số đo sau khi xếp thứ tự đọc: Apple Vision Người 91,9% / 93,7%, tổng 88,1% / 92,5%, 0,47 giây/trang (gần như không đổi).
+- Cố ý giữ: khung từ của Vision không thu cho sát nét chữ (khó làm an toàn: dấu tiếng Việt tách rời chữ). Chưa build thử trên Windows (máy chỉ có target macOS); ticket 09 sẽ làm.

@@ -7,7 +7,14 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DocumentView } from "./DocumentView";
 import { ocrFinished, type Ocr } from "./OcrBanner";
-import { SettingsDialog, loadOcrEngine, loadSuggestTypes, saveOcrEngine, saveSuggestTypes } from "./SettingsDialog";
+import {
+  SettingsDialog,
+  loadOcrEngine,
+  loadSuggestTypes,
+  saveOcrEngine,
+  saveSuggestTypes,
+  usableOcrEngine,
+} from "./SettingsDialog";
 import {
   closeDocument,
   defaultOutputPath,
@@ -126,23 +133,20 @@ export function App() {
   const ocrOfRef = useRef(ocrOf);
   ocrOfRef.current = ocrOf;
 
+  /** Engine OCR sẽ dùng cho Tài liệu mở từ giờ. */
+  const effectiveOcrEngine = usableOcrEngine(ocrEngine, ocrEngineList);
+
   /**
    * Mở các PDF, mỗi Tài liệu một tab, theo thứ tự chọn. Tab mới không giành
    * chỗ tab đang xem; chọn lại Tài liệu đã có tab thì chuyển sang tab đó.
    */
-  /** Engine đã chọn, hoặc Tesseract khi engine đó không dùng được trên máy này. */
-  function usableOcrEngine(): OcrChoice {
-    const chosen = ocrEngineList.find((e) => e.id === ocrEngine);
-    return chosen && chosen.unavailable === null ? ocrEngine : "Tesseract";
-  }
-
   async function openPaths(paths: string[]) {
     const errors: string[] = [];
     let opened: DocId | null = null;
     let existing: DocId | null = null;
     for (const path of paths) {
       try {
-        const o = await openDocument(path, autoSuggest ? suggestTypes : null, usableOcrEngine());
+        const o = await openDocument(path, autoSuggest ? suggestTypes : null, effectiveOcrEngine);
         if (o.already_open) {
           existing ??= o.doc;
           continue;
@@ -332,7 +336,7 @@ export function App() {
             saveSuggestTypes(t);
           }}
           ocrEngines={ocrEngineList}
-          ocrEngine={ocrEngine}
+          ocrEngine={effectiveOcrEngine}
           onOcrEngineChange={(e) => {
             setOcrEngine(e);
             saveOcrEngine(e);

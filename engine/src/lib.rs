@@ -21,7 +21,6 @@ mod suggest;
 mod text;
 mod truth;
 mod verify;
-#[cfg(target_os = "macos")]
 mod vision;
 
 pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
@@ -34,7 +33,6 @@ pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
 pub use truth::{GroundTruth, TruthEntity, ground_truth_path};
 pub use verify::{Leak, LeakPlace};
-#[cfg(target_os = "macos")]
 pub use vision::AppleVision;
 
 #[derive(Debug, thiserror::Error)]

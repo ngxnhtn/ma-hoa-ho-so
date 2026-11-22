@@ -36,39 +36,36 @@ struct OcrArgs {
 #[derive(Clone, Copy, ValueEnum)]
 enum OcrChoice {
     Tesseract,
-    /// Apple Vision, không tự sửa chính tả.
+    /// Apple Vision (chỉ có trên macOS).
     Vision,
-    /// Apple Vision, cho tự sửa chữ theo từ điển.
-    VisionCorrected,
 }
 
 /// Engine OCR đã chọn, kèm đuôi file lưu kết quả OCR của nó (mỗi engine một
 /// file, để so hai engine khỏi OCR lại).
-pub(crate) struct Ocr {
-    pub(crate) engine: Box<dyn OcrEngine>,
-    pub(crate) cache_suffix: &'static str,
+pub(crate) struct ChosenOcr {
+    engine: Box<dyn OcrEngine>,
+    cache_suffix: &'static str,
 }
 
-impl OcrArgs {
-    fn ocr(self) -> anyhow::Result<Ocr> {
-        let tessdata = self.tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata"));
-        let (engine, cache_suffix): (Box<dyn OcrEngine>, _) = match self.ocr_engine {
-            OcrChoice::Tesseract => (Box::new(Tesseract::new(self.tesseract, tessdata)), ".ocr.json"),
-            OcrChoice::Vision => (vision(false)?, ".vision.ocr.json"),
-            OcrChoice::VisionCorrected => (vision(true)?, ".vision-corrected.ocr.json"),
-        };
-        Ok(Ocr { engine, cache_suffix })
+impl ChosenOcr {
+    pub(crate) fn engine(&self) -> &dyn OcrEngine {
+        &*self.engine
+    }
+
+    pub(crate) fn cache_suffix(&self) -> &'static str {
+        self.cache_suffix
     }
 }
 
-#[cfg(target_os = "macos")]
-fn vision(language_correction: bool) -> anyhow::Result<Box<dyn OcrEngine>> {
-    Ok(Box::new(engine::AppleVision::new(language_correction)?))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn vision(_language_correction: bool) -> anyhow::Result<Box<dyn OcrEngine>> {
-    anyhow::bail!("Apple Vision chỉ có trên macOS")
+impl OcrArgs {
+    fn chosen(self) -> anyhow::Result<ChosenOcr> {
+        let tessdata = self.tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata"));
+        let (engine, cache_suffix): (Box<dyn OcrEngine>, _) = match self.ocr_engine {
+            OcrChoice::Tesseract => (Box::new(Tesseract::new(self.tesseract, tessdata)), ".ocr.json"),
+            OcrChoice::Vision => (Box::new(engine::AppleVision::new()?), ".vision.ocr.json"),
+        };
+        Ok(ChosenOcr { engine, cache_suffix })
+    }
 }
 
 #[derive(Subcommand)]
@@ -146,18 +143,18 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("{}", path.display());
         }
         Command::Ocr { input, masked: true, ocr } => {
-            let text = eval::ocr_cached(&engine, &ocr.ocr()?, &input)?;
+            let text = eval::ocr_cached(&engine, &ocr.chosen()?, &input)?;
             masked::print(&text.normalized());
         }
         Command::Ocr { input, masked: false, ocr } => {
             let progress = |done, total| eprintln!("OCR {done}/{total}");
-            let text = engine.ocr_document(&load(&engine, &input)?, &*ocr.ocr()?.engine, &progress, &Default::default())?;
+            let text = engine.ocr_document(&load(&engine, &input)?, ocr.chosen()?.engine(), &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
-        Command::Eval { paths, missed, ocr } => eval::run(&engine, &ocr.ocr()?, &paths, missed)?,
+        Command::Eval { paths, missed, ocr } => eval::run(&engine, &ocr.chosen()?, &paths, missed)?,
         Command::Verify { redacted, values, ocr } => {
             let values = read_values(&values)?;
-            let leaks = engine.find_leaks(&load(&engine, &redacted)?, &values, &*ocr.ocr()?.engine)?;
+            let leaks = engine.find_leaks(&load(&engine, &redacted)?, &values, ocr.chosen()?.engine())?;
             if leaks.is_empty() {
                 println!("Không thấy rò rỉ ({} giá trị).", values.len());
                 return Ok(ExitCode::SUCCESS);

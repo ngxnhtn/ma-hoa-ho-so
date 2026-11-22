@@ -33,12 +33,23 @@ export function saveOcrEngine(engine: OcrChoice) {
   localStorage.setItem(OCR_KEY, engine);
 }
 
+/**
+ * Engine sẽ dùng: engine đã chọn, hoặc Tesseract khi máy này không dùng được nó.
+ * Danh sách engine chưa tải xong thì theo lựa chọn đã lưu (không dùng được thì
+ * OCR báo lỗi rõ ràng).
+ */
+export function usableOcrEngine(chosen: OcrChoice, engines: OcrEngineInfo[]): OcrChoice {
+  const info = engines.find((e) => e.id === chosen);
+  return engines.length === 0 || info?.unavailable === null ? chosen : "Tesseract";
+}
+
 interface Props {
   entityTypes: EntityTypeInfo[];
   suggestTypes: EntityType[];
   onChange(types: EntityType[]): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
+  /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
   ocrEngine: OcrChoice;
   onOcrEngineChange(engine: OcrChoice): void;
   onClose(): void;
@@ -91,8 +102,8 @@ export function SettingsDialog(p: Props) {
           <>
             <div style={{ fontWeight: 600, marginTop: 12 }}>Engine OCR</div>
             <p style={{ margin: "4px 0 8px", fontSize: 12, color: "#555" }}>
-              Áp dụng cho Tài liệu mở sau khi đổi. Apple Vision nhanh hơn khoảng 4 lần, độ phủ gần như Tesseract nhưng
-              đề xuất thừa nhiều hơn một chút.
+              Áp dụng cho Tài liệu mở sau khi đổi. Apple Vision nhanh hơn khoảng 4 lần, độ phủ gần như Tesseract, nhưng
+              Vùng che rộng hơn chữ (có thể lấn lên dấu của dòng bên dưới).
             </p>
             {p.ocrEngines.map((e) => (
               <label key={e.id} style={{ display: "block", color: e.unavailable ? "#999" : undefined }} title={e.unavailable ?? undefined}>

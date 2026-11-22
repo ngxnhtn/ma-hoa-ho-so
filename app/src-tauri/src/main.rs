@@ -12,7 +12,7 @@ mod queue;
 use queue::OcrQueue;
 
 use engine::{
-    Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
+    AppleVision, Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
     OcrEngine, PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
@@ -246,21 +246,18 @@ enum OcrChoice {
 /// Các engine OCR của máy này.
 struct OcrEngines {
     tesseract: Tesseract,
-    /// Lỗi khi Vision trên máy không đọc được tiếng Việt.
-    #[cfg(target_os = "macos")]
-    vision: Result<engine::AppleVision, String>,
+    /// Lỗi khi không dùng được trên máy này (không phải macOS, hoặc Vision không
+    /// đọc được tiếng Việt).
+    vision: Result<AppleVision, String>,
 }
 
 impl OcrEngines {
     fn get(&self, choice: OcrChoice) -> engine::Result<&dyn OcrEngine> {
         match choice {
             OcrChoice::Tesseract => Ok(&self.tesseract),
-            #[cfg(target_os = "macos")]
             OcrChoice::AppleVision => {
                 self.vision.as_ref().map(|v| v as &dyn OcrEngine).map_err(|e| engine::Error::Ocr(e.clone()))
             }
-            #[cfg(not(target_os = "macos"))]
-            OcrChoice::AppleVision => Err(engine::Error::Ocr("Apple Vision chỉ có trên macOS".into())),
         }
     }
 }
@@ -273,19 +270,17 @@ struct OcrEngineView {
     unavailable: Option<String>,
 }
 
-/// Các engine OCR để chọn trong Cài đặt. Apple Vision chỉ có trên macOS.
+/// Các engine OCR để chọn trong Cài đặt. Ngoài macOS không có Apple Vision, nên
+/// giao diện không hiện lựa chọn nào.
 #[tauri::command]
 fn ocr_engines(engines: State<OcrEngines>) -> Vec<OcrEngineView> {
-    let mut out = vec![OcrEngineView { id: OcrChoice::Tesseract, name: "Tesseract", unavailable: None }];
-    #[cfg(target_os = "macos")]
-    out.push(OcrEngineView {
+    let tesseract = OcrEngineView { id: OcrChoice::Tesseract, name: "Tesseract", unavailable: None };
+    let vision = OcrEngineView {
         id: OcrChoice::AppleVision,
         name: "Apple Vision",
         unavailable: engines.vision.as_ref().err().cloned(),
-    });
-    #[cfg(not(target_os = "macos"))]
-    let _ = engines;
-    out
+    };
+    if cfg!(target_os = "macos") { vec![tesseract, vision] } else { vec![tesseract] }
 }
 
 #[derive(Serialize)]
@@ -746,9 +741,7 @@ fn main() {
             let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
             app.manage(OcrEngines {
                 tesseract: Tesseract::new(program.into(), vendored(app, "TESSDATA_DIR", "tessdata", "tessdata")),
-                // Không tự sửa chính tả: trên 6 file mẫu, bật lên không phủ thêm mà chậm gấp đôi.
-                #[cfg(target_os = "macos")]
-                vision: engine::AppleVision::new(false).map_err(|e| e.to_string()),
+                vision: AppleVision::new().map_err(|e| e.to_string()),
             });
             app.manage(Session::default());
             Ok(())

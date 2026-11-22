@@ -189,12 +189,17 @@ pub struct TextFixture {
 }
 
 pub fn text_image(lines: &[&str]) -> TextFixture {
+    text_image_wide(lines, 420.0)
+}
+
+/// Như [`text_image`], với ảnh rộng `width_pt` (cho dòng dài).
+pub fn text_image_wide(lines: &[&str], width_pt: f32) -> TextFixture {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 
     let font = FontRef::try_from_slice(include_bytes!("../../assets/fonts/NotoSans-Bold.ttf")).unwrap();
     let s = TEXT_DPI / 72.0;
     let scaled = font.as_scaled(PxScale::from(TEXT_SIZE_PT * s));
-    let (width_pt, height_pt) = (420.0, TEXT_TOP_PT + TEXT_LINE_PT * lines.len() as f32 + 20.0);
+    let height_pt = TEXT_TOP_PT + TEXT_LINE_PT * lines.len() as f32 + 20.0;
     let mut image = image::GrayImage::from_pixel((width_pt * s) as u32, (height_pt * s) as u32, image::Luma([255]));
     let mut words = Vec::new();
 
