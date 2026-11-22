@@ -12,8 +12,8 @@ mod queue;
 use queue::OcrQueue;
 
 use engine::{
-    Case, Document, EntityId, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef, PageInfo,
-    Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
+    Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
+    PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -429,6 +429,13 @@ fn search(doc: DocId, query: String, options: SearchOptions, session: State<Sess
     with_case(&session, doc, |c| c.search(&query, options))
 }
 
+/// Các Thực thể khớp gần đúng `query` (chữ gõ để lọc, hay chữ vừa bôi đen),
+/// giống nhất trước: để gợi ý Thực thể cần gắn.
+#[tauri::command]
+fn find_entities(doc: DocId, query: String, kind: QueryKind, session: State<Session>) -> CmdResult<Vec<EntityMatch>> {
+    with_case(&session, doc, |c| c.find_entities(&query, kind))
+}
+
 #[tauri::command]
 /// `declined`: các kết quả tìm kiếm người dùng đã bỏ chọn, để Lan truyền không gắn vào đó.
 fn add_mentions(
@@ -687,6 +694,7 @@ fn main() {
             case_view,
             suggest,
             search,
+            find_entities,
             page_words,
             add_mentions,
             attach_manual_region,

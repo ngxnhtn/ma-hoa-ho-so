@@ -22,12 +22,12 @@ mod text;
 mod truth;
 mod verify;
 
-pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
+pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use review::{ManualRegion, Review, ReviewState};
-pub use search::{Mention, SearchOptions, WordSpan, search};
+pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
 pub use truth::{GroundTruth, TruthEntity, ground_truth_path};

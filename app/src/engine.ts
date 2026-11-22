@@ -159,6 +159,19 @@ export interface WordView {
 export const pageWords = (doc: DocId, page: number) => invoke<WordView[]>("page_words", { doc, page });
 export const search = (doc: DocId, query: string, options: SearchOptions) =>
   invoke<SearchResult[]>("search", { doc, query, options });
+/** Thực thể khớp chữ tìm; `rank` 0 là giống nhất, bằng nhau là giống ngang nhau. */
+export interface EntityMatch {
+  id: EntityId;
+  rank: number;
+}
+/**
+ * Chữ gõ để lọc ("Typed": khớp Nhãn, Giá trị gốc, cả đầu từ và chữ cái đầu) hay
+ * chữ vừa bôi đen ("Selected": phải gần như trùng Giá trị gốc).
+ */
+export type QueryKind = "Typed" | "Selected";
+/** Thực thể khớp gần đúng `query` (bỏ dấu, sai một ký tự…), giống nhất trước. */
+export const findEntities = (doc: DocId, query: string, kind: QueryKind) =>
+  invoke<EntityMatch[]>("find_entities", { doc, query, kind });
 /** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
 export interface NewEntityDetails {
   category?: string;

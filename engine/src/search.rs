@@ -61,7 +61,7 @@ impl Mention {
 /// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc. Chữ của
 /// Tài liệu phải ở dạng NFC (xem [`DocumentText::normalized`]).
 pub fn search(doc: &DocumentText, query: &str, opts: SearchOptions) -> Vec<Mention> {
-    let needle: Vec<String> = tokens(query).map(|(_, t)| normalize(&t, opts)).collect();
+    let needle = words(query, opts);
     if needle.is_empty() {
         return Vec::new();
     }
@@ -177,6 +177,93 @@ fn matches(window: &[Token], needle: &[String], budget: usize) -> bool {
         used += d;
     }
     true
+}
+
+/// Chữ đem so khi gợi ý Thực thể.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QueryKind {
+    /// Gõ trong ô lọc: khớp cả đầu từ ("ng v hung"), chữ cái đầu ("nvh"), trên
+    /// Nhãn và Giá trị gốc.
+    Typed,
+    /// Vừa bôi đen trên trang: phải gần như trùng Giá trị gốc (hoặc một phần
+    /// của nó, hoặc chứa nó), để tên chỉ na ná không bị đưa lên.
+    Selected,
+}
+
+/// Thứ hạng độ giống giữa chữ `query` và chữ `text` của một Thực thể (Nhãn hay
+/// Giá trị gốc): 0 là giống nhất, `None` là không khớp. Mỗi kiểu khớp xét đúng
+/// dấu trước, rồi bỏ dấu và coi các chữ OCR hay nhầm là như nhau; cuối cùng là
+/// sai một ký tự mỗi từ.
+pub(crate) fn similarity_rank(query: &str, text: &str, kind: QueryKind) -> Option<u8> {
+    let kinds: &[WordsMatch] = match kind {
+        QueryKind::Typed => &[same_words, contains_words, word_starts, initials],
+        QueryKind::Selected => &[same_words, contains_words, is_inside],
+    };
+    let mut rank = 0;
+    for fits in kinds {
+        for opts in [EXACT_FORM, LOOSE_FORM] {
+            let (q, t) = (words(query, opts), words(text, opts));
+            if !q.is_empty() && fits(&q, &t) {
+                return Some(rank);
+            }
+            rank += 1;
+        }
+    }
+    let (q, t) = (words(query, LOOSE_FORM), words(text, LOOSE_FORM));
+    let typo = match kind {
+        QueryKind::Typed => in_order(&q, &t, one_typo_at_most),
+        QueryKind::Selected => q.len() == t.len() && q.iter().zip(&t).all(|(q, t)| one_typo_at_most(q, t)),
+    };
+    (!q.is_empty() && typo).then_some(rank)
+}
+
+/// Một kiểu khớp giữa các từ tìm và các từ của chữ được so.
+type WordsMatch = fn(&[String], &[String]) -> bool;
+
+const EXACT_FORM: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+const LOOSE_FORM: SearchOptions = SearchOptions { ignore_diacritics: true, ocr_tolerant: true };
+
+fn words(s: &str, opts: SearchOptions) -> Vec<String> {
+    tokens(s).map(|(_, t)| normalize(&t, opts)).collect()
+}
+
+/// Cùng các từ, cùng thứ tự.
+fn same_words(query: &[String], text: &[String]) -> bool {
+    query == text
+}
+
+/// Mỗi từ tìm là một từ của `text`, theo thứ tự ("Hùng" trong "Nguyễn Văn Hùng").
+fn contains_words(query: &[String], text: &[String]) -> bool {
+    in_order(query, text, |q, t| q == t)
+}
+
+/// `text` nằm liền trong chữ tìm ("bị cáo Nguyễn Văn Hùng", "sinh năm 1985").
+fn is_inside(query: &[String], text: &[String]) -> bool {
+    !text.is_empty() && query.windows(text.len()).any(|w| w == text)
+}
+
+/// Mỗi từ tìm là đầu một từ của `text`, theo thứ tự ("ng v hung").
+fn word_starts(query: &[String], text: &[String]) -> bool {
+    in_order(query, text, |q, t| t.starts_with(q))
+}
+
+/// Chữ cái đầu của các từ liền nhau trong `text` ("nvh" cho "Nguyễn Văn Hùng").
+fn initials(query: &[String], text: &[String]) -> bool {
+    let [q] = query else { return false };
+    let firsts: String = text.iter().filter_map(|t| t.chars().next()).collect();
+    q.chars().count() >= 2 && firsts.contains(q.as_str())
+}
+
+/// Sai nhiều nhất một ký tự, chỉ với từ dài từ 4 chữ cái và không có chữ số:
+/// từ ngắn ("Hà", "An") hay con số (năm sinh, số văn bản) phải khớp đúng.
+fn one_typo_at_most(q: &str, t: &str) -> bool {
+    q == t || (q.chars().count() >= 4 && !q.chars().any(|c| c.is_ascii_digit()) && levenshtein(q, t) <= 1)
+}
+
+/// Mỗi từ tìm ứng với một từ khác nhau của `text`, theo thứ tự đọc.
+fn in_order(query: &[String], text: &[String], fits: impl Fn(&str, &str) -> bool) -> bool {
+    let mut rest = text.iter();
+    query.iter().all(|q| rest.any(|t| fits(q, t)))
 }
 
 pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
