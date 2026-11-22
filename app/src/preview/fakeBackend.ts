@@ -318,6 +318,8 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return null;
     case "export_redacted":
       return new Promise((ok) => setTimeout(() => ok(null), 400));
+    case "pick_pdfs":
+      return ["/Users/luatsu/Tai-lieu/BA-12-2025-HSST.pdf", "/Users/luatsu/Tai-lieu/CT-40-2025.pdf", "/Users/luatsu/Tai-lieu/BA-07-2025-DS.pdf"];
     case "plugin:dialog|open":
       return (args.options as { multiple?: boolean } | undefined)?.multiple
         ? ["/Users/luatsu/Tai-lieu/BA-12-2025-HSST.pdf", "/Users/luatsu/Tai-lieu/CT-40-2025.pdf", "/Users/luatsu/Tai-lieu/BA-07-2025-DS.pdf"]

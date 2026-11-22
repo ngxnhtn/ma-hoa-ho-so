@@ -26,6 +26,7 @@ import {
   ocrEngines as fetchOcrEngines,
   onOcrEvents,
   openDocument,
+  pickPdfs,
   type DocId,
   type EntityType,
   type EntityTypeInfo,
@@ -166,8 +167,8 @@ export function App() {
   openPathsRef.current = openPaths;
 
   async function onOpen() {
-    const picked = await open({ multiple: true, filters: PDF_FILTER });
-    if (picked) await openPaths(picked);
+    const picked = await pickPdfs();
+    if (picked && picked.length > 0) await openPaths(picked);
   }
 
   // Kéo thả Tài liệu PDF vào cửa sổ.

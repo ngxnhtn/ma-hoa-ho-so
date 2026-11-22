@@ -147,6 +147,11 @@ export interface OcrEngineInfo {
 }
 /** Các engine OCR của máy này (trên Windows chỉ có Tesseract). */
 export const ocrEngines = () => invoke<OcrEngineInfo[]>("ocr_engines");
+/**
+ * Hộp chọn Tài liệu PDF (chọn được nhiều); `null` khi huỷ. Trên macOS, hộp được
+ * dựng sẵn lúc khởi động và dùng lại, nên hiện gần như tức thì.
+ */
+export const pickPdfs = () => invoke<string[] | null>("pick_pdfs");
 /** Đóng tab: huỷ OCR của Tài liệu đó (đang chạy hoặc đang chờ). */
 export const closeDocument = (doc: DocId) => invoke<void>("close_document", { doc });
 

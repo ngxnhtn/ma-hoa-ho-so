@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod pdf_picker;
 mod queue;
 
 use queue::OcrQueue;
@@ -132,6 +133,12 @@ async fn open_document(
         Ok(OpenReply { doc, pages, already_open: false })
     })
     .await
+}
+
+/// Hộp chọn Tài liệu PDF để mở (chọn được nhiều); `None` khi huỷ.
+#[tauri::command]
+async fn pick_pdfs(window: tauri::WebviewWindow, app: AppHandle) -> CmdResult<Option<Vec<PathBuf>>> {
+    pdf_picker::pick(window, app).await
 }
 
 /// Đóng tab: bỏ Tài liệu, huỷ lượt OCR của nó (đang chạy hoặc đang chờ).
@@ -738,9 +745,16 @@ fn main() {
                 vision: AppleVision::new().map_err(|e| e.to_string()),
             });
             app.manage(Session::default());
+            // Cửa sổ tạo ở trạng thái ẩn (tauri.conf.json): dựng sẵn hộp chọn
+            // PDF trước (macOS mất vài giây ở lần đầu), rồi mới hiện cửa sổ.
+            pdf_picker::warm_up();
+            if let Some(window) = app.get_webview_window("main") {
+                window.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            pick_pdfs,
             open_document,
             close_document,
             render_page,
