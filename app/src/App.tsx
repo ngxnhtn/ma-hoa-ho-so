@@ -1,351 +1,297 @@
+// Khung app: mở nhiều Tài liệu (chọn nhiều file, kéo thả), mỗi Tài liệu một
+// tab; theo dõi hàng đợi OCR; xuất từng tab hoặc tất cả; hỏi lại trước khi
+// đóng tab hay đóng app khi còn thay đổi chưa xuất.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { PageCanvas, type EditableRegion } from "./PageCanvas";
-import { SearchPanel } from "./SearchPanel";
-import { EntityList } from "./EntityList";
-import { SelectionPanel } from "./SelectionPanel";
-import { GroundTruthPanel } from "./GroundTruthPanel";
-import { PageImages } from "./pageImages";
-import { TextLayer, type TextSelection } from "./TextLayer";
-import { SelectionMenu } from "./SelectionMenu";
-import { OcrBanner, type Ocr } from "./OcrBanner";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { EditableRegion } from "./PageCanvas";
+import { DocumentView } from "./DocumentView";
+import type { Ocr } from "./OcrBanner";
 import { SettingsDialog, loadSuggestTypes, saveSuggestTypes } from "./SettingsDialog";
 import {
-  addMentions,
-  addRegion,
-  caseView,
+  closeDocument,
   defaultOutputPath,
   entityTypes as fetchEntityTypes,
   exportRedacted,
+  exportTarget,
+  onExportProgress,
   onOcrEvents,
   openDocument,
-  removeEntity,
-  removeMention,
-  mergeEntities,
-  splitEntity,
-  markReviewed,
-  onExportProgress,
-  pageWords,
-  editEntity,
-  setKept,
-  search,
-  suggest,
-  type CaseView,
-  type EntityTypeInfo,
-  type EntityId,
+  type DocId,
   type EntityType,
-  type Mention,
-  type MentionRef,
-  type WordView,
-  type NewEntityDetails,
-  type Target,
+  type EntityTypeInfo,
+  type ExportProgress,
+  type OcrQueue,
   type PageInfo,
-  type SearchResult,
 } from "./engine";
 
-/** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
-const VIEW_DPI = 144;
-
-const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [] };
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
+const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
+
+/** Một tab: một Tài liệu đang mở. */
+interface Tab {
+  doc: DocId;
+  path: string;
+  name: string;
+  pages: PageInfo[];
+  /** Mở với "Tự đề xuất khi mở". */
+  suggestOnOpen: boolean;
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** Bỏ khoá `doc` khỏi một bảng theo Tài liệu. */
+function without<T>(m: Record<DocId, T>, doc: DocId): Record<DocId, T> {
+  const rest = { ...m };
+  delete rest[doc];
+  return rest;
+}
 
 export function App() {
-  const [path, setPath] = useState<string | null>(null);
-  const [pages, setPages] = useState<PageInfo[]>([]);
-  const [page, setPage] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const images = useRef(new PageImages(VIEW_DPI));
-  /** Tiến độ xuất Bản đã che; `null` khi không xuất. */
-  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
-  const [regions, setRegions] = useState<EditableRegion[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
-  /** Thực thể đang mở trong danh sách: tô sáng mọi Vùng che của nó. */
-  const [focused, setFocused] = useState<EntityId | null>(null);
-  /** Từ OCR của trang đang xem (lớp chữ bôi đen được). */
-  const [words, setWords] = useState<WordView[]>([]);
-  /** Đang giữ Shift: chuột dùng để vẽ, sửa Vùng che thay vì bôi đen chữ. */
-  const [shiftHeld, setShiftHeld] = useState(false);
-  /** Menu sau khi bôi đen chữ. */
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; page: number; selection: TextSelection } | null>(
-    null,
-  );
-  /** Thực thể vừa dùng, gần nhất trước (cho menu "Thêm vào"). */
-  const [recent, setRecent] = useState<EntityId[]>([]);
-  const [searchRequest, setSearchRequest] = useState<{ text: string; nonce: number } | null>(null);
-  const [status, setStatus] = useState("");
-  const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
-  /** Lúc bắt đầu OCR Tài liệu đang mở, để ước thời gian còn lại. */
-  const [ocrStartedAt, setOcrStartedAt] = useState(0);
-  const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
-  /** Có thay đổi chưa lưu (chưa xuất Bản đã che hay lưu dữ liệu chuẩn). */
-  const [dirty, setDirty] = useState(false);
-  /** Đếm số lần sửa, để biết có sửa gì trong lúc đang xuất không. */
-  const revision = useRef(0);
-  const [results, setResults] = useState<SearchResult[]>([]);
+  const [tabs, setTabsState] = useState<Tab[]>([]);
+  /** Bản mới nhất của `tabs`, cho các việc chạy qua nhiều lần `await`. */
+  const tabsRef = useRef<Tab[]>([]);
+  const [active, setActive] = useState<DocId | null>(null);
+  const [ocrByDoc, setOcrByDoc] = useState<Record<DocId, Ocr>>({});
+  const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
+  const [startedAt, setStartedAt] = useState<Record<DocId, number>>({});
+  const [regionsByDoc, setRegionsByDoc] = useState<Record<DocId, EditableRegion[]>>({});
+  /** Có thay đổi chưa xuất Bản đã che (hay lưu dữ liệu chuẩn). */
+  const [dirty, setDirty] = useState<Record<DocId, boolean>>({});
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  /** Đếm số lần sửa từng Tài liệu, để biết có sửa gì trong lúc đang xuất không. */
+  const revisions = useRef<Record<DocId, number>>({});
+  const [exporting, setExporting] = useState<ExportProgress | null>(null);
+  const [exportingAll, setExportingAll] = useState(false);
+  /** Thông báo chung (mở lỗi, kết quả "Xuất tất cả"). */
+  const [notice, setNotice] = useState("");
+  const [dropping, setDropping] = useState(false);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
   /** Các Loại thực thể được tự nhận diện (Cài đặt). */
   const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** Đề xuất đã chạy (hoặc sẽ chạy ngay sau OCR) cho Tài liệu đang mở. */
-  const [suggested, setSuggested] = useState(false);
-  const [suggesting, setSuggesting] = useState(false);
-  const generation = useRef(0);
-  /**
-   * Trạng thái OCR mới nhất theo từng lượt mở Tài liệu. Sự kiện có thể đến
-   * trước khi `openDocument` trả về số lượt, nên phải giữ lại để áp dụng sau.
-   */
-  const ocrByGeneration = useRef(new Map<number, Ocr>());
 
-  /**
-   * Hồ sơ vừa đổi: chỉ số Lần nhắc đang chọn có thể đã trỏ sang Lần nhắc khác,
-   * nên bỏ chọn.
-   */
-  const setCase = useCallback((v: CaseView, changed = true) => {
-    setCaseState(v);
-    setSelectedMention(null);
-    if (changed) {
-      setDirty(true);
-      revision.current += 1;
-    }
+  const setTabs = (update: (t: Tab[]) => Tab[]) => {
+    tabsRef.current = update(tabsRef.current);
+    setTabsState(tabsRef.current);
+  };
+
+  const markChanged = useCallback((doc: DocId) => {
+    revisions.current[doc] = (revisions.current[doc] ?? 0) + 1;
+    setDirty((d) => (d[doc] ? d : { ...d, [doc]: true }));
   }, []);
-
-  const applyOcr = useCallback((g: number, next: Ocr) => {
-    ocrByGeneration.current.set(g, next);
-    if (g !== generation.current) return;
-    setOcr(next);
-    if (next.state === "done") void caseView().then((v) => setCase(v, false));
-  }, [setCase]);
+  const markSaved = useCallback((doc: DocId) => setDirty((d) => ({ ...d, [doc]: false })), []);
+  /** Vùng che vẽ tay đổi cũng là sửa. */
+  const updateRegions = useCallback(
+    (doc: DocId, update: (rs: EditableRegion[]) => EditableRegion[]) => {
+      setRegionsByDoc((m) => ({ ...m, [doc]: update(m[doc] ?? []) }));
+      markChanged(doc);
+    },
+    [markChanged],
+  );
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
     const unlisten = onOcrEvents(
-      (p) => {
-        const known = ocrByGeneration.current.get(p.generation);
-        // Sự kiện tiến độ đến muộn không được đè trạng thái đã xong.
-        if (known && known.state !== "running") return;
-        applyOcr(p.generation, { state: "running", done: p.done, total: p.total });
+      (p) =>
+        setOcrByDoc((m) => {
+          // Sự kiện tiến độ đến muộn không được đè trạng thái đã xong.
+          const known = m[p.doc];
+          if (known?.state === "done" || known?.state === "failed") return m;
+          return { ...m, [p.doc]: { state: "running", done: p.done, total: p.total } };
+        }),
+      (f) =>
+        setOcrByDoc((m) => ({ ...m, [f.doc]: f.error ? { state: "failed", error: f.error } : { state: "done" } })),
+      (q) => {
+        setQueue(q);
+        const running = q.running;
+        if (running !== null) setStartedAt((m) => (m[running] ? m : { ...m, [running]: Date.now() }));
       },
-      (f) => applyOcr(f.generation, f.error ? { state: "failed", error: f.error } : { state: "done" }),
     );
     return () => void unlisten.then((u) => u());
-  }, [applyOcr]);
+  }, []);
 
   useEffect(() => {
-    if (!path || pages.length === 0) return setImageUrl(null);
-    const cache = images.current;
-    const neighbours = [page + 1, page - 1].filter((p) => p >= 0 && p < pages.length);
-    const ready = cache.peek(page);
-    if (ready) {
-      setImageUrl(ready);
-      cache.prefetch(neighbours);
-      return;
-    }
-    setImageUrl(null);
-    let cancelled = false;
-    cache
-      .get(page)
-      .then((u) => {
-        if (!cancelled) setImageUrl(u);
-        cache.prefetch(neighbours);
-      })
-      .catch((e) => setStatus(`Lỗi hiển thị trang: ${e}`));
-    return () => {
-      cancelled = true;
-    };
-  }, [path, pages, page]);
-
-  // Vùng che vẽ tay đổi cũng là sửa.
-  useEffect(() => {
-    revision.current += 1;
-  }, [regions]);
-
-  // Lật trang thì đóng menu bôi đen (đoạn chữ đã chọn thuộc trang cũ).
-  useEffect(() => setMenu(null), [page, path]);
-
-  useEffect(() => {
-    const unlisten = onExportProgress((p) => setExporting(p));
+    const unlisten = onExportProgress(setExporting);
     return () => void unlisten.then((u) => u());
   }, []);
 
-  useEffect(() => {
-    if (ocr.state !== "done") return setWords([]);
-    let cancelled = false;
-    pageWords(page)
-      .then((w) => !cancelled && setWords(w))
-      .catch(() => !cancelled && setWords([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [ocr.state, page, path]);
-
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(true);
-    const up = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(false);
-    const blur = () => setShiftHeld(false);
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", blur);
-    };
-  }, []);
-
-  const goToPage = useCallback(
-    (delta: number) => setPage((p) => Math.min(Math.max(p + delta, 0), pages.length - 1)),
-    [pages.length],
-  );
-
-  const deleteSelected = useCallback(() => {
-    setRegions((rs) => rs.filter((r) => r.id !== selectedId));
-    setSelectedId(null);
-  }, [selectedId]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
-      if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
-      if (e.key === "PageUp" || e.key === "ArrowLeft") goToPage(-1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, deleteSelected, goToPage]);
-
-  async function onOpen() {
-    if ((dirty || regions.length > 0) && !(await ask("Bỏ các thay đổi chưa lưu của Tài liệu này?", { kind: "warning" }))) {
-      return;
-    }
-    const picked = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
-    if (!picked) return;
-    try {
-      const startedAt = Date.now();
-      const opened = await openDocument(picked, autoSuggest ? suggestTypes : null);
-      setOcrStartedAt(startedAt);
-      setSuggested(autoSuggest);
-      images.current.clear();
-      generation.current = opened.generation;
-      const early = ocrByGeneration.current.get(opened.generation);
-      setPath(picked);
-      setPages(opened.pages);
-      setPage(0);
-      setRegions([]);
-      setSelectedId(null);
-      setSelectedMention(null);
-      setFocused(null);
-      setCase(EMPTY_CASE, false);
-      setDirty(false);
-      setRecent([]);
-      setSearchRequest(null);
-      setResults([]);
-      if (early) applyOcr(opened.generation, early);
-      else setOcr({ state: "running", done: 0, total: opened.pages.length });
-      setStatus(`${opened.pages.length} trang`);
-    } catch (e) {
-      setStatus(`Không mở được Tài liệu: ${e}`);
-    }
+  /** Trạng thái OCR của một tab, ghép từ sự kiện tiến độ và hàng đợi. */
+  function ocrOf(t: Tab): Ocr {
+    const known = ocrByDoc[t.doc];
+    if (known?.state === "done" || known?.state === "failed" || known?.state === "running") return known;
+    if (queue.running === t.doc) return { state: "running", done: 0, total: t.pages.length };
+    return { state: "queued", position: queue.waiting.indexOf(t.doc) + 1 };
   }
 
-  async function onExport() {
-    if (!path) return;
-    const output = await save({
-      defaultPath: await defaultOutputPath(path),
-      filters: [{ name: "PDF", extensions: ["pdf"] }],
+  /**
+   * Mở các PDF, mỗi file một tab, theo thứ tự chọn. Tab mới không giành chỗ
+   * tab đang xem; file đã có tab thì chuyển sang tab đó.
+   */
+  async function openPaths(paths: string[]) {
+    const errors: string[] = [];
+    let opened: DocId | null = null;
+    let existing: DocId | null = null;
+    for (const path of paths) {
+      const already = tabsRef.current.find((t) => t.path === path);
+      if (already) {
+        existing ??= already.doc;
+        continue;
+      }
+      try {
+        const o = await openDocument(path, autoSuggest ? suggestTypes : null);
+        const tab = { doc: o.doc, path, name: fileName(path), pages: o.pages, suggestOnOpen: autoSuggest };
+        setTabs((ts) => [...ts, tab]);
+        opened ??= o.doc;
+      } catch (e) {
+        errors.push(`${fileName(path)}: ${e}`);
+      }
+    }
+    setActive((a) => (opened === null ? (existing ?? a) : (a ?? opened)));
+    setNotice(errors.length > 0 ? `Không mở được ${errors.join("; ")}` : "");
+  }
+  const openPathsRef = useRef(openPaths);
+  openPathsRef.current = openPaths;
+
+  async function onOpen() {
+    const picked = await open({ multiple: true, filters: PDF_FILTER });
+    if (picked) await openPaths(picked);
+  }
+
+  // Kéo thả file PDF vào cửa sổ.
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent((e) => {
+      if (e.payload.type === "enter" || e.payload.type === "over") return setDropping(true);
+      setDropping(false);
+      if (e.payload.type === "drop") {
+        const pdfs = e.payload.paths.filter((p) => p.toLowerCase().endsWith(".pdf"));
+        if (pdfs.length > 0) void openPathsRef.current(pdfs);
+        else setNotice("Chỉ mở được file PDF.");
+      }
     });
-    if (!output) return;
-    setStatus("");
-    setExporting({ done: 0, total: pages.length });
-    const startedAt = revision.current;
+    return () => void unlisten.then((u) => u());
+  }, []);
+
+  // Đóng app khi còn thay đổi chưa xuất: hỏi lại.
+  useEffect(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(async (e) => {
+      const unsaved = tabsRef.current.filter((t) => dirtyRef.current[t.doc]).map((t) => t.name);
+      if (unsaved.length === 0) return;
+      const quit = await ask(`Còn thay đổi chưa xuất ở: ${unsaved.join(", ")}. Thoát và bỏ các thay đổi?`, {
+        title: "Thoát",
+        kind: "warning",
+      });
+      if (!quit) e.preventDefault();
+    });
+    return () => void unlisten.then((u) => u());
+  }, []);
+
+  async function closeTab(t: Tab) {
+    if (dirty[t.doc]) {
+      const go = await ask(`"${t.name}" còn thay đổi chưa xuất. Đóng tab và bỏ các thay đổi?`, {
+        title: "Đóng tab",
+        kind: "warning",
+      });
+      if (!go) return;
+    }
+    await closeDocument(t.doc);
+    const i = tabsRef.current.findIndex((x) => x.doc === t.doc);
+    setTabs((ts) => ts.filter((x) => x.doc !== t.doc));
+    const rest = tabsRef.current;
+    setActive((a) => (a === t.doc ? (rest[Math.min(i, rest.length - 1)]?.doc ?? null) : a));
+    setRegionsByDoc((m) => without(m, t.doc));
+    setDirty((m) => without(m, t.doc));
+    setOcrByDoc((m) => without(m, t.doc));
+    setStartedAt((m) => without(m, t.doc));
+    delete revisions.current[t.doc];
+  }
+
+  /** Xuất Bản đã che của một tab vào `output`. */
+  async function exportTab(t: Tab, output: string) {
+    const startedRevision = revisions.current[t.doc] ?? 0;
+    setExporting({ doc: t.doc, done: 0, total: t.pages.length });
     try {
-      await exportRedacted(regions, output);
-      // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa lưu.
-      if (revision.current === startedAt) setDirty(false);
-      setStatus(`Đã xuất Bản đã che: ${output}`);
-    } catch (e) {
-      setStatus(`Xuất thất bại: ${e}`);
+      await exportRedacted(t.doc, regionsByDoc[t.doc] ?? [], output);
+      // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
+      if ((revisions.current[t.doc] ?? 0) === startedRevision) markSaved(t.doc);
     } finally {
       setExporting(null);
     }
   }
 
-  /** Đề xuất cho Tài liệu đã mở mà không Tự đề xuất; Thực thể đã có giữ nguyên. */
-  async function onSuggest() {
-    const g = generation.current;
-    const before = caseState.entities.length;
-    setSuggesting(true);
+  async function exportOne(t: Tab): Promise<string | null> {
+    const output = await save({ defaultPath: await defaultOutputPath(t.path), filters: PDF_FILTER });
+    if (!output) return null;
     try {
-      const view = await suggest(suggestTypes);
-      if (g !== generation.current) return;
-      setCase(view);
-      setSuggested(true);
-      setStatus(`Đề xuất đã thêm ${view.entities.length - before} Thực thể, hãy soát lại`);
+      await exportTab(t, output);
+      return `Đã xuất Bản đã che: ${output}`;
     } catch (e) {
-      setStatus(`Đề xuất thất bại: ${e}`);
-    } finally {
-      setSuggesting(false);
+      return `Xuất thất bại: ${e}`;
     }
   }
 
-  /** Gắn Lần nhắc vào Thực thể và nhớ Thực thể đó là "vừa dùng". */
-  async function addAndRemember(target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]) {
-    const before = new Set(caseState.entities.map((e) => e.id));
-    const view = await addMentions(target, mentions, details, declined);
-    setCase(view);
-    const used = "Existing" in target ? target.Existing : view.entities.find((e) => !before.has(e.id))?.id;
-    if (used !== undefined) setRecent((r) => [used, ...r.filter((x) => x !== used)].slice(0, 20));
+  /** Xuất mọi tab đã OCR xong vào một thư mục; báo tab bị bỏ qua. */
+  async function exportAll() {
+    const dir = await open({ directory: true, title: "Chọn thư mục để xuất mọi Bản đã che" });
+    if (!dir || Array.isArray(dir)) return;
+    const all = tabsRef.current;
+    const ready = all.filter((t) => ocrOf(t).state === "done");
+    const skipped = all.filter((t) => ocrOf(t).state !== "done").map((t) => t.name);
+    if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
+    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path)));
+    const clashes = targets.filter((x) => x.exists).map((x) => fileName(x.path));
+    if (clashes.length > 0) {
+      const go = await ask(`Thư mục đã có ${clashes.length} file trùng tên (${clashes.join(", ")}). Ghi đè?`, {
+        title: "Xuất tất cả",
+        kind: "warning",
+      });
+      if (!go) return;
+    }
+    setExportingAll(true);
+    const done: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const [i, t] of ready.entries()) {
+        const output = targets[i].path;
+        // Hai Tài liệu cùng tên ở hai thư mục khác nhau: không ghi đè lẫn nhau.
+        if (done.includes(output)) {
+          failed.push(`${t.name}: trùng tên với tab khác`);
+          continue;
+        }
+        setNotice(`Đang xuất ${i + 1}/${ready.length}: ${t.name}…`);
+        try {
+          await exportTab(t, output);
+          done.push(output);
+        } catch (e) {
+          failed.push(`${t.name}: ${e}`);
+        }
+      }
+    } finally {
+      setExportingAll(false);
+    }
+    setNotice(
+      [
+        `Đã xuất ${done.length} Bản đã che vào ${dir}.`,
+        skipped.length > 0 ? `Bỏ qua (OCR chưa xong hoặc thất bại): ${skipped.join(", ")}.` : "",
+        failed.length > 0 ? `Lỗi: ${failed.join("; ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
   }
 
-  /** Đoạn chữ bôi đen thành Lần nhắc (engine dựng lại chữ và Vùng che từ đoạn ký tự). */
-  /** Đoạn chữ bôi đen trên trang `onPage` thành Lần nhắc. */
-  function selectionMention(sel: TextSelection, onPage: number): Mention {
-    return {
-      text: sel.text,
-      spans: sel.spans.map((s) => ({ page: onPage, word: s.word, chars: { start: s.start, end: s.end } })),
-      regions: [],
-    };
-  }
-
-  /** Bấm (không kéo) trên lớp chữ: chọn Vùng che vẽ tay hoặc Lần nhắc tại đó. */
-  function clickAt(pt: { x: number; y: number }) {
-    const inside = (r: { x: number; y: number; width: number; height: number }) =>
-      pt.x >= r.x && pt.x <= r.x + r.width && pt.y >= r.y && pt.y <= r.y + r.height;
-    const manual = onPage.find(inside);
-    const mention = caseState.regions.find((r) => r.region.page === page && r.mention && inside(r.region));
-    setSelectedId(manual?.id ?? null);
-    setSelectedMention(manual ? null : (mention?.mention ?? null));
-  }
-
-  async function attachSelected(target: Target, details?: NewEntityDetails) {
-    const region = regions.find((r) => r.id === selectedId);
-    if (!region) return;
-    setCase(await addRegion(target, region, details));
-    setRegions((rs) => rs.filter((r) => r.id !== region.id));
-    setSelectedId(null);
-  }
-
-  async function removeSelectedMention() {
-    if (!selectedMention) return;
-    setCase(await removeMention(selectedMention));
-  }
-
-  const info = pages[page];
-  const scale = (VIEW_DPI / 72) * zoom * (1 / window.devicePixelRatio);
-  const onPage = regions.filter((r) => r.page === page);
-  const ocrRunning = ocr.state === "running";
-  const chosenTypeNames = types
-    .filter((t) => suggestTypes.includes(t.id))
-    .map((t) => t.name)
-    .join(", ");
+  const busy = exporting !== null || exportingAll;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "system-ui, sans-serif" }}>
       <header style={{ display: "flex", gap: 8, alignItems: "center", padding: 8, borderBottom: "1px solid #ddd" }}>
-        <button onClick={onOpen}>Mở Tài liệu…</button>
+        <button onClick={() => void onOpen()} title="Chọn một hoặc nhiều PDF; cũng có thể kéo thả vào cửa sổ">
+          Mở Tài liệu…
+        </button>
         <label title="Tắt khi đánh dấu Dữ liệu chuẩn" style={{ fontSize: 13 }}>
           <input
             type="checkbox"
@@ -357,52 +303,18 @@ export function App() {
           />{" "}
           Tự đề xuất khi mở
         </label>
-        {path && ocr.state !== "failed" && (
-          <button
-            onClick={() => void onSuggest()}
-            disabled={ocr.state !== "done" || suggesting || suggestTypes.length === 0}
-            title={
-              ocr.state !== "done"
-                ? "Chờ OCR xong"
-                : suggestTypes.length === 0
-                  ? "Chưa chọn Loại nào trong Cài đặt"
-                  : `Nhận diện tự động (${chosenTypeNames}) trên Tài liệu này: thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
-            }
-          >
-            {suggesting ? "Đang đề xuất…" : "Đề xuất"}
-          </button>
-        )}
         <button
-          onClick={onExport}
-          disabled={!path || ocrRunning || exporting !== null}
-          title={ocrRunning ? "Chờ OCR xong" : undefined}
+          onClick={() => void exportAll()}
+          disabled={tabs.length === 0 || busy}
+          title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
         >
-          {exporting ? `Đang xuất ${exporting.done}/${exporting.total}…` : "Xuất Bản đã che…"}
+          {exportingAll ? "Đang xuất tất cả…" : "Xuất tất cả…"}
         </button>
-        {path && (
-          <>
-            <span style={{ marginLeft: 16 }}>
-              <button onClick={() => goToPage(-1)} disabled={page === 0}>
-                ‹
-              </button>{" "}
-              Trang {page + 1}/{pages.length}{" "}
-              <button onClick={() => goToPage(1)} disabled={page >= pages.length - 1}>
-                ›
-              </button>
-            </span>
-            <span>
-              <button onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))}>−</button> {Math.round(zoom * 100)}%{" "}
-              <button onClick={() => setZoom((z) => Math.min(4, z + 0.25))}>+</button>
-            </span>
-            <button onClick={deleteSelected} disabled={!selectedId}>
-              Xoá Vùng che
-            </button>
-            <span style={{ color: "#555" }}>
-              {regions.length} Vùng che vẽ tay ({onPage.length} trên trang này) · Bôi đen chữ để che · Giữ Shift để vẽ
-            </span>
-          </>
-        )}
-        <button onClick={() => setSettingsOpen(true)} style={{ marginLeft: "auto" }} title="Chọn các Loại thực thể được tự nhận diện">
+        <button
+          onClick={() => setSettingsOpen(true)}
+          style={{ marginLeft: "auto" }}
+          title="Chọn các Loại thực thể được tự nhận diện"
+        >
           ⚙ Cài đặt
         </button>
       </header>
@@ -417,144 +329,163 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      {path && (
-        <OcrBanner
-          ocr={ocr}
-          pages={pages.length}
-          startedAt={ocrStartedAt}
-          withSuggestions={suggested}
-          entities={caseState.entities.length}
-        />
+      {tabs.length > 0 && (
+        <nav style={{ display: "flex", overflowX: "auto", background: "#f1f5f9", borderBottom: "1px solid #ddd" }}>
+          {tabs.map((t) => (
+            <TabButton
+              key={t.doc}
+              tab={t}
+              ocr={ocrOf(t)}
+              active={t.doc === active}
+              dirty={dirty[t.doc] ?? false}
+              onSelect={() => setActive(t.doc)}
+              onClose={() => void closeTab(t)}
+            />
+          ))}
+        </nav>
       )}
-      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <main style={{ flex: 1, overflow: "auto", background: "#eee", padding: 16 }}>
-          {info ? (
-            <div style={{ width: "fit-content", margin: "0 auto", position: "relative" }}>
-              <PageCanvas
-                page={page}
-                info={info}
-                imageUrl={imageUrl}
-                scale={scale}
-                regions={onPage}
-                entityRegions={caseState.regions.filter((r) => r.region.page === page)}
-                hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
-                keptRegions={caseState.kept_regions.filter((r) => r.region.page === page)}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                selectedMention={selectedMention}
-                onSelectMention={setSelectedMention}
-                focusedEntity={focused}
-                onAdd={(r) => setRegions((rs) => [...rs, r])}
-                onChange={(r) => setRegions((rs) => rs.map((x) => (x.id === r.id ? r : x)))}
-              />
-              {words.length > 0 && imageUrl && (
-                <TextLayer
-                  words={words}
-                  scale={scale}
-                  width={info.width_pt * scale}
-                  height={info.height_pt * scale}
-                  passThrough={shiftHeld}
-                  onSelect={(selection, at) => setMenu({ selection, at, page })}
-                  onClick={clickAt}
-                />
-              )}
-            </div>
-          ) : (
-            <p style={{ textAlign: "center", color: "#666" }}>
-              Mở một Tài liệu PDF scan. Khi OCR xong: bôi đen chữ trên trang để che, hoặc tìm để che hàng loạt; giữ
-              Shift và kéo để vẽ Vùng che. Rồi xuất Bản đã che.
-            </p>
-          )}
-        </main>
-        {path && (
-          <aside
-            style={{
-              width: 360,
-              borderLeft: "1px solid #ddd",
-              padding: 10,
-              overflow: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-            }}
-          >
-            <SelectionPanel
-              entityTypes={types}
-              entities={caseState.entities}
-              regionSelected={selectedId !== null}
-              selectedMention={selectedMention}
-              caseReady={ocr.state === "done"}
-              onAttach={attachSelected}
-              onRemoveMention={removeSelectedMention}
-            />
-            <SearchPanel
-              key={generation.current}
-              caseReady={ocr.state === "done"}
-              entityTypes={types}
-              entities={caseState.entities}
-              onSearch={search}
-              onApply={addAndRemember}
-              request={searchRequest}
-              onResults={setResults}
-              onGoTo={setPage}
-            />
-            <EntityList
-              entityTypes={types}
-              entities={caseState.entities}
-              focused={focused}
-              onFocus={setFocused}
-              onGoTo={setPage}
-              onGoToMention={(at, p) => {
-                setPage(p);
-                setSelectedMention(at);
-              }}
-              onRemove={async (id) => setCase(await removeEntity(id))}
-              onKeep={async (id, kept) => setCase(await setKept(id, kept))}
-              onEdit={async (id, edit) => setCase(await editEntity(id, edit))}
-              onMerge={async (from, into) => {
-                setCase(await mergeEntities(from, into));
-                setFocused(into);
-              }}
-              onSplit={async (id, indices) => setCase(await splitEntity(id, indices))}
-              onReviewed={async (at) => setCase(await markReviewed(at))}
-            />
-            <GroundTruthPanel
-              documentPath={path}
-              caseReady={ocr.state === "done"}
-              unattached={regions.length}
-              onSaved={() => setDirty(false)}
-              onOpened={(v) => {
-                setCase(v, false);
-                setRecent([]);
-              }}
-            />
-          </aside>
-        )}
-      </div>
-      {menu && (
-        <SelectionMenu
-          at={menu.at}
-          text={menu.selection.text}
-          entityTypes={types}
-          entities={caseState.entities}
-          recent={recent}
-          onAdd={(target, details) => addAndRemember(target, [selectionMention(menu.selection, menu.page)], details)}
-          onSearch={(text) => setSearchRequest({ text, nonce: Date.now() })}
-          onClose={() => {
-            setMenu(null);
-            window.getSelection()?.removeAllRanges();
+      {notice && (
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            padding: "4px 8px",
+            fontSize: 13,
+            background: "#fffbeb",
+            borderBottom: "1px solid #fde68a",
           }}
-        />
+        >
+          <span style={{ flex: 1, wordBreak: "break-all" }}>{notice}</span>
+          <button onClick={() => setNotice("")} title="Đóng" style={{ border: "none", background: "none" }}>
+            ×
+          </button>
+        </div>
       )}
-      <footer style={{ padding: "4px 8px", borderTop: "1px solid #ddd", fontSize: 13, display: "flex", gap: 16 }}>
-        <span>{status}</span>
-        {exporting && (
-          <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            Đang xuất trang {exporting.done}/{exporting.total}…
-            <progress value={exporting.done} max={Math.max(exporting.total, 1)} />
-          </span>
-        )}
-      </footer>
+      {tabs.map((t) => (
+        <DocumentView
+          key={t.doc}
+          doc={t.doc}
+          path={t.path}
+          pages={t.pages}
+          active={t.doc === active}
+          ocr={ocrOf(t)}
+          ocrStartedAt={startedAt[t.doc] ?? Date.now()}
+          suggestOnOpen={t.suggestOnOpen}
+          types={types}
+          suggestTypes={suggestTypes}
+          regions={regionsByDoc[t.doc] ?? []}
+          setRegions={updateRegions}
+          onChanged={markChanged}
+          onSaved={markSaved}
+          exporting={busy}
+          exportProgress={exporting?.doc === t.doc ? exporting : null}
+          onExport={() => exportOne(t)}
+        />
+      ))}
+      {tabs.length === 0 && (
+        <p style={{ textAlign: "center", color: "#666", padding: 24 }}>
+          Mở một hoặc nhiều Tài liệu PDF scan (hoặc kéo thả vào đây); mỗi Tài liệu mở thành một tab và được OCR lần
+          lượt. Khi OCR xong: bôi đen chữ trên trang để che, hoặc tìm để che hàng loạt; giữ Shift và kéo để vẽ Vùng che.
+          Rồi xuất Bản đã che.
+        </p>
+      )}
+      {dropping && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(37,99,235,0.12)",
+            border: "3px dashed #2563eb",
+            display: "grid",
+            placeItems: "center",
+            fontSize: 20,
+            color: "#1e3a8a",
+            pointerEvents: "none",
+            zIndex: 200,
+          }}
+        >
+          Thả file PDF để mở, mỗi file một tab
+        </div>
+      )}
     </div>
   );
+}
+
+/** Một tab: tên Tài liệu, trạng thái OCR, dấu chưa xuất, nút đóng. */
+function TabButton(p: {
+  tab: Tab;
+  ocr: Ocr;
+  active: boolean;
+  dirty: boolean;
+  onSelect(): void;
+  onClose(): void;
+}) {
+  return (
+    <div
+      onClick={p.onSelect}
+      title={p.tab.path}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "4px 8px",
+        fontSize: 13,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+        borderRight: "1px solid #ddd",
+        background: p.active ? "white" : undefined,
+        fontWeight: p.active ? 600 : undefined,
+      }}
+    >
+      <OcrBadge ocr={p.ocr} />
+      <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{p.tab.name}</span>
+      {p.dirty && (
+        <span title="Có thay đổi chưa xuất" style={{ color: "#b45309" }}>
+          ●
+        </span>
+      )}
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          p.onClose();
+        }}
+        title="Đóng tab"
+        style={{ border: "none", background: "none", padding: 0, cursor: "pointer" }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+function OcrBadge({ ocr }: { ocr: Ocr }) {
+  switch (ocr.state) {
+    case "queued":
+      return (
+        <span title={ocr.position > 0 ? `Đang chờ OCR (thứ ${ocr.position})` : "Đang chờ OCR"} style={{ color: "#64748b" }}>
+          ⏳{ocr.position > 0 ? ocr.position : ""}
+        </span>
+      );
+    case "running":
+      return (
+        <span title="Đang OCR" style={{ display: "flex", alignItems: "center", gap: 4, color: "#1d4ed8" }}>
+          <span className="spinner" />
+          {ocr.done}/{ocr.total}
+        </span>
+      );
+    case "done":
+      return (
+        <span title="OCR xong" style={{ color: "#16a34a" }}>
+          ✓
+        </span>
+      );
+    case "failed":
+      return (
+        <span title={`OCR thất bại: ${ocr.error}`} style={{ color: "#b91c1c" }}>
+          ✗
+        </span>
+      );
+    default:
+      return null;
+  }
 }

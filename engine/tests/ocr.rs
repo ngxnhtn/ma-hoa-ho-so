@@ -34,7 +34,7 @@ fn ocr_document_returns_the_words_and_size_of_every_page() {
 
     let doc = engine
         .ocr_document(
-            &pdf,
+            &load(&engine, &pdf),
             &tesseract(),
             &|_done, total| {
                 assert_eq!(total, 2);
@@ -75,7 +75,7 @@ fn ocr_document_stops_when_cancelled() {
     let pdf = text_pdf(&[&["Trang một"], &["Trang hai"]]);
     let cancel = std::sync::atomic::AtomicBool::new(true);
 
-    let result = engine.ocr_document(&pdf, &tesseract(), &|_, _| {}, &cancel);
+    let result = engine.ocr_document(&load(&engine, &pdf), &tesseract(), &|_, _| {}, &cancel);
 
     assert!(matches!(result, Err(engine::Error::Cancelled)));
 }

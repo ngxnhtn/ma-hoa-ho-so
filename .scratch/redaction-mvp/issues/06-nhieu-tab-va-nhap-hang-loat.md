@@ -1,0 +1,28 @@
+# 06: Nhiều tab và nhập hàng loạt
+
+**What to build:** Người dùng mở nhiều Tài liệu cùng lúc: chọn nhiều PDF trong "Mở Tài liệu…" hoặc kéo thả vào cửa sổ. Mỗi Tài liệu mở thành một tab riêng, độc lập (Thực thể, Nhãn, Vùng che, Duyệt riêng). OCR chạy lần lượt theo hàng đợi theo thứ tự chọn; mỗi tab hiện trạng thái (chờ thứ mấy, đang OCR bao nhiêu trang, xong, lỗi), tab xong trước Duyệt được ngay trong khi tab khác vẫn chạy. "Xuất tất cả…" xuất mọi tab đã OCR xong vào một thư mục. Đóng tab hoặc đóng app khi còn thay đổi chưa xuất thì hỏi lại.
+
+Thay cho ticket 06 cũ (Hồ sơ nhiều Tài liệu, file `.hoso`, Nhãn ghim, sửa Nhãn hàng loạt): người dùng bỏ Hồ sơ nhiều Tài liệu ngày 2026-11-22; Undo/Redo và Bảng đối chiếu tách sang ticket 17, 18; Nhãn ghim và sửa Nhãn hàng loạt bỏ.
+
+**Blocked by:** 02
+
+**Status:** done (chờ kiểm tra tay)
+
+- [x] Tài liệu là một kiểu dữ liệu riêng trong engine, thay cho mảng byte PDF đang truyền qua `Engine` và trạng thái Tauri (để lại từ review ticket 01)
+- [x] Hàng đợi OCR có test: thứ tự, vị trí chờ, huỷ khi đóng tab, Tài liệu sau tự chạy khi Tài liệu trước xong hoặc lỗi
+- [x] Chọn nhiều PDF hoặc kéo thả mở mỗi file một tab, không giành chỗ tab đang xem; mở lại PDF đã có tab thì chuyển sang tab đó
+- [x] "Xuất tất cả…" xuất `<tên>_da-che.pdf` cho mọi tab đã OCR xong vào thư mục đã chọn, báo các tab bị bỏ qua, hỏi trước khi ghi đè
+- [x] Đóng tab đang chờ hoặc đang OCR thì huỷ việc của tab đó; đóng tab hoặc app khi còn thay đổi chưa xuất thì hỏi lại
+
+## Comments
+
+- 2026-11-22, quyết định của người dùng:
+  1. Bỏ Hồ sơ nhiều Tài liệu: mỗi Tài liệu độc lập, không lưu file công việc.
+  2. OCR theo hàng đợi, lần lượt từng Tài liệu (OCR một Tài liệu đã dùng hết các nhân); đóng tab thì huỷ việc của tab đó.
+  3. Nhập: chọn nhiều file, kéo thả; mỗi file một tab mới, không giành chỗ tab đang xem.
+  4. "Xuất Bản đã che…" xuất tab đang xem; "Xuất tất cả…" hỏi thư mục, bỏ qua tab chưa OCR xong và báo lại.
+  5. Đóng tab hoặc app khi còn thay đổi chưa xuất thì hỏi lại.
+  6. Mở lại PDF đã có tab thì chuyển sang tab đó.
+  7. Undo/Redo → ticket 17, Bảng đối chiếu → ticket 18; bỏ Nhãn ghim và sửa Nhãn hàng loạt.
+  8. GLOSSARY: Hồ sơ là công việc Duyệt trên một Tài liệu.
+  9. Điểm test: Engine nhận kiểu Tài liệu (test có sẵn chuyển sang), hàng đợi OCR.

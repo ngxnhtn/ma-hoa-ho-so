@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{DocumentText, Engine, OcrEngine, PageText, Rect, Result, SearchOptions, Word, search};
+use crate::{Document, DocumentText, Engine, OcrEngine, PageText, Rect, Result, SearchOptions, Word, search};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum LeakPlace {
@@ -31,14 +31,14 @@ impl Engine {
     /// (có chữ cái) trở lên: tìm bỏ qua dấu và chịu lỗi OCR. Giá trị khác (một
     /// chữ, số, ngày tháng): khớp đúng cả dấu và hoa/thường, tránh báo nhầm
     /// ("An" không khớp "an", "ăn"; "12/03/1990" không khớp "12/03/1991").
-    pub fn find_leaks(&self, pdf: &[u8], values: &[String], ocr: &dyn OcrEngine) -> Result<Vec<Leak>> {
+    pub fn find_leaks(&self, redacted: &Document, values: &[String], ocr: &dyn OcrEngine) -> Result<Vec<Leak>> {
         let layer = DocumentText {
-            pages: (0..self.pages(pdf)?.len())
-                .map(|i| Ok(text_layer_page(&self.page_text(pdf, i)?)))
+            pages: (0..redacted.pages().len())
+                .map(|i| Ok(text_layer_page(&self.page_text(redacted, i)?)))
                 .collect::<Result<_>>()?,
         }
         .normalized();
-        let image = self.ocr_document(pdf, ocr, &|_, _| {}, &AtomicBool::new(false))?.normalized();
+        let image = self.ocr_document(redacted, ocr, &|_, _| {}, &AtomicBool::new(false))?.normalized();
 
         let mut leaks = Vec::new();
         for value in values {

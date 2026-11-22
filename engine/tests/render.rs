@@ -5,7 +5,7 @@ use common::*;
 #[test]
 fn page_info_reports_size_in_points_and_native_scan_resolution() {
     let engine = engine();
-    let pages = engine.pages(&mrc_pdf(2)).unwrap();
+    let pages = load(&engine, &mrc_pdf(2)).pages().to_vec();
 
     assert_eq!(pages.len(), 2);
     assert!((pages[0].width_pt - PAGE_W_PT).abs() < 0.01);
@@ -17,7 +17,7 @@ fn page_info_reports_size_in_points_and_native_scan_resolution() {
 #[test]
 fn rendered_page_includes_the_text_mask_layer_over_the_background() {
     let engine = engine();
-    let img = engine.render_page(&mrc_pdf(1), 0, 150.0).unwrap();
+    let img = engine.render_page(&load(&engine, &mrc_pdf(1)), 0, 150.0).unwrap();
 
     // 200pt ở 150dpi = 416.7px
     assert!((img.width() as i32 - 417).abs() <= 1, "{}", img.width());
@@ -28,7 +28,7 @@ fn rendered_page_includes_the_text_mask_layer_over_the_background() {
 #[test]
 fn rendered_page_shows_annotations_as_they_appear_on_screen() {
     let engine = engine();
-    let img = engine.render_page(&mrc_pdf(1), 0, 150.0).unwrap();
+    let img = engine.render_page(&load(&engine, &mrc_pdf(1)), 0, 150.0).unwrap();
 
     // Thứ hiện trên màn hình Duyệt phải giống thứ được xuất ra.
     assert!(mean_luma(&img, 150.0, STAMP) < 30.0, "annotation bị bỏ khi dựng trang");

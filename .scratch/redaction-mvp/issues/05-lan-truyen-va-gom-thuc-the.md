@@ -9,7 +9,7 @@ Người dùng gộp hoặc tách Thực thể trong màn Duyệt. Bấm vào m�
 
 **Blocked by:** 04
 
-**Status:** done (chờ kiểm tra tay rồi merge)
+**Status:** done (chờ kiểm tra tay)
 
 - [x] Có test cho từng tình huống: tên đầy đủ bị OCR sai dấu, tên gọi ngắn duy nhất, hai người trùng tên gọi (phải gắn Cần duyệt), cha mẹ trùng họ với bị cáo (không được gộp)
 - [x] Gộp/tách cập nhật Nhãn và Vùng che ngay

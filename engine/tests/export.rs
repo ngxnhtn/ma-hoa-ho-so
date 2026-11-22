@@ -17,9 +17,9 @@ fn text_layer_shows_labels_instead_of_redacted_values_and_keeps_the_other_words(
     add(&mut case, "Nguyễn Văn Thành", EntityType::Person);
     add(&mut case, "Hà Nội", EntityType::Address);
 
-    let out = engine.redact(&pdf, &case.redaction_plan(&[])).unwrap();
+    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
 
-    let copied = engine.page_text(&out, 0).unwrap();
+    let copied = engine.page_text(&load(&engine, &out), 0).unwrap();
     for kept in ["Bị", "cáo", "Người #1", "sinh", "năm", "1986", "Địa chỉ #1"] {
         assert!(copied.contains(kept), "thiếu {kept:?} trong {copied:?}");
     }
@@ -36,9 +36,9 @@ fn words_under_a_hand_drawn_region_are_removed_from_the_text_layer() {
     let case = Case::new(text);
 
     let manual = engine::RedactionRegion { page: 0, rect: year };
-    let out = engine.redact(&pdf, &case.redaction_plan(&[manual])).unwrap();
+    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[manual])).unwrap();
 
-    let copied = engine.page_text(&out, 0).unwrap();
+    let copied = engine.page_text(&load(&engine, &out), 0).unwrap();
     assert!(!copied.contains("1986"), "{copied:?}");
     assert!(copied.contains("Hà Nội"), "{copied:?}");
 }
@@ -74,8 +74,8 @@ fn a_box_too_short_for_its_label_is_widened_and_the_label_is_drawn_inside() {
     let (left, right) = (an.x - 1.0 - b.region.rect.x, b.region.rect.right() - an.right() - 1.0);
     assert!((left - right).abs() < 0.01 && left > 0.0, "nới đều hai bên: {left} / {right}");
 
-    let out = engine.redact(&pdf, &plan).unwrap();
-    let img = engine.render_page(&out, 0, 300.0).unwrap();
+    let out = engine.redact(&load(&engine, &pdf), &plan).unwrap();
+    let img = engine.render_page(&load(&engine, &out), 0, 300.0).unwrap();
     let r = b.region.rect;
     let area = (r.x, r.y, r.width, r.height);
     assert!(mean_luma(&img, 300.0, area) < 128.0, "ô phải chủ yếu là đen");

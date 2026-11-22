@@ -76,6 +76,20 @@ pub struct RedactionRegion {
     pub rect: Rect,
 }
 
+/// Một PDF đã nạp: Tài liệu scan đầu vào, hoặc một Bản đã che khi kiểm tra rò
+/// rỉ. Nội dung file và thông tin các trang được đọc một lần khi nạp.
+#[derive(Debug, Clone)]
+pub struct Document {
+    bytes: Vec<u8>,
+    pages: Vec<PageInfo>,
+}
+
+impl Document {
+    pub fn pages(&self) -> &[PageInfo] {
+        &self.pages
+    }
+}
+
 pub struct Engine {
     pdfium: Pdfium,
 }
@@ -88,14 +102,18 @@ impl Engine {
         Ok(Self { pdfium: Pdfium::new(bindings) })
     }
 
-    pub fn pages(&self, pdf: &[u8]) -> Result<Vec<PageInfo>> {
-        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
-        doc.pages().iter().map(|p| page_info(&p)).collect()
+    /// Nạp nội dung một file PDF; lỗi ngay nếu PDFium không đọc được.
+    pub fn load(&self, bytes: Vec<u8>) -> Result<Document> {
+        let pages = {
+            let doc = self.pdfium.load_pdf_from_byte_slice(&bytes, None)?;
+            doc.pages().iter().map(|p| page_info(&p)).collect::<Result<_>>()?
+        };
+        Ok(Document { bytes, pages })
     }
 
     /// Dựng toàn trang (gộp mọi lớp ảnh nền và mask chữ) thành một ảnh RGB.
-    pub fn render_page(&self, pdf: &[u8], index: usize, dpi: f32) -> Result<RgbImage> {
-        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+    pub fn render_page(&self, document: &Document, index: usize, dpi: f32) -> Result<RgbImage> {
+        let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
         let page = doc.pages().get(index as PdfPageIndex)?;
         render(&page, dpi)
     }
@@ -105,12 +123,12 @@ impl Engine {
     /// `cancel` thành `true` để dừng sớm (trả về [`Error::Cancelled`]).
     pub fn ocr_document(
         &self,
-        pdf: &[u8],
+        document: &Document,
         ocr: &dyn OcrEngine,
         progress: &(dyn Fn(usize, usize) + Sync),
         cancel: &AtomicBool,
     ) -> Result<DocumentText> {
-        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+        let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
         let pages: Vec<PdfPage> = doc.pages().iter().collect();
         let total = pages.len();
         let sizes: Vec<PageInfo> = pages.iter().map(page_info).collect::<Result<_>>()?;
@@ -172,18 +190,18 @@ impl Engine {
     /// giải gốc, tô đặc pixel tại các Vùng che, vẽ Nhãn, rồi ghi vào một PDF mới cùng
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
-    pub fn redact(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>> {
-        self.redact_with_progress(pdf, plan, &|_, _| {})
+    pub fn redact(&self, document: &Document, plan: &RedactionPlan) -> Result<Vec<u8>> {
+        self.redact_with_progress(document, plan, &|_, _| {})
     }
 
     /// Như [`Engine::redact`], gọi `progress(xong, tổng)` sau mỗi trang.
     pub fn redact_with_progress(
         &self,
-        pdf: &[u8],
+        document: &Document,
         plan: &RedactionPlan,
         progress: &dyn Fn(usize, usize),
     ) -> Result<Vec<u8>> {
-        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+        let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
         let pages = doc.pages();
         let count = pages.len() as usize;
         if let Some(r) = plan.regions.iter().find(|r| r.region.page >= count) {
@@ -213,8 +231,8 @@ impl Engine {
     }
 
     /// Chữ mà trình đọc PDF copy được từ một trang.
-    pub fn page_text(&self, pdf: &[u8], index: usize) -> Result<String> {
-        let doc = self.pdfium.load_pdf_from_byte_slice(pdf, None)?;
+    pub fn page_text(&self, document: &Document, index: usize) -> Result<String> {
+        let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
         let page = doc.pages().get(index as PdfPageIndex)?;
         Ok(page.text()?.all())
     }

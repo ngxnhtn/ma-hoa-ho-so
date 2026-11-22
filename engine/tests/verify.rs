@@ -21,9 +21,9 @@ fn a_value_left_unredacted_is_found_in_the_text_layer_and_in_the_image() {
     let (pdf, text) = text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành", "sinh năm 1986 tại Hà Nội"]]);
     let mut case = Case::new(text);
     add_entity(&mut case, "Nguyễn Văn Thành", EntityType::Person); // quên che "Hà Nội"
-    let out = engine.redact(&pdf, &case.redaction_plan(&[])).unwrap();
+    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
 
-    let leaks = engine.find_leaks(&out, &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
+    let leaks = engine.find_leaks(&load(&engine, &out), &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
 
     assert_eq!(places(&leaks, "Hà Nội"), [LeakPlace::TextLayer, LeakPlace::Image]);
     assert!(places(&leaks, "Nguyễn Văn Thành").is_empty(), "{leaks:?}");
@@ -37,9 +37,9 @@ fn a_fully_redacted_document_has_no_leaks() {
     let mut case = Case::new(text);
     add_entity(&mut case, "Nguyễn Văn Thành", EntityType::Person);
     add_entity(&mut case, "Hà Nội", EntityType::Address);
-    let out = engine.redact(&pdf, &case.redaction_plan(&[])).unwrap();
+    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
 
-    let leaks = engine.find_leaks(&out, &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
+    let leaks = engine.find_leaks(&load(&engine, &out), &values(&["Nguyễn Văn Thành", "Hà Nội"]), &tesseract()).unwrap();
 
     assert!(leaks.is_empty(), "{leaks:?}");
 }
@@ -49,7 +49,7 @@ fn multi_word_values_are_found_even_without_diacritics_in_the_output() {
     let engine = engine();
     let pdf = text_pdf(&[&["Bi cao Nguyen Van Thanh khai"]]);
 
-    let leaks = engine.find_leaks(&pdf, &values(&["Nguyễn Văn Thành"]), &tesseract()).unwrap();
+    let leaks = engine.find_leaks(&load(&engine, &pdf), &values(&["Nguyễn Văn Thành"]), &tesseract()).unwrap();
 
     assert_eq!(places(&leaks, "Nguyễn Văn Thành"), [LeakPlace::Image]);
 }
@@ -59,10 +59,10 @@ fn single_word_values_must_match_exactly_to_avoid_false_alarms() {
     let engine = engine();
     let pdf = text_pdf(&[&["ăn uống tại Ấn Độ"]]);
 
-    assert!(engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap().is_empty());
+    assert!(engine.find_leaks(&load(&engine, &pdf), &values(&["An"]), &tesseract()).unwrap().is_empty());
 
     let pdf = text_pdf(&[&["bị cáo An khai"]]);
-    assert_eq!(places(&engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap(), "An"), [LeakPlace::Image]);
+    assert_eq!(places(&engine.find_leaks(&load(&engine, &pdf), &values(&["An"]), &tesseract()).unwrap(), "An"), [LeakPlace::Image]);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn single_word_values_are_case_sensitive() {
     let engine = engine();
     let pdf = text_pdf(&[&["tại đây an toàn"]]);
 
-    assert!(engine.find_leaks(&pdf, &values(&["An"]), &tesseract()).unwrap().is_empty());
+    assert!(engine.find_leaks(&load(&engine, &pdf), &values(&["An"]), &tesseract()).unwrap().is_empty());
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn values_without_two_words_of_letters_must_match_exactly() {
     let engine = engine();
     let pdf = text_pdf(&[&["sinh ngày 12/03/1991"]]);
 
-    assert!(engine.find_leaks(&pdf, &values(&["12/03/1990"]), &tesseract()).unwrap().is_empty());
+    assert!(engine.find_leaks(&load(&engine, &pdf), &values(&["12/03/1990"]), &tesseract()).unwrap().is_empty());
     let pdf = text_pdf(&[&["sinh ngày 12/03/1990"]]);
-    assert_eq!(places(&engine.find_leaks(&pdf, &values(&["12/03/1990"]), &tesseract()).unwrap(), "12/03/1990"), [
+    assert_eq!(places(&engine.find_leaks(&load(&engine, &pdf), &values(&["12/03/1990"]), &tesseract()).unwrap(), "12/03/1990"), [
         LeakPlace::Image
     ]);
 }

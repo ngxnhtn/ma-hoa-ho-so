@@ -324,3 +324,8 @@ pub fn add_entity(case: &mut engine::Case, query: &str, entity_type: engine::Ent
     assert!(!hits.is_empty(), "không tìm thấy {query}");
     case.add_mentions(engine::Target::New { entity_type, value: query.into() }, hits).unwrap()
 }
+
+/// Nạp PDF (Tài liệu hoặc Bản đã che) để dựng trang, OCR, xuất.
+pub fn load(engine: &Engine, pdf: &[u8]) -> engine::Document {
+    engine.load(pdf.to_vec()).expect("PDF đọc được")
+}

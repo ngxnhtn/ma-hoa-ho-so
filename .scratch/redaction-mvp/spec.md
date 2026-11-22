@@ -7,9 +7,10 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Bộ mẫu thật ở `pdfs/` (6 file, 6–8 trang). **Không commit** (`.gitignore`), snapshot test cũng chỉ lưu cục bộ.
 - Phải chịu được tài liệu tới ~200 trang.
 
-## Hồ sơ
-- Mặc định mỗi Tài liệu là một Hồ sơ; người dùng có thể gom nhiều Tài liệu vào một Hồ sơ để dùng chung Nhãn.
-- Mỗi Hồ sơ lưu trong một file `.hoso` (SQLite, **không mã hoá**): Tài liệu, kết quả OCR, Thực thể, Lần nhắc, Vùng che, trạng thái Duyệt. Mở lại được, thêm Tài liệu được.
+## Tài liệu và tab
+- Mỗi Tài liệu độc lập: Thực thể, Nhãn, Vùng che và trạng thái Duyệt riêng (mỗi Tài liệu một Hồ sơ). Hai Tài liệu không dùng chung Nhãn.
+- Mở nhiều Tài liệu cùng lúc (chọn nhiều file, kéo thả vào cửa sổ), mỗi Tài liệu một tab. OCR lần lượt theo hàng đợi; tab nào xong thì Duyệt được ngay.
+- Không lưu file công việc: đóng tab hoặc đóng app khi còn thay đổi chưa xuất thì hỏi lại.
 
 ## Xử lý ảnh & OCR
 - Dựng trang bằng pdfium-render. Không dùng MuPDF hay bất kỳ phụ thuộc AGPL/GPL nào (ADR-0002).
@@ -32,8 +33,8 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Nhãn
 - Dạng `<Loại> #<n>`, duy nhất trong Hồ sơ, đánh số theo thứ tự xuất hiện đầu tiên.
-- Nhãn ghim (sửa tay, hoặc đã từng xuất) không bao giờ đổi số; Thực thể mới nhận số tiếp sau số lớn nhất đã ghim. Thực thể Giữ lại không chiếm số.
-- Duyệt cho sửa Nhãn hàng loạt. Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
+- Thực thể Giữ lại không chiếm số.
+- Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
 - Trái: ảnh thu nhỏ các trang, có cờ Cần duyệt. Giữa: trang đang xem, Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: danh sách Thực thể theo Loại, có công tắc Giữ lại, sửa Nhãn, số Lần nhắc, gộp/tách.
@@ -46,8 +47,8 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Ô đen, chữ Nhãn màu trắng; ô quá ngắn thì nới rộng theo chiều ngang cho vừa Nhãn.
 - Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Nhãn.
 - Giữ độ phân giải gốc, giữ màu (JPEG); tuỳ chọn "nén mạnh" chuyển sang ảnh xám.
-- Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn.
-- Bảng đối chiếu: một file cho cả Hồ sơ, xuất CSV/XLSX khi người dùng bấm nút; không bao giờ nhúng vào Bản đã che.
+- Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi tab một lần.
+- Bảng đối chiếu: một file cho mỗi Tài liệu, xuất CSV/XLSX khi người dùng bấm nút; không bao giờ nhúng vào Bản đã che.
 
 ## Kiến trúc
 - Cargo workspace: `engine` (Rust thuần, không phụ thuộc Tauri), `cli` (chạy bộ đo, test), `app` (Tauri + **React**, chỉ gọi vào `engine`).

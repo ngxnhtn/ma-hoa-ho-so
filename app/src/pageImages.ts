@@ -1,6 +1,6 @@
-// Ảnh các trang của Tài liệu đang mở: giữ lại trang đã xem và dựng sẵn trang
-// lân cận, để lật trang không phải chờ dựng lại.
-import { renderPage } from "./engine";
+// Ảnh các trang của một Tài liệu: giữ lại trang đã xem và dựng sẵn trang lân
+// cận, để lật trang không phải chờ dựng lại.
+import { renderPage, type DocId } from "./engine";
 
 export class PageImages {
   private pending = new Map<number, Promise<string>>();
@@ -9,6 +9,7 @@ export class PageImages {
   private epoch = 0;
 
   constructor(
+    private readonly doc: DocId,
     private readonly dpi: number,
     /** Số trang giữ tối đa; bỏ trang xa trang đang xem nhất khi vượt. */
     private readonly limit = 40,
@@ -23,12 +24,12 @@ export class PageImages {
     let p = this.pending.get(page);
     if (!p) {
       const epoch = this.epoch;
-      const request = renderPage(page, this.dpi);
+      const request = renderPage(this.doc, page, this.dpi);
       p = request;
       this.pending.set(page, request);
       request.then(
         (url) => {
-          // Đã mở Tài liệu khác, hoặc trang đã bị bỏ khỏi bộ nhớ trong lúc dựng.
+          // Đã xoá bộ nhớ (tab bị ẩn), hoặc trang đã bị bỏ khỏi bộ nhớ trong lúc dựng.
           if (epoch !== this.epoch || this.pending.get(page) !== request) URL.revokeObjectURL(url);
           else this.ready.set(page, url);
         },

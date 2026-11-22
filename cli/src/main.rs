@@ -102,10 +102,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 
     match cli.command {
         Command::Redact { input, regions, output } => {
-            let pdf = read(&input)?;
+            let document = load(&engine, &input)?;
             let regions: Vec<RedactionRegion> =
                 serde_json::from_slice(&read(&regions)?).context("file Vùng che không hợp lệ")?;
-            let out = engine.redact(&pdf, &RedactionPlan::from_regions(&regions))?;
+            let out = engine.redact(&document, &RedactionPlan::from_regions(&regions))?;
             let path = output.unwrap_or_else(|| engine::redacted_output_path(&input));
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());
@@ -116,13 +116,13 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         Command::Ocr { input, masked: false, ocr } => {
             let progress = |done, total| eprintln!("OCR {done}/{total}");
-            let text = engine.ocr_document(&read(&input)?, &ocr.tesseract(), &progress, &Default::default())?;
+            let text = engine.ocr_document(&load(&engine, &input)?, &ocr.tesseract(), &progress, &Default::default())?;
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
         Command::Eval { paths, missed, ocr } => eval::run(&engine, &ocr.tesseract(), &paths, missed)?,
         Command::Verify { redacted, values, ocr } => {
             let values = read_values(&values)?;
-            let leaks = engine.find_leaks(&read(&redacted)?, &values, &ocr.tesseract())?;
+            let leaks = engine.find_leaks(&load(&engine, &redacted)?, &values, &ocr.tesseract())?;
             if leaks.is_empty() {
                 println!("Không thấy rò rỉ ({} giá trị).", values.len());
                 return Ok(ExitCode::SUCCESS);
@@ -156,6 +156,11 @@ fn read_values(path: &Path) -> anyhow::Result<Vec<String>> {
 
 fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
     std::fs::read(path).with_context(|| format!("đọc {}", path.display()))
+}
+
+/// Nạp một PDF (Tài liệu hoặc Bản đã che).
+pub(crate) fn load(engine: &Engine, path: &Path) -> anyhow::Result<engine::Document> {
+    engine.load(read(path)?).with_context(|| format!("không đọc được PDF {}", path.display()))
 }
 
 /// Thư mục chứa file chạy: nơi đặt PDFium và tessdata khi đóng gói.

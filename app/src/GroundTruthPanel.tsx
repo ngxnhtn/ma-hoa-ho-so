@@ -1,9 +1,10 @@
 // Dữ liệu chuẩn: lưu các Thực thể đã đánh dấu thành `<tên>.truth.json`, hoặc mở lại để sửa.
 import { useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { defaultGroundTruthPath, openGroundTruth, saveGroundTruth, type CaseView } from "./engine";
+import { defaultGroundTruthPath, openGroundTruth, saveGroundTruth, type CaseView, type DocId } from "./engine";
 
 interface Props {
+  doc: DocId;
   documentPath: string;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
@@ -30,7 +31,7 @@ export function GroundTruthPanel(p: Props) {
     });
     if (!output) return;
     try {
-      await saveGroundTruth(output);
+      await saveGroundTruth(p.doc, output);
       p.onSaved();
       setMessage(`Đã lưu: ${output}`);
     } catch (e) {
@@ -47,7 +48,7 @@ export function GroundTruthPanel(p: Props) {
     });
     if (!go) return;
     try {
-      p.onOpened(await openGroundTruth(input));
+      p.onOpened(await openGroundTruth(p.doc, input));
       setMessage(`Đã mở: ${input}`);
     } catch (e) {
       setMessage(`Không mở được: ${e}`);

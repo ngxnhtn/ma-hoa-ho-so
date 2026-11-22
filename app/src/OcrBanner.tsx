@@ -1,9 +1,12 @@
-// Thanh báo trạng thái OCR ngay trên trang: đang chạy (tiến độ, thời gian còn
-// lại, việc gì phải chờ), thất bại, hoặc vừa xong (tự ẩn sau vài giây).
+// Thanh báo trạng thái OCR ngay trên trang: đang chờ trong hàng đợi, đang chạy
+// (tiến độ, thời gian còn lại, việc gì phải chờ), thất bại, hoặc vừa xong (tự
+// ẩn sau vài giây).
 import { useEffect, useRef, useState } from "react";
 
 export type Ocr =
   | { state: "idle" }
+  /** `position`: thứ tự trong hàng chờ (từ 1); 0 khi chưa biết. */
+  | { state: "queued"; position: number }
   | { state: "running"; done: number; total: number }
   | { state: "done" }
   | { state: "failed"; error: string };
@@ -38,6 +41,17 @@ export function OcrBanner(p: Props) {
     return () => clearTimeout(t);
   }, [p.ocr.state]);
 
+  if (p.ocr.state === "queued") {
+    const { position } = p.ocr;
+    return (
+      <div style={{ ...bar, background: "#f8fafc", borderColor: "#e2e8f0", color: "#334155" }}>
+        <strong>⏳ Đang chờ OCR{position > 0 ? `: thứ ${position} trong hàng` : "…"}</strong>
+        <div style={{ fontSize: 12, marginTop: 2 }}>
+          Tài liệu khác đang được OCR; tab này tự chạy khi tới lượt. Trong lúc chờ vẫn xem và lật trang được.
+        </div>
+      </div>
+    );
+  }
   if (p.ocr.state === "running") {
     const { done, total } = p.ocr;
     const ocrDone = done >= total;

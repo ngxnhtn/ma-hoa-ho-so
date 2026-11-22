@@ -110,25 +110,32 @@ export interface CaseView {
   kept_regions: LabeledRegion[];
 }
 
+/** Một Tài liệu đang mở (một tab); không dùng lại sau khi đóng tab. */
+export type DocId = number;
+
 export interface OpenedDocument {
-  generation: number;
+  doc: DocId;
   pages: PageInfo[];
 }
 
-/** `suggest`: tự biến Đề xuất thành Thực thể khi OCR xong. */
-/** `suggest`: các Loại cần Đề xuất khi OCR xong; `null`: không Đề xuất. */
+/**
+ * Mở Tài liệu trong một tab mới và xếp vào hàng đợi OCR. `suggest`: các Loại
+ * cần Đề xuất khi OCR xong; `null`: không Đề xuất.
+ */
 export const openDocument = (path: string, suggest: EntityType[] | null) =>
   invoke<OpenedDocument>("open_document", { path, suggest });
+/** Đóng tab: huỷ OCR của Tài liệu đó (đang chạy hoặc đang chờ). */
+export const closeDocument = (doc: DocId) => invoke<void>("close_document", { doc });
 
-export async function renderPage(index: number, dpi: number): Promise<string> {
-  const jpeg = await invoke<ArrayBuffer>("render_page", { index, dpi });
+export async function renderPage(doc: DocId, index: number, dpi: number): Promise<string> {
+  const jpeg = await invoke<ArrayBuffer>("render_page", { doc, index, dpi });
   return URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
 }
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
-export const caseView = () => invoke<CaseView>("case_view");
+export const caseView = (doc: DocId) => invoke<CaseView>("case_view", { doc });
 /** Thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
-export const suggest = (types: EntityType[]) => invoke<CaseView>("suggest", { types });
+export const suggest = (doc: DocId, types: EntityType[]) => invoke<CaseView>("suggest", { doc, types });
 
 /** Một từ OCR trên trang. */
 export interface WordView {
@@ -137,8 +144,9 @@ export interface WordView {
   bbox: Rect;
 }
 
-export const pageWords = (page: number) => invoke<WordView[]>("page_words", { page });
-export const search = (query: string, options: SearchOptions) => invoke<SearchResult[]>("search", { query, options });
+export const pageWords = (doc: DocId, page: number) => invoke<WordView[]>("page_words", { doc, page });
+export const search = (doc: DocId, query: string, options: SearchOptions) =>
+  invoke<SearchResult[]>("search", { doc, query, options });
 /** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
 export interface NewEntityDetails {
   category?: string;
@@ -146,15 +154,22 @@ export interface NewEntityDetails {
 }
 
 /** `declined`: kết quả tìm kiếm đã bỏ chọn, để Lan truyền không gắn vào đó. */
-export const addMentions = (target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]) =>
-  invoke<CaseView>("add_mentions", { target, mentions, details: details ?? null, declined: declined ?? null });
-export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });
-export const setKept = (id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { id, kept });
-export const addRegion = (target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
-  invoke<CaseView>("add_region", { target, region: plainRegion(region), details: details ?? null });
-export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });
-export const mergeEntities = (from: EntityId, into: EntityId) => invoke<CaseView>("merge_entities", { from, into });
-export const splitEntity = (id: EntityId, indices: number[]) => invoke<CaseView>("split_entity", { id, indices });
+export const addMentions = (
+  doc: DocId,
+  target: Target,
+  mentions: Mention[],
+  details?: NewEntityDetails,
+  declined?: Mention[],
+) => invoke<CaseView>("add_mentions", { doc, target, mentions, details: details ?? null, declined: declined ?? null });
+export const removeEntity = (doc: DocId, id: EntityId) => invoke<CaseView>("remove_entity", { doc, id });
+export const setKept = (doc: DocId, id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { doc, id, kept });
+export const addRegion = (doc: DocId, target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
+  invoke<CaseView>("add_region", { doc, target, region: plainRegion(region), details: details ?? null });
+export const removeMention = (doc: DocId, at: MentionRef) => invoke<CaseView>("remove_mention", { doc, at });
+export const mergeEntities = (doc: DocId, from: EntityId, into: EntityId) =>
+  invoke<CaseView>("merge_entities", { doc, from, into });
+export const splitEntity = (doc: DocId, id: EntityId, indices: number[]) =>
+  invoke<CaseView>("split_entity", { doc, id, indices });
 /** Sửa Thực thể: Loại, Tên loại (chỉ Loại Khác), Nhãn tuỳ chỉnh (`null`: Nhãn tự động). */
 export interface EntityEdit {
   entityType: EntityType;
@@ -162,12 +177,13 @@ export interface EntityEdit {
   customLabel: string | null;
 }
 /** Nhãn trùng thì báo lỗi và không đổi gì. */
-export const editEntity = (id: EntityId, edit: EntityEdit) => invoke<CaseView>("edit_entity", { id, ...edit });
-export const markReviewed = (at: MentionRef) => invoke<CaseView>("mark_reviewed", { at });
+export const editEntity = (doc: DocId, id: EntityId, edit: EntityEdit) =>
+  invoke<CaseView>("edit_entity", { doc, id, ...edit });
+export const markReviewed = (doc: DocId, at: MentionRef) => invoke<CaseView>("mark_reviewed", { doc, at });
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });
-export const saveGroundTruth = (output: string) => invoke<void>("save_ground_truth", { output });
-export const openGroundTruth = (input: string) => invoke<CaseView>("open_ground_truth", { input });
+export const saveGroundTruth = (doc: DocId, output: string) => invoke<void>("save_ground_truth", { doc, output });
+export const openGroundTruth = (doc: DocId, input: string) => invoke<CaseView>("open_ground_truth", { doc, input });
 
 /** Chỉ các trường engine hiểu (bỏ `id` của giao diện). */
 function plainRegion({ page, x, y, width, height }: RedactionRegion): RedactionRegion {
@@ -176,10 +192,15 @@ function plainRegion({ page, x, y, width, height }: RedactionRegion): RedactionR
 
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 
-export const exportRedacted = (regions: RedactionRegion[], output: string) =>
-  invoke<void>("export_redacted", { regions: regions.map(plainRegion), output });
+export const exportRedacted = (doc: DocId, regions: RedactionRegion[], output: string) =>
+  invoke<void>("export_redacted", { doc, regions: regions.map(plainRegion), output });
+
+/** Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`; `exists`: đã có file trùng tên. */
+export const exportTarget = (dir: string, input: string) =>
+  invoke<{ path: string; exists: boolean }>("export_target", { dir, input });
 
 export interface ExportProgress {
+  doc: DocId;
   done: number;
   total: number;
 }
@@ -189,24 +210,33 @@ export async function onExportProgress(progress: (p: ExportProgress) => void): P
 }
 
 export interface OcrProgress {
-  generation: number;
+  doc: DocId;
   done: number;
   total: number;
 }
 
 export interface OcrFinished {
-  generation: number;
+  doc: DocId;
   error: string | null;
+}
+
+/** Hàng đợi OCR: Tài liệu đang chạy và các Tài liệu đang chờ, theo thứ tự. */
+export interface OcrQueue {
+  running: DocId | null;
+  waiting: DocId[];
 }
 
 export async function onOcrEvents(
   progress: (p: OcrProgress) => void,
   finished: (f: OcrFinished) => void,
+  queue: (q: OcrQueue) => void,
 ): Promise<UnlistenFn> {
   const a = await listen<OcrProgress>("ocr-progress", (e) => progress(e.payload));
   const b = await listen<OcrFinished>("ocr-finished", (e) => finished(e.payload));
+  const c = await listen<OcrQueue>("ocr-queue", (e) => queue(e.payload));
   return () => {
     a();
     b();
+    c();
   };
 }

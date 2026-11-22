@@ -5,7 +5,7 @@ Phần mềm offline che thông tin cá nhân trên bản án, cáo trạng ti�
 ## Language
 
 **Hồ sơ** (`Case`):
-Tập hợp một hoặc nhiều **Tài liệu** dùng chung một bộ đánh số **Nhãn**. Mặc định mỗi Tài liệu là một Hồ sơ riêng.
+Công việc Duyệt trên một **Tài liệu**: các Thực thể, Nhãn, Vùng che và trạng thái Duyệt của nó. Mỗi Tài liệu là một Hồ sơ riêng; hai Tài liệu không dùng chung Thực thể hay Nhãn, kể cả khi mở cùng lúc.
 _Avoid_: dự án, project, vụ án (vụ án là khái niệm pháp lý, không phải đơn vị làm việc của phần mềm)
 
 **Tài liệu** (`Document`):
@@ -54,9 +54,6 @@ _Avoid_: tag, bí danh
 **Nhãn tuỳ chỉnh** (`custom_label`):
 Nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên Bản đã che, không đánh số và không chiếm số của Loại. Không trùng Nhãn tuỳ chỉnh khác trong Hồ sơ.
 _Avoid_: nhãn riêng, alias
-
-**Nhãn ghim** (`PinnedLabel`):
-Nhãn không bao giờ bị đánh số lại: Nhãn người dùng đã sửa tay, và mọi Nhãn đã từng xuất trong một Bản đã che. Các Nhãn còn lại được đánh số theo thứ tự xuất hiện đầu tiên, tiếp sau số lớn nhất đã ghim.
 
 **Cần duyệt** (`NeedsReview`):
 Cờ trên Lần nhắc hoặc trang mà phần mềm không chắc chắn (gom Thực thể mơ hồ, độ tin cậy OCR thấp), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.

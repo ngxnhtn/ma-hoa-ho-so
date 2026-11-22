@@ -102,7 +102,8 @@ pub(crate) fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) 
     }
     let name = file_name(pdf_path);
     let progress = |done, total| eprintln!("OCR {name} {done}/{total}");
-    let text = engine.ocr_document(&pdf, ocr, &progress, &Default::default())?;
+    let document = engine.load(pdf).with_context(|| format!("không đọc được PDF {}", pdf_path.display()))?;
+    let text = engine.ocr_document(&document, ocr, &progress, &Default::default())?;
     let cache = OcrCache { pdf_hash: hash, ocr: fingerprint, text };
     // Không lưu được thì chỉ chậm hơn lần sau, không phải lỗi.
     if let Err(e) = serde_json::to_vec(&cache).map_err(anyhow::Error::from).and_then(|json| {
