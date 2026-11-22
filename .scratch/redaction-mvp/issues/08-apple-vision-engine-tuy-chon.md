@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
 - [x] Chuyển engine trong cài đặt; trên Windows tuỳ chọn này bị ẩn
 - [x] Apple Vision trả toạ độ ở mức từ, tương thích với tìm kiếm và Vùng che
