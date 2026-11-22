@@ -120,6 +120,8 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     (OUT / "pdfium").mkdir(parents=True)
     shutil.copy2(pdfium, OUT / "pdfium")
+    # Ký tạm như mọi thứ khác trong app (bản tải về mang chữ ký riêng của nơi build).
+    run("codesign", "--force", "--sign", "-", str(OUT / "pdfium" / pdfium.name))
     shutil.copytree(ROOT / "vendor/pdfium/licenses", OUT / "pdfium/licenses", dirs_exist_ok=True)
     shutil.copy2(ROOT / "vendor/pdfium/LICENSE", OUT / "pdfium/LICENSE")
     (OUT / "tessdata").mkdir()

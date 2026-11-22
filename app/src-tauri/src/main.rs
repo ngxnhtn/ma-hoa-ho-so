@@ -728,7 +728,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // PDFium, Tesseract, vie.traineddata: đi kèm bản đã đóng gói, hoặc vendor/ khi dev.
-            let resources = app.path().resource_dir().ok();
+            let resources = app.path().resource_dir().ok().map(|dir| dir.join("bundled"));
             let found = |what| engine::locate(what, resources.as_deref());
             app.manage(Engine::new(&found(Bundled::Pdfium))?);
             app.manage(OcrEngines {

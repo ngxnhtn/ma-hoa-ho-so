@@ -1,0 +1,36 @@
+# Cài đặt Ẩn danh hồ sơ
+
+App chạy **hoàn toàn trên máy**, không cần mạng: PDFium (dựng trang PDF), Tesseract (nhận dạng chữ) và dữ liệu tiếng Việt đã kèm sẵn trong bộ cài, không phải cài thêm gì. App chưa được ký số với Apple hay Microsoft, nên lần mở đầu tiên hệ điều hành sẽ cảnh báo; làm theo các bước dưới đây một lần.
+
+## macOS
+
+Cần máy Mac chip Apple (M1 trở lên) chạy macOS 14 trở lên.
+
+1. Mở file `Ẩn danh hồ sơ_<phiên bản>_aarch64.dmg`, kéo **Ẩn danh hồ sơ** vào thư mục **Applications**.
+2. Mở app trong Applications. macOS báo *"Apple không thể kiểm tra 'Ẩn danh hồ sơ' không có phần mềm độc hại"*: bấm **Xong** (đừng bấm "Chuyển vào Thùng rác").
+3. Mở **Cài đặt hệ thống → Quyền riêng tư & Bảo mật**, kéo xuống mục **Bảo mật**, thấy dòng *"'Ẩn danh hồ sơ' đã bị chặn…"*: bấm **Vẫn mở**, nhập mật khẩu máy, rồi bấm **Vẫn mở** lần nữa.
+4. Từ lần sau app mở bình thường.
+
+Nếu macOS báo app *"bị hỏng và không thể mở"* (thường gặp khi tải về qua trình duyệt), mở **Terminal** và chạy lệnh dưới, rồi mở app lại:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Ẩn danh hồ sơ.app"
+```
+
+Mở app lần đầu mất vài giây (app dựng sẵn hộp chọn file để các lần mở Tài liệu sau hiện ngay).
+
+## Windows
+
+Cần Windows 10 hoặc 11, 64-bit.
+
+1. Mở file `Ẩn danh hồ sơ_<phiên bản>_x64_en-US.msi`.
+2. Windows báo *"Windows đã bảo vệ máy tính của bạn"* (SmartScreen): bấm **Thông tin thêm**, rồi **Vẫn chạy**.
+3. Làm theo trình cài đặt. Máy chưa có Microsoft WebView2 thì bộ cài tự cài kèm (bản có sẵn trong bộ cài, không tải về).
+4. Mở app từ menu Start: **Ẩn danh hồ sơ**.
+
+## Gỡ cài đặt
+
+- macOS: kéo app trong Applications vào Thùng rác.
+- Windows: **Cài đặt → Ứng dụng → Ẩn danh hồ sơ → Gỡ cài đặt**.
+
+App không lưu Tài liệu hay dữ liệu nào ngoài những file anh/chị tự xuất ra.

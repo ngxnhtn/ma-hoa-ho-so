@@ -1,0 +1,79 @@
+# Đóng gói bộ cài macOS (Apple Silicon, .dmg) và Windows (x64, .msi), kèm sẵn
+# PDFium, Tesseract và vie.traineddata (ticket 09). Chạy tay (Actions → Đóng
+# gói → Run workflow) hoặc khi gắn tag v*; bộ cài nằm ở Artifacts của lần chạy.
+# Build trên macOS 14 để app chạy được từ macOS 14 trở lên.
+name: Đóng gói
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.21.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: app/pnpm-lock.yaml }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tesseract, PDFium, vie.traineddata
+        run: |
+          brew install tesseract
+          scripts/fetch-pdfium.sh
+          scripts/fetch-tessdata.sh
+      - name: Test
+        run: cargo test --workspace
+      - name: Gom thứ đi kèm app
+        run: python3 scripts/stage-macos.py
+      - name: Đóng gói
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --bundles app,dmg --config src-tauri/tauri.bundle.conf.json
+      - name: Kiểm tra bộ cài
+        run: scripts/check-bundle-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bo-cai-macos
+          path: target/release/bundle/dmg/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    env:
+      TESSERACT_PATH: C:\Program Files\Tesseract-OCR\tesseract.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12.21.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: app/pnpm-lock.yaml }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tesseract
+        run: choco install tesseract -y --no-progress
+      - name: PDFium, vie.traineddata
+        shell: bash
+        run: |
+          scripts/fetch-pdfium.sh
+          scripts/fetch-tessdata.sh
+      - name: Test
+        run: cargo test --workspace
+      - name: Gom thứ đi kèm app
+        run: pwsh scripts/stage-windows.ps1
+      - name: Đóng gói
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json
+      - name: Kiểm tra bộ cài (cài thật trên máy CI)
+        env:
+          TESSERACT_PATH: ""
+        run: pwsh scripts/check-bundle-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bo-cai-windows
+          path: target/release/bundle/msi/*.msi

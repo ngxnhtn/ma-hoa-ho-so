@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "resources": { "bundled/": "bundled/" },
+    "copyright": "Phần mềm offline; mã nguồn bên thứ ba và giấy phép: xem thư mục bundled/ trong app.",
+    "macOS": { "signingIdentity": "-", "hardenedRuntime": false, "minimumSystemVersion": "14.0" },
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller" },
+      "wix": { "language": "en-US" }
+    }
+  }
+}
