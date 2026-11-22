@@ -9,7 +9,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 engine = { version = "0.1.0", path = "../../engine" }
-image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "2.12.7", features = [] }

@@ -2,7 +2,7 @@
 // trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải: thứ
 // đang chọn, rồi hai thẻ Thực thể và Tìm để che. Mỗi tab có Hồ sơ riêng; tab
 // bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -106,11 +106,24 @@ interface Props {
   exporting: boolean;
   /** Tiến độ xuất Tài liệu này. */
   exportProgress: { done: number; total: number } | null;
-  /** Hỏi chỗ lưu rồi xuất Bản đã che; trả về thông báo (`null` khi huỷ). */
-  onExport(): Promise<string | null>;
+  /** Hỏi chỗ lưu rồi xuất Bản đã che của Tài liệu `doc`; trả về thông báo (`null` khi huỷ). */
+  onExport(doc: DocId): Promise<string | null>;
 }
 
-export function DocumentView(p: Props) {
+/**
+ * Mỗi tab chỉ vẽ lại khi dữ liệu của chính nó đổi, không phải mỗi lần tab khác
+ * báo tiến độ OCR. Các hàm truyền vào phải ổn định giữa các lần vẽ.
+ */
+export const DocumentView = memo(DocumentViewImpl, (a, b) =>
+  (Object.keys(b) as (keyof Props)[]).every((k) => (k === "ocr" ? sameOcr(a.ocr, b.ocr) : a[k] === b[k])),
+);
+
+/** Trạng thái OCR giống hệt (App dựng lại đối tượng mới mỗi lần vẽ). */
+function sameOcr(a: Ocr, b: Ocr): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function DocumentViewImpl(p: Props) {
   const { doc, pages } = p;
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState<number | "fit">("fit");
@@ -325,7 +338,7 @@ export function DocumentView(p: Props) {
 
   async function onExport() {
     setStatus("");
-    const message = await p.onExport();
+    const message = await p.onExport(doc);
     if (message) setStatus(message);
   }
 

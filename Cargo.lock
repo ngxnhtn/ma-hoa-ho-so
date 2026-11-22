@@ -1761,7 +1761,6 @@ name = "hoso-app"
 version = "0.1.0"
 dependencies = [
  "engine",
- "image",
  "serde",
  "serde_json",
  "tauri",

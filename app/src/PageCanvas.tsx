@@ -1,7 +1,7 @@
 // Một trang của Tài liệu với các Vùng che: kéo trên vùng trống để vẽ,
 // bấm để chọn, kéo/kéo góc để sửa, Delete/Backspace để xoá.
 import { useEffect, useRef, useState } from "react";
-import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
+import { Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import type { EntityId, LabeledRegion, ManualRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
 
@@ -41,7 +41,7 @@ interface Draft {
 }
 
 export function PageCanvas(p: Props) {
-  const image = useImage(p.imageUrl);
+  const shownUrl = useDecodedImage(p.imageUrl);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const shapeRefs = useRef(new Map<string, Konva.Rect>());
@@ -74,107 +74,112 @@ export function PageCanvas(p: Props) {
     return { x: pos.x / s, y: pos.y / s };
   };
 
+  // Ảnh trang là thẻ <img> dưới canvas: canvas chỉ vẽ Vùng che, vẽ lại không
+  // phải vẽ lại cả ảnh trang lớn.
   return (
-    <Stage
-      ref={stageRef}
-      width={p.info.width_pt * s}
-      height={p.info.height_pt * s}
-      onMouseDown={(e) => {
-        if (!image) return;
-        if (e.target !== e.target.getStage() && e.target.name() !== "page") return;
-        p.onSelect(null);
-        p.onSelectMention(null);
-        const { x, y } = pointerPt();
-        setDraft({ x0: x, y0: y, x1: x, y1: y });
-      }}
-      onMouseMove={() => {
-        if (!draft) return;
-        const { x, y } = pointerPt();
-        setDraft({ ...draft, x1: x, y1: y });
-      }}
-      style={{ cursor: image ? "crosshair" : "wait", boxShadow: "0 1px 6px rgba(0,0,0,.3)", background: "white" }}
-    >
-      <Layer>
-        {image && <KImage name="page" image={image} width={p.info.width_pt * s} height={p.info.height_pt * s} />}
-        {p.entityRegions.map((r, i) => (
-          <EntityRegion
-            key={`e${i}`}
-            region={r}
-            scale={s}
-            selected={sameMention(r.mention, p.selectedMention)}
-            focused={r.mention !== null && r.mention.entity === p.focusedEntity}
-            onSelect={() => {
-              p.onSelect(null);
-              p.onSelectMention(r.mention);
-            }}
-          />
-        ))}
-        {p.keptRegions.map((r, i) => {
-          const focused = r.mention !== null && r.mention.entity === p.focusedEntity;
-          return (
-            <Rect
-              key={`k${i}`}
-              {...toScreen(r.region, s)}
-              stroke={sameMention(r.mention, p.selectedMention) ? "#e11d48" : focused ? "#f59e0b" : "#16a34a"}
-              strokeWidth={focused ? 2.5 : 1.5}
-              dash={[4, 3]}
-              fill="rgba(22,163,74,0.05)"
-              onMouseDown={(e) => {
-                e.cancelBubble = true;
+    <div className="page-canvas" style={{ width: p.info.width_pt * s, height: p.info.height_pt * s }}>
+      {shownUrl && <img className="page-image" src={shownUrl} alt="" draggable={false} />}
+      <Stage
+        className="page-stage"
+        ref={stageRef}
+        width={p.info.width_pt * s}
+        height={p.info.height_pt * s}
+        onMouseDown={(e) => {
+          if (!shownUrl) return;
+          if (e.target !== e.target.getStage()) return;
+          p.onSelect(null);
+          p.onSelectMention(null);
+          const { x, y } = pointerPt();
+          setDraft({ x0: x, y0: y, x1: x, y1: y });
+        }}
+        onMouseMove={() => {
+          if (!draft) return;
+          const { x, y } = pointerPt();
+          setDraft({ ...draft, x1: x, y1: y });
+        }}
+        style={{ cursor: shownUrl ? "crosshair" : "wait" }}
+      >
+        <Layer>
+          {p.entityRegions.map((r, i) => (
+            <EntityRegion
+              key={`e${i}`}
+              region={r}
+              scale={s}
+              selected={sameMention(r.mention, p.selectedMention)}
+              focused={r.mention !== null && r.mention.entity === p.focusedEntity}
+              onSelect={() => {
                 p.onSelect(null);
                 p.onSelectMention(r.mention);
               }}
             />
-          );
-        })}
-        {p.hitRegions.map((r, i) => (
-          <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
-        ))}
-        {p.regions.map((r) => (
-          <Rect
-            key={r.id}
-            ref={(node) => {
-              if (node) shapeRefs.current.set(r.id, node);
-              else shapeRefs.current.delete(r.id);
-            }}
-            {...toScreen(r, s)}
-            fill="rgba(0,0,0,0.6)"
-            stroke={r.id === p.selectedId ? "#e11d48" : "black"}
-            strokeWidth={1}
-            draggable
-            onMouseDown={(e) => {
-              e.cancelBubble = true;
-              p.onSelectMention(null);
-              p.onSelect(r.id);
-            }}
-            onDragEnd={(e) => p.onChange({ ...r, x: e.target.x() / s, y: e.target.y() / s })}
-            onTransformEnd={(e) => {
-              const n = e.target;
-              const next = {
-                ...r,
-                x: n.x() / s,
-                y: n.y() / s,
-                width: (n.width() * n.scaleX()) / s,
-                height: (n.height() * n.scaleY()) / s,
-              };
-              n.scaleX(1);
-              n.scaleY(1);
-              p.onChange(next);
-            }}
+          ))}
+          {p.keptRegions.map((r, i) => {
+            const focused = r.mention !== null && r.mention.entity === p.focusedEntity;
+            return (
+              <Rect
+                key={`k${i}`}
+                {...toScreen(r.region, s)}
+                stroke={sameMention(r.mention, p.selectedMention) ? "#e11d48" : focused ? "#f59e0b" : "#16a34a"}
+                strokeWidth={focused ? 2.5 : 1.5}
+                dash={[4, 3]}
+                fill="rgba(22,163,74,0.05)"
+                onMouseDown={(e) => {
+                  e.cancelBubble = true;
+                  p.onSelect(null);
+                  p.onSelectMention(r.mention);
+                }}
+              />
+            );
+          })}
+          {p.hitRegions.map((r, i) => (
+            <Rect key={`h${i}`} {...toScreen(r, s)} stroke="#f59e0b" strokeWidth={2} fill="rgba(245,158,11,0.25)" listening={false} />
+          ))}
+          {p.regions.map((r) => (
+            <Rect
+              key={r.id}
+              ref={(node) => {
+                if (node) shapeRefs.current.set(r.id, node);
+                else shapeRefs.current.delete(r.id);
+              }}
+              {...toScreen(r, s)}
+              fill="rgba(0,0,0,0.6)"
+              stroke={r.id === p.selectedId ? "#e11d48" : "black"}
+              strokeWidth={1}
+              draggable
+              onMouseDown={(e) => {
+                e.cancelBubble = true;
+                p.onSelectMention(null);
+                p.onSelect(r.id);
+              }}
+              onDragEnd={(e) => p.onChange({ ...r, x: e.target.x() / s, y: e.target.y() / s })}
+              onTransformEnd={(e) => {
+                const n = e.target;
+                const next = {
+                  ...r,
+                  x: n.x() / s,
+                  y: n.y() / s,
+                  width: (n.width() * n.scaleX()) / s,
+                  height: (n.height() * n.scaleY()) / s,
+                };
+                n.scaleX(1);
+                n.scaleY(1);
+                p.onChange(next);
+              }}
+            />
+          ))}
+          {draft && <Rect {...toScreen(normalize(draft, p.info), s)} fill="rgba(0,0,0,0.4)" stroke="#e11d48" dash={[4, 3]} />}
+          <Transformer
+            ref={trRef}
+            rotateEnabled={false}
+            keepRatio={false}
+            flipEnabled={false}
+            boundBoxFunc={(oldBox, newBox) =>
+              newBox.width < MIN_SIZE_PT * s || newBox.height < MIN_SIZE_PT * s ? oldBox : newBox
+            }
           />
-        ))}
-        {draft && <Rect {...toScreen(normalize(draft, p.info), s)} fill="rgba(0,0,0,0.4)" stroke="#e11d48" dash={[4, 3]} />}
-        <Transformer
-          ref={trRef}
-          rotateEnabled={false}
-          keepRatio={false}
-          flipEnabled={false}
-          boundBoxFunc={(oldBox, newBox) =>
-            newBox.width < MIN_SIZE_PT * s || newBox.height < MIN_SIZE_PT * s ? oldBox : newBox
-          }
-        />
-      </Layer>
-    </Stage>
+        </Layer>
+      </Stage>
+    </div>
   );
 }
 
@@ -240,16 +245,25 @@ function toScreen(r: PtRect, s: number) {
   return { x: r.x * s, y: r.y * s, width: r.width * s, height: r.height * s };
 }
 
-function useImage(url: string | null) {
-  const [img, setImg] = useState<HTMLImageElement | null>(null);
+/**
+ * Đường dẫn ảnh trang đã giải mã xong, để hiện ngay không giật. Ảnh đổi (cùng
+ * trang, độ phân giải khác) thì giữ ảnh cũ tới khi ảnh mới sẵn sàng; `null`
+ * (sang trang khác) thì bỏ ngay.
+ */
+function useDecodedImage(url: string | null): string | null {
+  const [shown, setShown] = useState<string | null>(null);
   useEffect(() => {
-    setImg(null);
-    if (!url) return;
+    if (!url) return setShown(null);
+    let cancelled = false;
     const el = new window.Image();
-    el.onload = () => setImg(el);
     el.src = url;
+    const show = () => !cancelled && setShown(url);
+    el.decode().then(show, show);
+    return () => {
+      cancelled = true;
+    };
   }, [url]);
-  return img;
+  return shown;
 }
 
 function sameMention(a: MentionRef | null, b: MentionRef | null): boolean {

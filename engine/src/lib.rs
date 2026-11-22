@@ -127,6 +127,16 @@ impl Engine {
         render(&page, dpi)
     }
 
+    /// Trang `index` dựng thành ảnh JPEG để hiển thị khi Duyệt (nén nhanh và
+    /// nhẹ hơn PNG nhiều). Nén ngay trong engine: engine được tối ưu cả ở bản
+    /// dev của app, nên lật trang không phải chờ nén.
+    pub fn render_page_jpeg(&self, document: &Document, index: usize, dpi: f32) -> Result<Vec<u8>> {
+        let img = self.render_page(document, index, dpi)?;
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, VIEW_JPEG_QUALITY).encode_image(&img)?;
+        Ok(jpeg)
+    }
+
     /// OCR mọi trang. Trang được dựng lần lượt (PDFium không chạy song song)
     /// rồi OCR song song; `progress(xong, tổng)` được gọi sau mỗi trang. Đặt
     /// `cancel` thành `true` để dừng sớm (trả về [`Error::Cancelled`]).
@@ -301,6 +311,9 @@ fn render(page: &PdfPage, dpi: f32) -> Result<RgbImage> {
         .render_annotations(true);
     Ok(page.render_with_config(&config)?.as_image()?.into_rgb8())
 }
+
+/// Chất lượng JPEG của ảnh trang khi Duyệt (Bản đã che có cách nén riêng).
+const VIEW_JPEG_QUALITY: u8 = 85;
 
 const REDACTED_SUFFIX: &str = "_da-che.pdf";
 

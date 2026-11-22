@@ -33,3 +33,14 @@ fn rendered_page_shows_annotations_as_they_appear_on_screen() {
     // Thứ hiện trên màn hình Duyệt phải giống thứ được xuất ra.
     assert!(mean_luma(&img, 150.0, STAMP) < 30.0, "annotation bị bỏ khi dựng trang");
 }
+
+#[test]
+fn a_page_rendered_for_display_is_a_jpeg_of_the_size_for_its_resolution() {
+    let engine = engine();
+    let doc = load(&engine, &mrc_pdf(1));
+
+    let jpeg = engine.render_page_jpeg(&doc, 0, 144.0).unwrap();
+
+    let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).expect("là ảnh JPEG");
+    assert_eq!((img.width(), img.height()), (400, 200), "trang 200×100pt ở 144 dpi");
+}

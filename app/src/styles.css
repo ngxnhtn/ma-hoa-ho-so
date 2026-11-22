@@ -524,6 +524,21 @@ input[type="radio"] {
   background: var(--paper);
   box-shadow: var(--shadow);
 }
+/* Ảnh trang (thẻ <img>) nằm dưới canvas Vùng che, cùng cỡ. */
+.page-canvas {
+  position: relative;
+}
+.page-image,
+.page-stage {
+  position: absolute;
+  inset: 0;
+}
+.page-image {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
 .page-loading {
   display: grid;
   place-items: center;

@@ -233,6 +233,17 @@ export function App() {
     }
   }
 
+  /**
+   * Xuất một tab, gọi qua hàm ổn định (không đổi giữa các lần vẽ) để mỗi tab
+   * chỉ vẽ lại khi dữ liệu của chính nó đổi.
+   */
+  const exportOneRef = useRef(exportOne);
+  exportOneRef.current = exportOne;
+  const exportDoc = useCallback((doc: DocId) => {
+    const t = tabsRef.current.find((x) => x.doc === doc);
+    return t ? exportOneRef.current(t) : Promise.resolve(null);
+  }, []);
+
   async function exportOne(t: Tab): Promise<string | null> {
     const output = await save({ defaultPath: await defaultOutputPath(t.path), filters: PDF_FILTER });
     if (!output) return null;
@@ -383,7 +394,7 @@ export function App() {
           pages={t.pages}
           active={t.doc === active}
           ocr={ocrOf(t)}
-          ocrStartedAt={startedAt[t.doc] ?? Date.now()}
+          ocrStartedAt={startedAt[t.doc] ?? 0}
           suggestOnOpen={t.suggestOnOpen}
           types={types}
           suggestTypes={suggestTypes}
@@ -391,7 +402,7 @@ export function App() {
           onSaved={markSaved}
           exporting={busy}
           exportProgress={exporting?.doc === t.doc ? exporting : null}
-          onExport={() => exportOne(t)}
+          onExport={exportDoc}
         />
       ))}
       {tabs.length === 0 && (

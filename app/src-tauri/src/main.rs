@@ -193,22 +193,16 @@ fn start_ocr(app: AppHandle, doc: DocId) {
     });
 }
 
-/// Ảnh JPEG của một trang, dùng để hiển thị (JPEG nén nhanh và nhẹ hơn PNG nhiều).
+/// Ảnh JPEG của một trang, dùng để hiển thị.
 #[tauri::command]
 async fn render_page(doc: DocId, index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
     in_background(app, move |app| {
         let tab = tab(&app.state::<Session>(), doc)?;
-        let img = app.state::<Engine>().render_page(&tab.document, index, dpi).map_err(to_message)?;
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, VIEW_JPEG_QUALITY)
-            .encode_image(&img)
-            .map_err(to_message)?;
+        let jpeg = app.state::<Engine>().render_page_jpeg(&tab.document, index, dpi).map_err(to_message)?;
         Ok(Response::new(jpeg))
     })
     .await
 }
-
-const VIEW_JPEG_QUALITY: u8 = 85;
 
 /// Tab của Tài liệu `doc` (khoá chung chỉ giữ trong lúc tra).
 fn tab(session: &Session, doc: DocId) -> CmdResult<Arc<Tab>> {
