@@ -70,7 +70,7 @@ PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm
 _Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
 
 **Giá trị gốc** (`value`):
-Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên đầy đủ. Được ghi trong Bảng đối chiếu và Dữ liệu chuẩn, không bao giờ xuất hiện trong Bản đã che.
+Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên đầy đủ. Được ghi trong Dữ liệu chuẩn, không bao giờ xuất hiện trong Bản đã che.
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
@@ -84,7 +84,3 @@ _Avoid_: ground truth, đáp án
 **Rò rỉ** (`Leak`):
 Chỗ Giá trị gốc hoặc chữ của một Lần nhắc bị che vẫn còn nhìn thấy trên ảnh, hoặc copy được từ lớp chữ, của Bản đã che.
 _Avoid_: lộ lọt
-
-**Bảng đối chiếu** (`KeyTable`):
-Bảng ánh xạ Nhãn sang giá trị gốc của một Hồ sơ, lưu tách khỏi Bản đã che và không bao giờ được nhúng vào nó.
-_Avoid_: mapping, khoá

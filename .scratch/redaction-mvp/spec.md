@@ -48,7 +48,6 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Nhãn.
 - Giữ độ phân giải gốc, giữ màu (JPEG); tuỳ chọn "nén mạnh" chuyển sang ảnh xám.
 - Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi tab một lần.
-- Bảng đối chiếu: một file cho mỗi Tài liệu, xuất CSV/XLSX khi người dùng bấm nút; không bao giờ nhúng vào Bản đã che.
 
 ## Kiến trúc
 - Cargo workspace: `engine` (Rust thuần, không phụ thuộc Tauri), `cli` (chạy bộ đo, test), `app` (Tauri + **React**, chỉ gọi vào `engine`).
