@@ -10,10 +10,10 @@ mod propagate;
 mod review;
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
-use crate::search::{closeness, mention_from_spans};
+use crate::search::{mention_from_spans, similarity_rank};
 use crate::jurisdiction;
 use crate::{
-    DocumentText, Error, GroundTruth, Mention, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
+    DocumentText, Error, GroundTruth, Mention, QueryKind, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
     label, search,
 };
 
@@ -100,7 +100,8 @@ pub struct SearchResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct EntityMatch {
     pub id: EntityId,
-    /// 0 là giống nhất; bằng nhau là giống ngang nhau.
+    /// 0 là giống nhất; bằng nhau là giống ngang nhau (giao diện xếp tiếp theo
+    /// Thực thể vừa dùng).
     pub rank: u8,
 }
 
@@ -372,16 +373,17 @@ impl Case {
         Ok(())
     }
 
-    /// Các Thực thể có Nhãn hoặc Giá trị gốc khớp gần đúng `query` (chữ gõ để
-    /// lọc, hay chữ vừa bôi đen): giống nhất trước, giống ngang nhau thì theo
-    /// thứ tự Nhãn.
-    pub fn find_entities(&self, query: &str) -> Vec<EntityMatch> {
+    /// Các Thực thể khớp gần đúng `query`, giống nhất trước. Chữ gõ để lọc thì
+    /// so với Nhãn và Giá trị gốc; chữ vừa bôi đen thì chỉ so với Giá trị gốc
+    /// (Nhãn không có trên trang).
+    pub fn find_entities(&self, query: &str, kind: QueryKind) -> Vec<EntityMatch> {
         let mut found: Vec<EntityMatch> = self
             .entities()
             .into_iter()
             .filter_map(|e| {
-                let texts = [e.label.as_deref(), Some(e.value.as_str())];
-                let rank = texts.into_iter().flatten().filter_map(|t| closeness(query, t)).min()?;
+                let label = e.label.as_deref().filter(|_| kind == QueryKind::Typed);
+                let texts = [label, Some(e.value.as_str())];
+                let rank = texts.into_iter().flatten().filter_map(|t| similarity_rank(query, t, kind)).min()?;
                 Some(EntityMatch { id: e.id, rank })
             })
             .collect();

@@ -1,11 +1,12 @@
-//! Tìm Thực thể theo chữ gõ hay chữ bôi đen, khớp gần đúng (gợi ý trong menu
-//! "Thêm vào" khi bôi đen chữ). Tên đều là giả.
+//! Tìm Thực thể theo chữ gõ trong ô lọc hay chữ vừa bôi đen, khớp gần đúng
+//! (gợi ý trong menu "Thêm vào" khi bôi đen chữ). Tên đều là giả.
 
 mod common;
 
 use common::{add_entity, lines_doc};
 use engine::Case;
 use engine::EntityType::*;
+use engine::QueryKind::{Selected, Typed};
 
 /// Người #1 Nguyễn Văn Hùng, Người #2 Trần Mạnh Hưng, Người #3 Lê Thị Hoa,
 /// Địa chỉ #1 thôn Phúc Hòa.
@@ -21,22 +22,43 @@ fn case() -> Case {
     case
 }
 
-/// Giá trị gốc của các Thực thể khớp, giống nhất trước.
-fn found(case: &Case, query: &str) -> Vec<String> {
-    let value = |id| case.entities().into_iter().find(|e| e.id == id).unwrap().value;
-    case.find_entities(query).into_iter().map(|m| value(m.id)).collect()
+/// Những tên chỉ na ná nhau, và một năm sinh.
+fn look_alikes() -> Case {
+    let mut case = Case::new(lines_doc(&[&["Võ Văn Anh, Nguyễn Anh Minh, Đỗ Hải, sinh năm 1985."]]));
+    for name in ["Võ Văn Anh", "Nguyễn Anh Minh", "Đỗ Hải"] {
+        add_entity(&mut case, name, Person);
+    }
+    add_entity(&mut case, "1985", BirthDate);
+    case
 }
 
+/// Giá trị gốc của các Thực thể khớp chữ gõ trong ô lọc, giống nhất trước.
+fn found(case: &Case, typed: &str) -> Vec<String> {
+    values(case, case.find_entities(typed, Typed))
+}
+
+/// Như [`found`], với chữ vừa bôi đen trên trang.
+fn like(case: &Case, selected: &str) -> Vec<String> {
+    values(case, case.find_entities(selected, Selected))
+}
+
+fn values(case: &Case, matches: Vec<engine::EntityMatch>) -> Vec<String> {
+    let value = |id| case.entities().into_iter().find(|e| e.id == id).unwrap().value;
+    matches.into_iter().map(|m| value(m.id)).collect()
+}
+
+const NOTHING: [&str; 0] = [];
+
 #[test]
-fn text_without_diacritics_or_with_misread_diacritics_finds_the_entity() {
+fn typing_without_diacritics_finds_the_entity() {
     let case = case();
 
     assert_eq!(found(&case, "nguyen van hung"), ["Nguyễn Văn Hùng"]);
-    assert_eq!(found(&case, "Nguyên Vản Hủng"), ["Nguyễn Văn Hùng"], "chữ bôi đen OCR đọc lệch dấu");
+    assert_eq!(found(&look_alikes(), "do hai"), ["Đỗ Hải"], "đ gõ thành d");
 }
 
 #[test]
-fn the_start_of_each_word_finds_the_entity() {
+fn typing_the_start_of_each_word_finds_the_entity() {
     let case = case();
 
     assert_eq!(found(&case, "ng v hung"), ["Nguyễn Văn Hùng"]);
@@ -44,7 +66,7 @@ fn the_start_of_each_word_finds_the_entity() {
 }
 
 #[test]
-fn initials_find_the_entity() {
+fn typing_initials_finds_the_entity() {
     let case = case();
 
     assert_eq!(found(&case, "nvh"), ["Nguyễn Văn Hùng"]);
@@ -52,11 +74,11 @@ fn initials_find_the_entity() {
 }
 
 #[test]
-fn a_typo_or_ocr_misreading_in_each_word_still_finds_the_entity() {
+fn a_typo_of_one_letter_in_a_longer_word_still_finds_the_entity() {
     let case = case();
 
     assert_eq!(found(&case, "Nguyen Van Hong"), ["Nguyễn Văn Hùng"]);
-    assert_eq!(found(&case, "Lê Thj Hoa"), ["Lê Thị Hoa"]);
+    assert_eq!(found(&case, "Tran Mamh Hung"), ["Trần Mạnh Hưng"]);
 }
 
 #[test]
@@ -69,24 +91,26 @@ fn a_given_name_alone_finds_everyone_with_that_name_with_matching_diacritics_fir
 
 #[test]
 fn closer_matches_come_first() {
-    let mut case = Case::new(lines_doc(&[&["Ông Lê Hà, bà Lê Hoàng Mai, anh Lê Hòa, chị Lê Hoan, cô Lê Hoa."]]));
-    for name in ["Lê Hà", "Lê Hoàng Mai", "Lê Hòa", "Lê Hoan", "Lê Hoa"] {
+    let mut case = Case::new(lines_doc(&[&["Ông Lê Toan, bà Lê Hoàng Mai, anh Lê Hoàn, chị Lê Hoanh, cô Lê Hoan."]]));
+    for name in ["Lê Toan", "Lê Hoàng Mai", "Lê Hoàn", "Lê Hoanh", "Lê Hoan"] {
         add_entity(&mut case, name, Person);
     }
 
     assert_eq!(
-        found(&case, "Hoa"),
-        ["Lê Hoa", "Lê Hòa", "Lê Hoan", "Lê Hoàng Mai", "Lê Hà"],
+        found(&case, "Hoan"),
+        ["Lê Hoan", "Lê Hoàn", "Lê Hoanh", "Lê Hoàng Mai", "Lê Toan"],
         "đúng cả từ, rồi đúng khi bỏ dấu, rồi đầu từ, rồi sai một ký tự"
     );
 }
 
 #[test]
-fn unrelated_text_matches_nothing() {
-    let case = case();
+fn short_words_and_numbers_must_be_typed_exactly() {
+    let case = look_alikes();
 
-    assert_eq!(found(&case, "Bình"), Vec::<String>::new());
-    assert_eq!(found(&case, " , "), Vec::<String>::new());
+    assert_eq!(found(&case, "Hồ Văn An"), NOTHING, "Hồ không phải Võ");
+    assert_eq!(found(&case, "1986"), NOTHING);
+    assert_eq!(found(&case, "Phạm"), NOTHING);
+    assert_eq!(found(&case, " , "), NOTHING);
 }
 
 #[test]
@@ -95,4 +119,33 @@ fn the_label_can_be_typed_too() {
 
     assert_eq!(found(&case, "người 2"), ["Trần Mạnh Hưng"]);
     assert_eq!(found(&case, "địa chỉ"), ["thôn Phúc Hòa"]);
+}
+
+#[test]
+fn a_selection_finds_the_entity_it_names_even_when_ocr_misread_it() {
+    let case = case();
+
+    assert_eq!(like(&case, "Nguyên Vản Hủng"), ["Nguyễn Văn Hùng"], "lệch dấu");
+    assert_eq!(like(&case, "Lê Th1 Hoa"), ["Lê Thị Hoa"], "1 đọc nhầm từ i");
+    assert_eq!(like(&case, "Nguyễn Vàn Hùmg"), ["Nguyễn Văn Hùng"], "sai một ký tự");
+}
+
+#[test]
+fn a_selection_with_words_around_the_name_or_only_part_of_it_finds_the_entity() {
+    let case = case();
+
+    assert_eq!(like(&case, "bị cáo Nguyễn Văn Hùng"), ["Nguyễn Văn Hùng"]);
+    assert_eq!(like(&case, "Hùng"), ["Nguyễn Văn Hùng", "Trần Mạnh Hưng"]);
+    assert_eq!(like(&look_alikes(), "sinh năm 1985"), ["1985"]);
+}
+
+#[test]
+fn a_selection_does_not_bring_up_names_that_merely_look_alike() {
+    let case = look_alikes();
+
+    assert_eq!(like(&case, "Hồ Văn An"), NOTHING);
+    assert_eq!(like(&case, "Nam"), NOTHING, "không khớp chữ cái đầu");
+    assert_eq!(like(&case, "Hà"), NOTHING, "không khớp đầu từ");
+    assert_eq!(like(&case, "1986"), NOTHING);
+    assert_eq!(like(&case, "Người #1"), NOTHING, "Nhãn không có trên trang");
 }

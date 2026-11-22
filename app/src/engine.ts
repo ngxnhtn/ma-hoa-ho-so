@@ -155,8 +155,14 @@ export interface EntityMatch {
   id: EntityId;
   rank: number;
 }
-/** Thực thể có Nhãn hoặc Giá trị gốc khớp gần đúng `query` (bỏ dấu, sai ký tự, đầu từ, chữ cái đầu), giống nhất trước. */
-export const findEntities = (doc: DocId, query: string) => invoke<EntityMatch[]>("find_entities", { doc, query });
+/**
+ * Chữ gõ để lọc ("Typed": khớp Nhãn, Giá trị gốc, cả đầu từ và chữ cái đầu) hay
+ * chữ vừa bôi đen ("Selected": phải gần như trùng Giá trị gốc).
+ */
+export type QueryKind = "Typed" | "Selected";
+/** Thực thể khớp gần đúng `query` (bỏ dấu, sai một ký tự…), giống nhất trước. */
+export const findEntities = (doc: DocId, query: string, kind: QueryKind) =>
+  invoke<EntityMatch[]>("find_entities", { doc, query, kind });
 /** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
 export interface NewEntityDetails {
   category?: string;

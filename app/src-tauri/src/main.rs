@@ -12,8 +12,8 @@ mod queue;
 use queue::OcrQueue;
 
 use engine::{
-    Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, Mention, MentionRef, PageInfo, RedactionPlan,
-    RedactionRegion, SearchOptions, SearchResult, Target, Tesseract,
+    Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, Mention, MentionRef, PageInfo, QueryKind,
+    RedactionPlan, RedactionRegion, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -346,8 +346,8 @@ fn search(doc: DocId, query: String, options: SearchOptions, session: State<Sess
 /// Các Thực thể khớp gần đúng `query` (chữ gõ để lọc, hay chữ vừa bôi đen),
 /// giống nhất trước: để gợi ý Thực thể cần gắn.
 #[tauri::command]
-fn find_entities(doc: DocId, query: String, session: State<Session>) -> CmdResult<Vec<EntityMatch>> {
-    with_case(&session, doc, |c| Ok(c.find_entities(&query)))
+fn find_entities(doc: DocId, query: String, kind: QueryKind, session: State<Session>) -> CmdResult<Vec<EntityMatch>> {
+    with_case(&session, doc, |c| Ok(c.find_entities(&query, kind)))
 }
 
 #[tauri::command]

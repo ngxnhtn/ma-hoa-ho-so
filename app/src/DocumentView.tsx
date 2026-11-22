@@ -37,6 +37,7 @@ import {
   type NewEntityDetails,
   type Target,
   type PageInfo,
+  type QueryKind,
   type SearchResult,
 } from "./engine";
 
@@ -190,7 +191,7 @@ export function DocumentView(p: Props) {
   }, [p.active]);
 
   /** Gợi ý Thực thể trong menu bôi đen (không đổi giữa các lần vẽ). */
-  const findInCase = useCallback((query: string) => findEntities(doc, query), [doc]);
+  const findInCase = useCallback((query: string, kind: QueryKind) => findEntities(doc, query, kind), [doc]);
 
   const goToPage = useCallback(
     (delta: number) => setPage((n) => Math.min(Math.max(n + delta, 0), pages.length - 1)),
