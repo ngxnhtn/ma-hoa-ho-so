@@ -40,11 +40,12 @@ pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses:
     Ok(())
 }
 
-/// Đề xuất như khi mở Tài liệu trong app: Đề xuất của luật, rồi Lan truyền.
-/// Mỗi Lần nhắc của mỗi Thực thể là một Đề xuất để chấm.
+/// Đề xuất như khi mở Tài liệu trong app, với mọi Loại (để đo mọi luật, bất
+/// kể Cài đặt của app): Đề xuất của luật, rồi Lan truyền. Mỗi Lần nhắc của mỗi
+/// Thực thể là một Đề xuất để chấm.
 fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
     let mut case = Case::new(text);
-    case.suggest_and_propagate();
+    case.suggest_and_propagate(&engine::EntityType::ALL);
     case.entities()
         .into_iter()
         .flat_map(|e| {

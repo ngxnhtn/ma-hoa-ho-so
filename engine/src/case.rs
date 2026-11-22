@@ -297,11 +297,14 @@ impl Case {
         }
     }
 
-    /// Đề xuất của nhận diện bằng luật thành Thực thể, rồi Lan truyền: khi mở
-    /// Tài liệu với "Tự đề xuất khi mở", hoặc khi bấm Đề xuất sau đó (Thực thể
-    /// đã có giữ nguyên).
-    pub fn suggest_and_propagate(&mut self) {
-        let suggestions = crate::suggest(&self.text);
+    /// Đề xuất của nhận diện bằng luật thuộc các Loại `types` thành Thực thể,
+    /// rồi Lan truyền: khi mở Tài liệu với "Tự đề xuất khi mở", hoặc khi bấm Đề
+    /// xuất sau đó (Thực thể đã có giữ nguyên). Lọc sau khi luật đã chọn Loại
+    /// cho từng chỗ, nên tắt một Loại không làm chỗ đó thành Loại khác (như "xã
+    /// X" trong một Địa chỉ thành Khu vực).
+    pub fn suggest_and_propagate(&mut self, types: &[EntityType]) {
+        let mut suggestions = crate::suggest(&self.text);
+        suggestions.retain(|s| types.contains(&s.entity_type));
         self.apply_suggestions(suggestions);
         self.propagate();
     }

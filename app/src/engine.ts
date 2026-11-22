@@ -116,7 +116,8 @@ export interface OpenedDocument {
 }
 
 /** `suggest`: tự biến Đề xuất thành Thực thể khi OCR xong. */
-export const openDocument = (path: string, suggest: boolean) =>
+/** `suggest`: các Loại cần Đề xuất khi OCR xong; `null`: không Đề xuất. */
+export const openDocument = (path: string, suggest: EntityType[] | null) =>
   invoke<OpenedDocument>("open_document", { path, suggest });
 
 export async function renderPage(index: number, dpi: number): Promise<string> {
@@ -126,8 +127,8 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = () => invoke<CaseView>("case_view");
-/** Thêm Đề xuất thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
-export const suggest = () => invoke<CaseView>("suggest");
+/** Thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
+export const suggest = (types: EntityType[]) => invoke<CaseView>("suggest", { types });
 
 /** Một từ OCR trên trang. */
 export interface WordView {

@@ -61,16 +61,16 @@ struct OpenedDocument {
 }
 
 /// Mở Tài liệu và chạy OCR nền; tiến độ báo qua sự kiện `ocr-progress`, kết
-/// thúc qua `ocr-finished`. `suggest`: khi OCR xong, biến mọi Đề xuất của nhận
-/// diện tự động thành Thực thể (tắt khi đánh dấu Dữ liệu chuẩn, để dữ liệu chuẩn
-/// không bắt đầu từ chính kết quả cần đo).
+/// thúc qua `ocr-finished`. `suggest`: khi OCR xong, biến Đề xuất thuộc các
+/// Loại này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn, để dữ liệu chuẩn
+/// không bắt đầu từ chính kết quả cần đo.
 #[tauri::command]
-async fn open_document(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
+async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: AppHandle) -> CmdResult<OpenedDocument> {
     in_background(app, move |app| load_and_start_ocr(path, suggest, app)).await
 }
 
 /// Đọc Tài liệu, đặt làm Tài liệu đang mở, và chạy OCR ở một luồng riêng.
-fn load_and_start_ocr(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult<OpenedDocument> {
+fn load_and_start_ocr(path: PathBuf, suggest: Option<Vec<EntityType>>, app: AppHandle) -> CmdResult<OpenedDocument> {
     let session = app.state::<Session>();
     let pdf = Arc::new(std::fs::read(&path).map_err(to_message)?);
     let pages = app.state::<Engine>().pages(&pdf).map_err(to_message)?;
@@ -101,8 +101,8 @@ fn load_and_start_ocr(path: PathBuf, suggest: bool, app: AppHandle) -> CmdResult
         let error = match result {
             Ok(text) => {
                 let mut case = Case::new(text);
-                if suggest {
-                    case.suggest_and_propagate();
+                if let Some(types) = &suggest {
+                    case.suggest_and_propagate(types);
                 }
                 s.case = Some(case);
                 None
@@ -237,14 +237,14 @@ fn case_view(session: State<Session>) -> CmdResult<CaseView> {
     with_case(&session, |c| Ok(view(c)))
 }
 
-/// Đề xuất cho Tài liệu đã mở mà không Tự đề xuất: thêm Đề xuất thành Thực thể
-/// rồi Lan truyền, giữ nguyên Thực thể đã có. Chạy nền vì Lan truyền tìm khắp
-/// Tài liệu.
+/// Bấm Đề xuất: thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan
+/// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Loại trong Cài
+/// đặt). Chạy nền vì Lan truyền tìm khắp Tài liệu.
 #[tauri::command]
-async fn suggest(app: AppHandle) -> CmdResult<CaseView> {
-    in_background(app, |app| {
+async fn suggest(types: Vec<EntityType>, app: AppHandle) -> CmdResult<CaseView> {
+    in_background(app, move |app| {
         change(&app.state::<Session>(), |c| {
-            c.suggest_and_propagate();
+            c.suggest_and_propagate(&types);
             Ok(())
         })
     })

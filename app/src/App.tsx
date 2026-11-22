@@ -9,6 +9,7 @@ import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, type Ocr } from "./OcrBanner";
+import { SettingsDialog, loadSuggestTypes, saveSuggestTypes } from "./SettingsDialog";
 import {
   addMentions,
   addRegion,
@@ -32,6 +33,7 @@ import {
   type CaseView,
   type EntityTypeInfo,
   type EntityId,
+  type EntityType,
   type Mention,
   type MentionRef,
   type WordView,
@@ -85,6 +87,9 @@ export function App() {
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
+  /** Các Loại thực thể được tự nhận diện (Cài đặt). */
+  const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** Đề xuất đã chạy (hoặc sẽ chạy ngay sau OCR) cho Tài liệu đang mở. */
   const [suggested, setSuggested] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
@@ -220,7 +225,7 @@ export function App() {
     if (!picked) return;
     try {
       const startedAt = Date.now();
-      const opened = await openDocument(picked, autoSuggest);
+      const opened = await openDocument(picked, autoSuggest ? suggestTypes : null);
       setOcrStartedAt(startedAt);
       setSuggested(autoSuggest);
       images.current.clear();
@@ -274,7 +279,7 @@ export function App() {
     const before = caseState.entities.length;
     setSuggesting(true);
     try {
-      const view = await suggest();
+      const view = await suggest(suggestTypes);
       if (g !== generation.current) return;
       setCase(view);
       setSuggested(true);
@@ -332,6 +337,10 @@ export function App() {
   const scale = (VIEW_DPI / 72) * zoom * (1 / window.devicePixelRatio);
   const onPage = regions.filter((r) => r.page === page);
   const ocrRunning = ocr.state === "running";
+  const chosenTypeNames = types
+    .filter((t) => suggestTypes.includes(t.id))
+    .map((t) => t.name)
+    .join(", ");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "system-ui, sans-serif" }}>
@@ -348,14 +357,16 @@ export function App() {
           />{" "}
           Tự đề xuất khi mở
         </label>
-        {path && !suggested && ocr.state !== "failed" && (
+        {path && ocr.state !== "failed" && (
           <button
             onClick={() => void onSuggest()}
-            disabled={ocr.state !== "done" || suggesting}
+            disabled={ocr.state !== "done" || suggesting || suggestTypes.length === 0}
             title={
-              ocr.state === "done"
-                ? "Nhận diện tự động trên Tài liệu này: thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã đánh dấu. Không dùng khi đánh dấu Dữ liệu chuẩn."
-                : "Chờ OCR xong"
+              ocr.state !== "done"
+                ? "Chờ OCR xong"
+                : suggestTypes.length === 0
+                  ? "Chưa chọn Loại nào trong Cài đặt"
+                  : `Nhận diện tự động (${chosenTypeNames}) trên Tài liệu này: thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
             }
           >
             {suggesting ? "Đang đề xuất…" : "Đề xuất"}
@@ -391,7 +402,21 @@ export function App() {
             </span>
           </>
         )}
+        <button onClick={() => setSettingsOpen(true)} style={{ marginLeft: "auto" }} title="Chọn các Loại thực thể được tự nhận diện">
+          ⚙ Cài đặt
+        </button>
       </header>
+      {settingsOpen && (
+        <SettingsDialog
+          entityTypes={types}
+          suggestTypes={suggestTypes}
+          onChange={(t) => {
+            setSuggestTypes(t);
+            saveSuggestTypes(t);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {path && (
         <OcrBanner
           ocr={ocr}

@@ -277,7 +277,7 @@ fn a_case_marked_by_hand_propagates_new_entities_only_once_it_has_taken_suggesti
     case.propagate_if_suggested();
     assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng"]);
 
-    case.suggest_and_propagate();
+    case.suggest_and_propagate(&EntityType::ALL);
     let mai = add_first(&mut case, "Trần Thị Mai", Person);
     case.propagate_if_suggested();
 

@@ -120,11 +120,24 @@ fn suggesting_later_keeps_entities_marked_by_hand_and_skips_places_the_user_remo
     let hoa = add_entity(&mut case, "Lê Thị Hoa", EntityType::Person);
     case.remove_entity(hoa);
 
-    case.suggest_and_propagate();
+    case.suggest_and_propagate(&EntityType::ALL);
 
     let e: Vec<_> = case.entities().into_iter().map(|e| (e.label.unwrap_or_default(), e.value, e.suggested)).collect();
     assert_eq!(
         e,
         [("Thẩm phán".into(), "Nguyễn Văn An".into(), false), ("Người #1".into(), "Trần Văn Bình".into(), true)]
     );
+}
+
+#[test]
+fn only_the_chosen_entity_types_are_suggested_and_more_can_be_added_later() {
+    let mut case = Case::new(doc(&["Bị cáo: Nguyễn Văn An, sinh năm 1990; trú tại: thôn Phúc Hòa, xã Tân Hội, huyện Đan Phượng"]));
+    let types = |case: &Case| case.entities().into_iter().map(|e| e.entity_type).collect::<Vec<_>>();
+
+    case.suggest_and_propagate(&[EntityType::Person]);
+    assert_eq!(types(&case), [EntityType::Person]);
+
+    // Bật thêm Địa chỉ trong Cài đặt rồi bấm Đề xuất lần nữa.
+    case.suggest_and_propagate(&[EntityType::Person, EntityType::Address]);
+    assert_eq!(types(&case), [EntityType::Person, EntityType::Address]);
 }
