@@ -56,7 +56,7 @@ Nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên 
 _Avoid_: nhãn riêng, alias
 
 **Cần duyệt** (`NeedsReview`):
-Cờ trên Lần nhắc hoặc trang mà phần mềm không chắc chắn (gom Thực thể mơ hồ, độ tin cậy OCR thấp), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.
+Cờ trên Lần nhắc mà phần mềm không chắc chắn thuộc Thực thể nào (gom Thực thể mơ hồ), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.
 
 **Giữ lại** (`Kept`):
 Trạng thái của một Thực thể được người duyệt chọn không che (ví dụ tên thẩm phán). Mặc định mọi Thực thể đều bị che.

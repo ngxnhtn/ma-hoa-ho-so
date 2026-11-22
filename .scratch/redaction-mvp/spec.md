@@ -3,7 +3,7 @@
 Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay bằng Nhãn nhất quán. Thuật ngữ theo `GLOSSARY.md`. Quyết định kiến trúc: `docs/adr/`. Tra cứu công nghệ: `docs/research/offline-vietnamese-ocr-ner.md`.
 
 ## Đầu vào
-- PDF scan, chất lượng đa dạng; đa số 300dpi từ máy Canon iR-ADV (PDF dạng MRC: nền JPEG + nhiều mask CCITT), có trường hợp chụp điện thoại.
+- PDF từ máy scan, giả định 300dpi; đa số từ máy Canon iR-ADV (PDF dạng MRC: nền JPEG + nhiều mask CCITT). Không xử lý riêng ảnh chụp điện thoại hay bản scan kém (bỏ ticket 07).
 - Bộ mẫu thật ở `pdfs/` (6 file, 6–8 trang). **Không commit** (`.gitignore`), snapshot test cũng chỉ lưu cục bộ.
 - Phải chịu được tài liệu tới ~200 trang.
 
@@ -14,10 +14,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Xử lý ảnh & OCR
 - Dựng trang bằng pdfium-render. Không dùng MuPDF hay bất kỳ phụ thuộc AGPL/GPL nào (ADR-0002).
-- Tiền xử lý: chỉnh nghiêng, khử nhiễu, nhị phân hoá, nâng độ phân giải nếu < 300dpi.
 - OCR: Tesseract `vie` (best) mặc định, đóng gói sẵn; Apple Vision là tuỳ chọn trên macOS. Engine OCR thay được qua một interface; so sánh hai engine trên `pdfs/` trước khi chốt mặc định.
-- Tính độ tin cậy OCR theo trang; trang thấp → Cần duyệt; trang gần như không đọc được → "cần che tay".
-- Bỏ qua dấu mộc, chữ viết tay, chữ ký trong nhận diện tự động (che tay nếu cần).
 
 ## Nhận diện Thực thể
 - Loại thực thể và Nhãn: `Người`, `Địa chỉ`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam), `Ngày sinh` (cả năm sinh), `Liên lạc`, `Biển số`, `Tài khoản`, `Tổ chức`.
@@ -37,10 +34,10 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
-- Trái: ảnh thu nhỏ các trang, có cờ Cần duyệt. Giữa: trang đang xem, Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: danh sách Thực thể theo Loại, có công tắc Giữ lại, sửa Nhãn, số Lần nhắc, gộp/tách.
+- Giữa: trang đang xem, Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: danh sách Thực thể theo Loại, có công tắc Giữ lại, sửa Nhãn, số Lần nhắc, gộp/tách.
 - Bấm vào một Thực thể thì tô sáng mọi Lần nhắc của nó.
 - Tìm để che hàng loạt: mặc định khớp chính xác, không phân biệt hoa/thường; tuỳ chọn "bỏ qua dấu" và "chịu lỗi OCR"; người dùng chọn từng kết quả rồi gắn vào một Thực thể có sẵn hoặc mới.
-- Undo/Redo. Giao diện tiếng Việt. Trang nào xử lý xong thì duyệt được ngay.
+- Undo/Redo. Giao diện tiếng Việt.
 
 ## Bản đã che (ADR-0001)
 - Dựng mỗi trang thành **một ảnh**, tô đặc pixel tại Vùng che, ghi vào PDF **mới**; không sao chép object hay metadata nào từ file gốc.

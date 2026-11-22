@@ -10,3 +10,4 @@
 - [ ] Bản đã che nén mạnh nhẹ hơn rõ rệt so với bản màu trên 6 file mẫu; ghi lại số đo vào ticket
 - [ ] Vùng che vẫn tô đặc (mọi pixel bên trong đều tối) ở cả hai chế độ
 - [ ] Đề xuất có nên nén thêm cho bản màu hay không (chất lượng JPEG, ảnh nền độ phân giải thấp hơn), kèm số đo
+- [ ] Độ phân giải gốc tính đúng cả khi ảnh scan được đặt xoay 90° trong PDF; trang không có ảnh nào thì dùng mặc định 300dpi (để lại từ review ticket 01, chuyển từ ticket 07 đã bỏ)

@@ -4,10 +4,14 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** bỏ (wontfix)
 
 - [ ] Ảnh thu nhỏ hiện cờ Cần duyệt và "cần che tay"
 - [ ] Dưới 5 giây/trang trên laptop bình thường; tài liệu ~200 trang không bị treo hay hết bộ nhớ
 - [ ] Người dùng duyệt được trang 1 trong khi các trang sau vẫn đang xử lý
 - [ ] Có ít nhất một mẫu ảnh chụp điện thoại để test (tự tạo, không dùng dữ liệu thật trong git)
 - [ ] Độ phân giải gốc tính đúng cả khi ảnh scan được đặt xoay 90° trong PDF; trang không có ảnh nào thì dùng mặc định 300dpi (để lại từ review ticket 01)
+
+## Comments
+
+- 2026-11-22: người dùng quyết định bỏ ticket này, giả định đầu vào là bản scan 300dpi từ máy scan. Không tiền xử lý ảnh, không chấm độ tin cậy OCR theo trang, không cờ "cần che tay", không cột ảnh thu nhỏ. Spec và GLOSSARY (Cần duyệt) đã sửa theo.
