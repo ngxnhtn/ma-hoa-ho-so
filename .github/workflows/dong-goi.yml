@@ -54,7 +54,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tesseract
-        run: choco install tesseract -y --no-progress
+        # Chốt phiên bản; Chocolatey kiểm tra mã băm bộ cài UB Mannheim của gói.
+        run: choco install tesseract --version 5.5.3.20260724 -y --no-progress
       - name: PDFium, vie.traineddata
         shell: bash
         run: |
