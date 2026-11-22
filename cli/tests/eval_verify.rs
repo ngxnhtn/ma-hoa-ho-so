@@ -69,10 +69,10 @@ fn verify_exits_with_an_error_when_a_value_is_still_visible() {
     let mut case = Case::new(text);
     common::add_entity(&mut case, "Nguyễn Văn Thành", EntityType::Person);
     let partial = dir.join("thieu_da-che.pdf");
-    std::fs::write(&partial, engine.redact(&engine.load(pdf.clone()).unwrap(), &case.redaction_plan(&[])).unwrap()).unwrap();
+    std::fs::write(&partial, engine.redact(&common::load(&engine, &pdf), &case.redaction_plan(&[])).unwrap()).unwrap();
     common::add_entity(&mut case, "Hà Nội", EntityType::Address);
     let full = dir.join("du_da-che.pdf");
-    std::fs::write(&full, engine.redact(&engine.load(pdf.clone()).unwrap(), &case.redaction_plan(&[])).unwrap()).unwrap();
+    std::fs::write(&full, engine.redact(&common::load(&engine, &pdf), &case.redaction_plan(&[])).unwrap()).unwrap();
     let values = dir.join("gia-tri.txt");
     std::fs::write(&values, "Nguyễn Văn Thành\nHà Nội\n").unwrap();
 

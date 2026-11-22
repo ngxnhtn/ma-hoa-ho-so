@@ -7,7 +7,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditableRegion } from "./PageCanvas";
 import { DocumentView } from "./DocumentView";
-import type { Ocr } from "./OcrBanner";
+import { ocrFinished, type Ocr } from "./OcrBanner";
 import { SettingsDialog, loadSuggestTypes, saveSuggestTypes } from "./SettingsDialog";
 import {
   closeDocument,
@@ -57,6 +57,8 @@ export function App() {
   const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
   const [startedAt, setStartedAt] = useState<Record<DocId, number>>({});
   const [regionsByDoc, setRegionsByDoc] = useState<Record<DocId, EditableRegion[]>>({});
+  /** Bản mới nhất của `regionsByDoc`: lúc xuất phải lấy đúng Vùng che hiện có. */
+  const regionsRef = useRef(regionsByDoc);
   /** Có thay đổi chưa xuất Bản đã che (hay lưu dữ liệu chuẩn). */
   const [dirty, setDirty] = useState<Record<DocId, boolean>>({});
   const dirtyRef = useRef(dirty);
@@ -88,7 +90,8 @@ export function App() {
   /** Vùng che vẽ tay đổi cũng là sửa. */
   const updateRegions = useCallback(
     (doc: DocId, update: (rs: EditableRegion[]) => EditableRegion[]) => {
-      setRegionsByDoc((m) => ({ ...m, [doc]: update(m[doc] ?? []) }));
+      regionsRef.current = { ...regionsRef.current, [doc]: update(regionsRef.current[doc] ?? []) };
+      setRegionsByDoc(regionsRef.current);
       markChanged(doc);
     },
     [markChanged],
@@ -100,8 +103,7 @@ export function App() {
       (p) =>
         setOcrByDoc((m) => {
           // Sự kiện tiến độ đến muộn không được đè trạng thái đã xong.
-          const known = m[p.doc];
-          if (known?.state === "done" || known?.state === "failed") return m;
+          if (ocrFinished(m[p.doc])) return m;
           return { ...m, [p.doc]: { state: "running", done: p.done, total: p.total } };
         }),
       (f) =>
@@ -123,27 +125,29 @@ export function App() {
   /** Trạng thái OCR của một tab, ghép từ sự kiện tiến độ và hàng đợi. */
   function ocrOf(t: Tab): Ocr {
     const known = ocrByDoc[t.doc];
-    if (known?.state === "done" || known?.state === "failed" || known?.state === "running") return known;
+    if (known && (ocrFinished(known) || known.state === "running")) return known;
     if (queue.running === t.doc) return { state: "running", done: 0, total: t.pages.length };
     return { state: "queued", position: queue.waiting.indexOf(t.doc) + 1 };
   }
+  /** `ocrOf` của lần vẽ mới nhất, cho việc chạy sau hộp thoại (OCR có thể vừa xong). */
+  const ocrOfRef = useRef(ocrOf);
+  ocrOfRef.current = ocrOf;
 
   /**
-   * Mở các PDF, mỗi file một tab, theo thứ tự chọn. Tab mới không giành chỗ
-   * tab đang xem; file đã có tab thì chuyển sang tab đó.
+   * Mở các PDF, mỗi Tài liệu một tab, theo thứ tự chọn. Tab mới không giành
+   * chỗ tab đang xem; chọn lại Tài liệu đã có tab thì chuyển sang tab đó.
    */
   async function openPaths(paths: string[]) {
     const errors: string[] = [];
     let opened: DocId | null = null;
     let existing: DocId | null = null;
     for (const path of paths) {
-      const already = tabsRef.current.find((t) => t.path === path);
-      if (already) {
-        existing ??= already.doc;
-        continue;
-      }
       try {
         const o = await openDocument(path, autoSuggest ? suggestTypes : null);
+        if (o.already_open) {
+          existing ??= o.doc;
+          continue;
+        }
         const tab = { doc: o.doc, path, name: fileName(path), pages: o.pages, suggestOnOpen: autoSuggest };
         setTabs((ts) => [...ts, tab]);
         opened ??= o.doc;
@@ -151,7 +155,7 @@ export function App() {
         errors.push(`${fileName(path)}: ${e}`);
       }
     }
-    setActive((a) => (opened === null ? (existing ?? a) : (a ?? opened)));
+    setActive((a) => existing ?? a ?? opened);
     setNotice(errors.length > 0 ? `Không mở được ${errors.join("; ")}` : "");
   }
   const openPathsRef = useRef(openPaths);
@@ -162,7 +166,7 @@ export function App() {
     if (picked) await openPaths(picked);
   }
 
-  // Kéo thả file PDF vào cửa sổ.
+  // Kéo thả Tài liệu PDF vào cửa sổ.
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") return setDropping(true);
@@ -170,7 +174,7 @@ export function App() {
       if (e.payload.type === "drop") {
         const pdfs = e.payload.paths.filter((p) => p.toLowerCase().endsWith(".pdf"));
         if (pdfs.length > 0) void openPathsRef.current(pdfs);
-        else setNotice("Chỉ mở được file PDF.");
+        else setNotice("Chỉ mở được Tài liệu PDF.");
       }
     });
     return () => void unlisten.then((u) => u());
@@ -192,7 +196,7 @@ export function App() {
 
   async function closeTab(t: Tab) {
     if (dirty[t.doc]) {
-      const go = await ask(`"${t.name}" còn thay đổi chưa xuất. Đóng tab và bỏ các thay đổi?`, {
+      const go = await ask(`"${t.name}" còn thay đổi chưa xuất (hay chưa lưu dữ liệu chuẩn). Đóng tab và bỏ các thay đổi?`, {
         title: "Đóng tab",
         kind: "warning",
       });
@@ -210,12 +214,16 @@ export function App() {
     delete revisions.current[t.doc];
   }
 
-  /** Xuất Bản đã che của một tab vào `output`. */
+  /**
+   * Xuất Bản đã che của một tab vào `output`, với Vùng che hiện có lúc bắt
+   * đầu. Sửa trong lúc xuất thì tab vẫn là chưa xuất.
+   */
   async function exportTab(t: Tab, output: string) {
     const startedRevision = revisions.current[t.doc] ?? 0;
+    const regions = regionsRef.current[t.doc] ?? [];
     setExporting({ doc: t.doc, done: 0, total: t.pages.length });
     try {
-      await exportRedacted(t.doc, regionsByDoc[t.doc] ?? [], output);
+      await exportRedacted(t.doc, regions, output);
       // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
       if ((revisions.current[t.doc] ?? 0) === startedRevision) markSaved(t.doc);
     } finally {
@@ -239,8 +247,8 @@ export function App() {
     const dir = await open({ directory: true, title: "Chọn thư mục để xuất mọi Bản đã che" });
     if (!dir || Array.isArray(dir)) return;
     const all = tabsRef.current;
-    const ready = all.filter((t) => ocrOf(t).state === "done");
-    const skipped = all.filter((t) => ocrOf(t).state !== "done").map((t) => t.name);
+    const ready = all.filter((t) => ocrOfRef.current(t).state === "done");
+    const skipped = all.filter((t) => ocrOfRef.current(t).state !== "done").map((t) => t.name);
     if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
     const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path)));
     const clashes = targets.filter((x) => x.exists).map((x) => fileName(x.path));
@@ -404,7 +412,7 @@ export function App() {
             zIndex: 200,
           }}
         >
-          Thả file PDF để mở, mỗi file một tab
+          Thả Tài liệu PDF để mở, mỗi Tài liệu một tab
         </div>
       )}
     </div>

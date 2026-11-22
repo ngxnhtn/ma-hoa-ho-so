@@ -11,6 +11,9 @@ export type Ocr =
   | { state: "done" }
   | { state: "failed"; error: string };
 
+/** OCR đã kết thúc (xong hoặc thất bại): không còn chờ hay chạy. */
+export const ocrFinished = (ocr: Ocr | undefined) => ocr?.state === "done" || ocr?.state === "failed";
+
 interface Props {
   ocr: Ocr;
   pages: number;

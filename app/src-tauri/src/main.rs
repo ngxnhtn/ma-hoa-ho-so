@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 mod queue;
 
@@ -18,15 +18,23 @@ use engine::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
 
-/// Các Tài liệu đang mở, mỗi Tài liệu một tab, độc lập với nhau.
+/// Các Tài liệu đang mở, mỗi Tài liệu một tab, độc lập với nhau. Khoá này chỉ
+/// giữ trong chốc lát (tra tab, đổi hàng đợi); việc trên Hồ sơ của một tab dùng
+/// khoá riêng của tab đó, để tab này Đề xuất không làm tab khác phải chờ.
 #[derive(Default)]
 struct Session(Mutex<SessionState>);
 
 #[derive(Default)]
 struct SessionState {
     next_id: u64,
-    open: HashMap<DocId, OpenDocument>,
+    tabs: HashMap<DocId, Arc<Tab>>,
     queue: OcrQueue<DocId>,
+}
+
+impl SessionState {
+    fn tab(&self, doc: DocId) -> CmdResult<Arc<Tab>> {
+        self.tabs.get(&doc).cloned().ok_or_else(|| NO_DOCUMENT.to_string())
+    }
 }
 
 /// Chỉ tới một Tài liệu đang mở (một tab). Không dùng lại sau khi đóng tab.
@@ -34,16 +42,17 @@ struct SessionState {
 #[serde(transparent)]
 struct DocId(u64);
 
-/// Một Tài liệu đang mở và Hồ sơ của nó.
-struct OpenDocument {
+/// Một tab: Tài liệu đang mở và Hồ sơ của nó.
+struct Tab {
+    /// Đường dẫn thật (đã giải symlink), để nhận ra Tài liệu đã có tab.
     path: PathBuf,
-    document: Arc<Document>,
+    document: Document,
     /// `None` khi OCR chưa xong hoặc thất bại.
-    case: Option<Case>,
+    case: Mutex<Option<Case>>,
     /// Các Loại cần Đề xuất khi OCR xong; `None`: không Đề xuất.
     suggest: Option<Vec<EntityType>>,
     /// Đặt khi đóng tab, để dừng lượt OCR của Tài liệu này.
-    cancel: Arc<AtomicBool>,
+    cancel: AtomicBool,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -70,36 +79,50 @@ struct OcrFinished {
     error: Option<String>,
 }
 
+/// Trả lời `open_document`.
 #[derive(Serialize)]
-struct OpenedDocument {
+struct OpenReply {
     doc: DocId,
     pages: Vec<PageInfo>,
+    /// Tài liệu đã có tab từ trước: `doc` là tab đó, không mở thêm.
+    already_open: bool,
 }
 
-/// Mở Tài liệu trong một tab mới và xếp nó vào hàng đợi OCR. Tiến độ báo qua
-/// sự kiện `ocr-progress`, kết thúc qua `ocr-finished`, hàng đợi qua
-/// `ocr-queue`. `suggest`: khi OCR xong, biến Đề xuất thuộc các Loại này thành
-/// Thực thể; `None` khi đánh dấu Dữ liệu chuẩn, để dữ liệu chuẩn không bắt đầu
-/// từ chính kết quả cần đo.
+/// Mở Tài liệu trong một tab mới và xếp nó vào hàng đợi OCR; Tài liệu đã có
+/// tab thì trả về tab đó. Tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua
+/// `ocr-finished`, hàng đợi qua `ocr-queue`. `suggest`: khi OCR xong, biến Đề
+/// xuất thuộc các Loại này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
+/// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo.
 #[tauri::command]
-async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: AppHandle) -> CmdResult<OpenedDocument> {
+async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: AppHandle) -> CmdResult<OpenReply> {
     in_background(app, move |app| {
-        let bytes = std::fs::read(&path).map_err(to_message)?;
-        let document = Arc::new(app.state::<Engine>().load(bytes).map_err(to_message)?);
-        let pages = document.pages().to_vec();
+        let path = std::fs::canonicalize(&path).map_err(to_message)?;
         let session = app.state::<Session>();
+        let already = |s: &SessionState| {
+            s.tabs.iter().find(|(_, t)| t.path == path).map(|(&doc, t)| OpenReply {
+                doc,
+                pages: t.document.pages().to_vec(),
+                already_open: true,
+            })
+        };
+        if let Some(reply) = already(&session.0.lock().unwrap()) {
+            return Ok(reply);
+        }
+        let bytes = std::fs::read(&path).map_err(to_message)?;
+        let document = app.state::<Engine>().load(bytes).map_err(to_message)?;
+        let pages = document.pages().to_vec();
         let mut s = session.0.lock().unwrap();
+        // Cùng Tài liệu được mở hai lần cùng lúc (kéo thả trong lúc đang mở).
+        if let Some(reply) = already(&s) {
+            return Ok(reply);
+        }
         s.next_id += 1;
         let doc = DocId(s.next_id);
-        let cancel = Arc::new(AtomicBool::new(false));
-        s.open.insert(doc, OpenDocument { path, document, case: None, suggest, cancel });
-        let start = s.queue.push(doc);
-        emit_queue(&app, &s);
-        drop(s);
-        if let Some(next) = start {
-            start_ocr(app.clone(), next);
-        }
-        Ok(OpenedDocument { doc, pages })
+        let tab = Tab { path, document, case: Mutex::new(None), suggest, cancel: AtomicBool::new(false) };
+        s.tabs.insert(doc, Arc::new(tab));
+        let next = s.queue.push(doc);
+        queue_changed(&app, s, next);
+        Ok(OpenReply { doc, pages, already_open: false })
     })
     .await
 }
@@ -109,67 +132,56 @@ async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: App
 fn close_document(doc: DocId, app: AppHandle) {
     let session = app.state::<Session>();
     let mut s = session.0.lock().unwrap();
-    if let Some(open) = s.open.remove(&doc) {
-        open.cancel.store(true, Ordering::SeqCst);
+    if let Some(tab) = s.tabs.remove(&doc) {
+        tab.cancel.store(true, Ordering::SeqCst);
     }
-    let start = s.queue.remove(doc);
-    emit_queue(&app, &s);
+    s.queue.remove(doc);
+    queue_changed(&app, s, None);
+}
+
+/// Hàng đợi vừa đổi: báo giao diện, nhả khoá, rồi chạy Tài liệu kế tiếp (nếu có).
+fn queue_changed(app: &AppHandle, s: MutexGuard<SessionState>, next: Option<DocId>) {
+    let _ = app.emit("ocr-queue", s.queue.view());
     drop(s);
-    if let Some(next) = start {
+    if let Some(next) = next {
         start_ocr(app.clone(), next);
     }
 }
 
-fn emit_queue(app: &AppHandle, s: &SessionState) {
-    let _ = app.emit("ocr-queue", s.queue.view());
-}
-
-/// OCR Tài liệu `doc` ở một luồng riêng; xong (hoặc lỗi) thì Tài liệu kế tiếp
-/// trong hàng đợi chạy.
+/// OCR Tài liệu `doc` ở một luồng riêng, rồi Đề xuất nếu cần; xong (hoặc lỗi,
+/// hoặc bị huỷ) thì Tài liệu kế tiếp trong hàng đợi chạy.
 fn start_ocr(app: AppHandle, doc: DocId) {
     std::thread::spawn(move || {
-        let job = {
-            let s = app.state::<Session>();
-            let s = s.0.lock().unwrap();
-            s.open.get(&doc).map(|o| (o.document.clone(), o.suggest.clone(), o.cancel.clone()))
-        };
-        let error = match job {
-            Some((document, suggest, cancel)) => {
-                let engine = app.state::<Engine>();
-                let ocr = app.state::<Tesseract>();
-                let progress = |done, total| {
-                    let _ = app.emit("ocr-progress", OcrProgress { doc, done, total });
-                };
-                // Đề xuất ngoài khoá, để các tab khác không phải chờ.
-                engine.ocr_document(&document, ocr.inner(), &progress, &cancel).map(|text| {
-                    let mut case = Case::new(text);
-                    if let Some(types) = &suggest {
-                        case.suggest_and_propagate(types);
-                    }
-                    case
-                })
-            }
-            None => Err(engine::Error::Cancelled),
-        };
         let session = app.state::<Session>();
-        let mut s = session.0.lock().unwrap();
-        // Tab đã đóng trong lúc OCR: bỏ kết quả.
-        if let Some(open) = s.open.get_mut(&doc) {
-            let error = match error {
-                Ok(case) => {
-                    open.case = Some(case);
-                    None
-                }
-                Err(e) => Some(e.to_string()),
+        let tab = session.0.lock().unwrap().tab(doc).ok();
+        if let Some(tab) = tab {
+            let engine = app.state::<Engine>();
+            let ocr = app.state::<Tesseract>();
+            let progress = |done, total| {
+                let _ = app.emit("ocr-progress", OcrProgress { doc, done, total });
             };
-            let _ = app.emit("ocr-finished", OcrFinished { doc, error });
+            let result = engine.ocr_document(&tab.document, ocr.inner(), &progress, &tab.cancel).map(|text| {
+                let mut case = Case::new(text);
+                if let Some(types) = &tab.suggest {
+                    case.suggest_and_propagate(types);
+                }
+                case
+            });
+            // Tab đã đóng trong lúc OCR: bỏ kết quả.
+            if !tab.cancel.load(Ordering::SeqCst) {
+                let error = match result {
+                    Ok(case) => {
+                        *tab.case.lock().unwrap() = Some(case);
+                        None
+                    }
+                    Err(e) => Some(e.to_string()),
+                };
+                let _ = app.emit("ocr-finished", OcrFinished { doc, error });
+            }
         }
+        let mut s = session.0.lock().unwrap();
         let next = s.queue.finish(doc);
-        emit_queue(&app, &s);
-        drop(s);
-        if let Some(next) = next {
-            start_ocr(app.clone(), next);
-        }
+        queue_changed(&app, s, next);
     });
 }
 
@@ -177,8 +189,8 @@ fn start_ocr(app: AppHandle, doc: DocId) {
 #[tauri::command]
 async fn render_page(doc: DocId, index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
     in_background(app, move |app| {
-        let document = document(&app, doc)?;
-        let img = app.state::<Engine>().render_page(&document, index, dpi).map_err(to_message)?;
+        let tab = tab(&app.state::<Session>(), doc)?;
+        let img = app.state::<Engine>().render_page(&tab.document, index, dpi).map_err(to_message)?;
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, VIEW_JPEG_QUALITY)
             .encode_image(&img)
@@ -190,10 +202,9 @@ async fn render_page(doc: DocId, index: usize, dpi: f32, app: AppHandle) -> CmdR
 
 const VIEW_JPEG_QUALITY: u8 = 85;
 
-fn document(app: &AppHandle, doc: DocId) -> CmdResult<Arc<Document>> {
-    let s = app.state::<Session>();
-    let s = s.0.lock().unwrap();
-    s.open.get(&doc).map(|o| o.document.clone()).ok_or_else(|| NO_DOCUMENT.to_string())
+/// Tab của Tài liệu `doc` (khoá chung chỉ giữ trong lúc tra).
+fn tab(session: &Session, doc: DocId) -> CmdResult<Arc<Tab>> {
+    session.0.lock().unwrap().tab(doc)
 }
 
 /// Chạy việc nặng (dựng trang, OCR, xuất) ngoài luồng chính của cửa sổ, để
@@ -287,9 +298,9 @@ fn change(session: &Session, doc: DocId, f: impl FnOnce(&mut Case) -> engine::Re
 }
 
 fn with_case<T>(session: &Session, doc: DocId, f: impl FnOnce(&mut Case) -> CmdResult<T>) -> CmdResult<T> {
-    let mut s = session.0.lock().unwrap();
-    let open = s.open.get_mut(&doc).ok_or(NO_DOCUMENT)?;
-    f(open.case.as_mut().ok_or(NO_CASE)?)
+    let tab = tab(session, doc)?;
+    let mut case = tab.case.lock().unwrap();
+    f(case.as_mut().ok_or(NO_CASE)?)
 }
 
 #[tauri::command]
@@ -442,10 +453,9 @@ fn document_name(path: &std::path::Path) -> String {
 /// Lưu các Thực thể của Hồ sơ thành dữ liệu chuẩn của Tài liệu `doc`.
 #[tauri::command]
 fn save_ground_truth(doc: DocId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
-    let s = session.0.lock().unwrap();
-    let open = s.open.get(&doc).ok_or(NO_DOCUMENT)?;
-    let case = open.case.as_ref().ok_or(NO_CASE)?;
-    let json = serde_json::to_vec_pretty(&case.ground_truth(&document_name(&open.path))).map_err(to_message)?;
+    let tab = tab(&session, doc)?;
+    let truth = with_case(&session, doc, |c| Ok(c.ground_truth(&document_name(&tab.path))))?;
+    let json = serde_json::to_vec_pretty(&truth).map_err(to_message)?;
     std::fs::write(output, json).map_err(to_message)
 }
 
@@ -453,17 +463,14 @@ fn save_ground_truth(doc: DocId, output: PathBuf, session: State<Session>) -> Cm
 #[tauri::command]
 fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
     let truth = GroundTruth::from_json(&std::fs::read(&input).map_err(to_message)?).map_err(to_message)?;
-    let mut s = session.0.lock().unwrap();
-    let open = s.open.get_mut(&doc).ok_or(NO_DOCUMENT)?;
-    let current = document_name(&open.path);
+    let current = document_name(&tab(&session, doc)?.path);
     if truth.document != current {
         return Err(format!("đây là dữ liệu chuẩn của {}, không phải của {current}", truth.document));
     }
-    let case = open.case.as_ref().ok_or(NO_CASE)?;
-    let reopened = Case::from_ground_truth(case.text().clone(), &truth);
-    let v = view(&reopened);
-    open.case = Some(reopened);
-    Ok(v)
+    with_case(&session, doc, |c| {
+        *c = Case::from_ground_truth(c.text().clone(), &truth);
+        Ok(view(c))
+    })
 }
 
 /// Bật/tắt Giữ lại: Thực thể Giữ lại không bị che và không chiếm số Nhãn.
@@ -515,20 +522,15 @@ struct ExportProgress {
 }
 
 fn write_redacted_output(doc: DocId, regions: Vec<RedactionRegion>, output: PathBuf, app: AppHandle) -> CmdResult<()> {
-    let (document, plan) = {
-        let session = app.state::<Session>();
-        let s = session.0.lock().unwrap();
-        let open = s.open.get(&doc).ok_or(NO_DOCUMENT)?;
-        let plan = match &open.case {
-            Some(case) => case.redaction_plan(&regions),
-            None => RedactionPlan::from_regions(&regions),
-        };
-        (open.document.clone(), plan)
+    let tab = tab(&app.state::<Session>(), doc)?;
+    let plan = match &*tab.case.lock().unwrap() {
+        Some(case) => case.redaction_plan(&regions),
+        None => RedactionPlan::from_regions(&regions),
     };
     let progress = |done, total| {
         let _ = app.emit("export-progress", ExportProgress { doc, done, total });
     };
-    let out = app.state::<Engine>().redact_with_progress(&document, &plan, &progress).map_err(to_message)?;
+    let out = app.state::<Engine>().redact_with_progress(&tab.document, &plan, &progress).map_err(to_message)?;
     std::fs::write(output, out).map_err(to_message)
 }
 
@@ -543,8 +545,44 @@ fn vendored(app: &tauri::App, env: &str, dev: &str, bundled: &str) -> PathBuf {
     app.path().resource_dir().unwrap_or_default().join(bundled)
 }
 
+/// Id của mục "Thoát" trong menu macOS.
+#[cfg(target_os = "macos")]
+const QUIT_MENU_ID: &str = "thoat";
+
+/// Menu macOS như menu mặc định, trừ "Thoát" (Cmd+Q): mục mặc định thoát thẳng
+/// app, không qua sự kiện đóng cửa sổ; mục này đóng cửa sổ, để giao diện hỏi
+/// lại khi còn thay đổi chưa xuất.
+#[cfg(target_os = "macos")]
+fn macos_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let quit = MenuItemBuilder::with_id(QUIT_MENU_ID, "Thoát").accelerator("CmdOrCtrl+Q").build(app)?;
+    let app_menu = SubmenuBuilder::new(app, "Ẩn danh hồ sơ")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Sửa").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let window = SubmenuBuilder::new(app, "Cửa sổ").minimize().maximize().separator().close_window().build()?;
+    MenuBuilder::new(app).items(&[&app_menu, &edit, &window]).build()
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
+        if event.id() == QUIT_MENU_ID
+            && let Some(window) = app.get_webview_window("main")
+        {
+            let _ = window.close();
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(Engine::new(&vendored(app, "PDFIUM_LIB_DIR", "pdfium/lib", ""))?);

@@ -26,3 +26,11 @@ Thay cho ticket 06 cũ (Hồ sơ nhiều Tài liệu, file `.hoso`, Nhãn ghim, 
   7. Undo/Redo → ticket 17, Bảng đối chiếu → ticket 18; bỏ Nhãn ghim và sửa Nhãn hàng loạt.
   8. GLOSSARY: Hồ sơ là công việc Duyệt trên một Tài liệu.
   9. Điểm test: Engine nhận kiểu Tài liệu (test có sẵn chuyển sang), hàng đợi OCR.
+- 2026-11-22, review hai hướng. Đã sửa:
+  - "Xuất tất cả" lấy Vùng che vẽ tay và trạng thái OCR mới nhất lúc xuất từng tab (trước đó dùng bản lúc bấm nút: xuất thiếu Vùng che vừa vẽ mà vẫn coi là đã xuất);
+  - đóng tab đang OCR: Tài liệu kế tiếp chỉ chạy khi lượt bị huỷ đã dừng hẳn, hai lượt OCR không chạy chồng;
+  - mỗi tab một khoá riêng: Đề xuất, Lan truyền ở tab này không chặn tab khác dựng trang hay lưu kết quả OCR;
+  - backend nhận ra Tài liệu đã có tab theo đường dẫn thật, kể cả khi kéo thả trong lúc đang mở; chọn lại Tài liệu đã có tab thì luôn chuyển sang tab đó;
+  - macOS: Cmd+Q đi qua bước hỏi lại (mục "Thoát" mặc định thoát thẳng app, không qua sự kiện đóng cửa sổ);
+  - lời hỏi khi đóng tab nói rõ "chưa xuất (hay chưa lưu dữ liệu chuẩn)": lưu dữ liệu chuẩn cũng tính là đã lưu, như trước.
+- Chưa có test tự động cho phần nối hàng đợi với luồng OCR trong backend Tauri; hàng đợi và việc huỷ OCR của engine có test riêng. Cmd+Q, kéo thả, hỏi khi đóng: kiểm tra tay.

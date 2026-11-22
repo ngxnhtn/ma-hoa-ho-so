@@ -42,11 +42,11 @@ impl<Id: Copy + PartialEq> OcrQueue<Id> {
         self.start_next()
     }
 
-    /// Bỏ Tài liệu khỏi hàng (đóng tab); người gọi tự huỷ lượt OCR đang chạy
-    /// của nó. Trả về Tài liệu tiếp theo cần bắt đầu, nếu Tài liệu bị bỏ đang chạy.
-    pub fn remove(&mut self, id: Id) -> Option<Id> {
+    /// Bỏ Tài liệu khỏi hàng (đóng tab). Tài liệu đang chạy thì người gọi huỷ
+    /// lượt OCR của nó; nó vẫn giữ chỗ cho tới khi lượt đó dừng hẳn và gọi
+    /// [`OcrQueue::finish`], để hai lượt OCR không chạy chồng nhau.
+    pub fn remove(&mut self, id: Id) {
         self.waiting.retain(|w| *w != id);
-        self.finish(id)
     }
 
     pub fn view(&self) -> QueueView<Id> {
@@ -96,28 +96,41 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_waiting_document_drops_it_and_closing_the_running_one_starts_the_next() {
+    fn closing_a_waiting_document_drops_it_from_the_queue() {
         let mut q = OcrQueue::default();
-        for id in [1, 2, 3, 4] {
+        for id in [1, 2, 3] {
             q.push(id);
         }
 
-        assert_eq!(q.remove(3), None);
-        assert_eq!(view(&q), (Some(1), vec![2, 4]));
-        assert_eq!(q.remove(1), Some(2));
-        assert_eq!(view(&q), (Some(2), vec![4]));
+        q.remove(2);
+
+        assert_eq!(view(&q), (Some(1), vec![3]));
+        assert_eq!(q.finish(1), Some(3));
     }
 
     #[test]
-    fn a_cancelled_document_finishing_late_changes_nothing() {
+    fn closing_the_running_document_starts_the_next_only_once_its_ocr_has_stopped() {
+        let mut q = OcrQueue::default();
+        for id in [1, 2, 3] {
+            q.push(id);
+        }
+
+        // Lượt OCR bị huỷ vẫn làm nốt trang đang dở: chưa chạy Tài liệu 2, để
+        // hai lượt không tranh CPU.
+        q.remove(1);
+        assert_eq!(view(&q), (Some(1), vec![2, 3]));
+
+        assert_eq!(q.finish(1), Some(2));
+        assert_eq!(view(&q), (Some(2), vec![3]));
+    }
+
+    #[test]
+    fn a_document_that_is_not_running_finishing_changes_nothing() {
         let mut q = OcrQueue::default();
         q.push(1);
         q.push(2);
-        q.push(3);
-        q.remove(1);
 
-        // Luồng OCR của Tài liệu 1 dừng sau khi Tài liệu 2 đã chạy.
-        assert_eq!(q.finish(1), None);
-        assert_eq!(view(&q), (Some(2), vec![3]));
+        assert_eq!(q.finish(2), None);
+        assert_eq!(view(&q), (Some(1), vec![2]));
     }
 }

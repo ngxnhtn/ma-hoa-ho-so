@@ -76,8 +76,9 @@ pub struct RedactionRegion {
     pub rect: Rect,
 }
 
-/// Một PDF đã nạp: Tài liệu scan đầu vào, hoặc một Bản đã che khi kiểm tra rò
-/// rỉ. Nội dung file và thông tin các trang được đọc một lần khi nạp.
+/// Một Tài liệu PDF đã nạp: nội dung file và thông tin các trang, đọc một lần
+/// khi nạp. Khi kiểm tra Rò rỉ, Bản đã che cũng được nạp như một Tài liệu mới
+/// để dựng lại và OCR lại.
 #[derive(Debug, Clone)]
 pub struct Document {
     bytes: Vec<u8>,

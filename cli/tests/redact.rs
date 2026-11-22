@@ -26,7 +26,7 @@ fn cli_redact_writes_a_redacted_pdf_from_a_regions_file() {
 
     assert!(status.success());
     let engine = common::engine();
-    let img = engine.render_page(&engine.load(std::fs::read(&output).unwrap()).unwrap(), 0, 150.0).unwrap();
+    let img = engine.render_page(&common::load(&engine, &std::fs::read(&output).unwrap()), 0, 150.0).unwrap();
     assert!(common::mean_luma(&img, 150.0, common::BLANK) < 30.0);
     std::fs::remove_dir_all(&dir).ok();
 }

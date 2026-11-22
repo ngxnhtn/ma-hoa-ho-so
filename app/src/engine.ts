@@ -116,11 +116,14 @@ export type DocId = number;
 export interface OpenedDocument {
   doc: DocId;
   pages: PageInfo[];
+  /** Tài liệu đã có tab từ trước: `doc` là tab đó. */
+  already_open: boolean;
 }
 
 /**
- * Mở Tài liệu trong một tab mới và xếp vào hàng đợi OCR. `suggest`: các Loại
- * cần Đề xuất khi OCR xong; `null`: không Đề xuất.
+ * Mở Tài liệu trong một tab mới và xếp vào hàng đợi OCR (Tài liệu đã có tab
+ * thì trả về tab đó). `suggest`: các Loại cần Đề xuất khi OCR xong; `null`:
+ * không Đề xuất.
  */
 export const openDocument = (path: string, suggest: EntityType[] | null) =>
   invoke<OpenedDocument>("open_document", { path, suggest });
