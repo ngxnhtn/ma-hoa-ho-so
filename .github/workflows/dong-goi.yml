@@ -32,7 +32,7 @@ jobs:
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
       - name: Chạy test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
       - name: Cài gói JS
         working-directory: app
         run: pnpm install --frozen-lockfile
@@ -69,7 +69,7 @@ jobs:
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
       - name: Chạy test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
       - name: Cài gói JS
         working-directory: app
         run: pnpm install --frozen-lockfile
