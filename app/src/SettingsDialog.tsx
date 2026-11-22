@@ -1,7 +1,7 @@
 // Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
 // mở, và engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định
 // Người và Khu vực, có Tự đề xuất, Tesseract.
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo } from "./engine";
 
@@ -60,11 +60,34 @@ interface Props {
 }
 
 export function SettingsDialog(p: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [p]);
+
+  // Mở hộp thoại: đưa con trỏ bàn phím vào trong; đóng: trả về chỗ cũ.
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  /** Tab, Shift+Tab đi vòng trong hộp thoại, không ra Tài liệu phía sau. */
+  function trapFocus(e: React.KeyboardEvent) {
+    if (e.key !== "Tab" || !ref.current) return;
+    const items = [...ref.current.querySelectorAll<HTMLElement>("button, input, select")].filter((el) => !el.matches(":disabled"));
+    const [first, last] = [items[0], items[items.length - 1]];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   const choosable = p.entityTypes.filter((t) => !NEVER_SUGGESTED.includes(t.id));
   const toggle = (id: EntityType, on: boolean) =>
@@ -72,7 +95,15 @@ export function SettingsDialog(p: Props) {
 
   return (
     <div className="overlay" onClick={p.onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Cài đặt" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="dialog"
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Cài đặt"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={trapFocus}
+      >
         <div className="dialog-header">
           <h2>Cài đặt</h2>
           <button className="btn btn-ghost btn-icon" onClick={p.onClose} aria-label="Đóng">
@@ -119,7 +150,7 @@ export function SettingsDialog(p: Props) {
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {p.ocrEngines.map((e) => (
-                <label key={e.id} className="check" style={{ color: e.unavailable ? "var(--text-faint)" : undefined }} title={e.unavailable ?? undefined}>
+                <label key={e.id} className={`check${e.unavailable ? " faint" : ""}`} title={e.unavailable ?? undefined}>
                   <input
                     type="radio"
                     name="engine-ocr"

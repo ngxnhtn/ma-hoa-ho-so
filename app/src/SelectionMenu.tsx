@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
-import { TYPE_COLOR } from "./EntityList";
+import { TYPE_COLOR } from "./entityTypeColors";
 import type {
   EntityId,
   EntityMatch,
@@ -110,16 +110,14 @@ export function SelectionMenu(p: Props) {
 
       {p.entities.length > 0 && (
         <div>
-          <div className="menu-label" style={{ padding: "0 2px 4px" }}>
-            Thêm vào
-          </div>
+          <div className="menu-label">Thêm vào</div>
           <input
             className="field"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Lọc Thực thể (không dấu, viết tắt được)…"
             title="Khớp Nhãn hoặc Giá trị gốc: không dấu, sai một ký tự, đầu từ (ng v hung), chữ cái đầu (nvh)"
-            style={{ width: "100%", height: 28, marginBottom: 4 }}
+            style={{ width: "100%", marginBottom: 4 }}
           />
           {typed && found.key === key && listed.length === 0 && <p className="hint" style={{ padding: "4px" }}>Không có Thực thể nào khớp</p>}
           {listed.map((e) => (
@@ -133,9 +131,7 @@ export function SelectionMenu(p: Props) {
       )}
 
       <div>
-        <div className="menu-label" style={{ padding: "0 2px 4px" }}>
-          Thực thể mới
-        </div>
+        <div className="menu-label">Thực thể mới</div>
         <div className="actions" style={{ gap: 4 }}>
           {p.entityTypes.map((t) => (
             <button
@@ -164,7 +160,7 @@ export function SelectionMenu(p: Props) {
       <div className="menu-sep" />
       <button className="menu-item" onClick={() => setCustom((c) => !c)} aria-expanded={custom}>
         <SlidersHorizontal size={16} />
-        Tuỳ chỉnh (Nhãn riêng, Giá trị gốc)…
+        Tuỳ chỉnh (Nhãn tuỳ chỉnh, Giá trị gốc)…
       </button>
       {custom && (
         <TargetPicker

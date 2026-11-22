@@ -49,13 +49,13 @@ export function TargetPicker(p: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div className="segmented" role="tablist" aria-label="Gắn vào">
-        <button role="tab" aria-selected={kind === "new"} onClick={() => setKind("new")}>
+      <div className="segmented" role="radiogroup" aria-label="Gắn vào">
+        <button role="radio" aria-checked={kind === "new"} onClick={() => setKind("new")}>
           Thực thể mới
         </button>
         <button
-          role="tab"
-          aria-selected={kind === "existing"}
+          role="radio"
+          aria-checked={kind === "existing"}
           disabled={p.entities.length === 0}
           onClick={() => setKind("existing")}
         >

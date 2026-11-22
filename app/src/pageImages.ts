@@ -10,7 +10,8 @@ export class PageImages {
 
   constructor(
     private readonly doc: DocId,
-    private readonly dpi: number,
+    /** Độ phân giải các ảnh trong bộ nhớ này. */
+    readonly dpi: number,
     /** Số trang giữ tối đa; bỏ trang xa trang đang xem nhất khi vượt. */
     private readonly limit = 40,
   ) {}

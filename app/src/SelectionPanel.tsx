@@ -23,7 +23,7 @@ export function SelectionPanel(p: Props) {
       <section className="card selection-card" aria-label="Vùng che vẽ tay đang chọn">
         <div className="card-title">
           <SquareDashed size={14} />
-          Vùng che vẽ tay
+          Đang chọn · Vùng che vẽ tay
         </div>
         <p className="hint" style={{ marginBottom: 8 }}>
           Gắn vào Thực thể để có Nhãn. Không gắn thì vẫn bị che, chỉ là không có Nhãn.
@@ -56,7 +56,7 @@ export function SelectionPanel(p: Props) {
       <section className="card selection-card" aria-label="Lần nhắc đang chọn">
         <div className="card-title">
           <MousePointer2 size={14} />
-          Lần nhắc {at.index + 1}/{e.mention_count}
+          Đang chọn · Lần nhắc {at.index + 1}/{e.mention_count}
         </div>
         <div style={{ marginBottom: 8 }}>
           <b>{e.label ?? "Giữ lại"}</b> <span className="muted">· {e.value}</span>

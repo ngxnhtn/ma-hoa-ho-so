@@ -24,7 +24,7 @@ import { PageCanvas } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
-import { GroundTruthMenuItems } from "./GroundTruthPanel";
+import { GroundTruthMenuItems } from "./GroundTruthMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
@@ -64,12 +64,23 @@ import {
   type SearchResult,
 } from "./engine";
 
-/** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
-const VIEW_DPI = 144;
-/** Các mức zoom (điểm ảnh màn hình trên một điểm PDF); "fit": vừa bề ngang khung. */
-const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-/** Lề quanh trang trong khung xem (khớp `.canvas-area` padding). */
-const PAGE_MARGIN_PX = 48;
+/** Các mức zoom (điểm ảnh màn hình trên một điểm PDF, 1 = 100%); ngoài ra có "vừa khung". */
+const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+/**
+ * Độ phân giải dựng ảnh trang để hiển thị nét ở mức zoom `scale` trên màn hình
+ * này: đủ điểm ảnh thiết bị cho mỗi điểm PDF, làm tròn lên theo bậc 72 dpi (để
+ * không dựng lại sau mỗi lần cửa sổ đổi cỡ), trong khoảng 144–288 dpi. Bản đã
+ * che luôn xuất ở độ phân giải gốc.
+ */
+function viewDpi(scale: number): number {
+  const pxPerPt = Math.ceil(scale * window.devicePixelRatio - 0.05);
+  return Math.min(Math.max(pxPerPt, 2), 4) * 72;
+}
+
+const IS_MAC = /Mac/.test(navigator.userAgent);
+/** Phím bổ trợ trong gợi ý phím tắt, theo hệ điều hành. */
+const MOD_KEY = IS_MAC ? "⌘" : "Ctrl+";
+const SHIFT_KEY = IS_MAC ? "⇧" : "Shift";
 
 const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual_regions: [], can_undo: false, can_redo: false };
 
@@ -89,7 +100,7 @@ interface Props {
   suggestTypes: EntityType[];
   /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
   onChanged(doc: DocId): void;
-  /** Vừa lưu dữ liệu chuẩn. */
+  /** Vừa lưu Dữ liệu chuẩn. */
   onSaved(doc: DocId): void;
   /** Đang xuất (tab nào cũng được): chỉ xuất một Tài liệu một lúc. */
   exporting: boolean;
@@ -109,8 +120,13 @@ export function DocumentView(p: Props) {
   /** Công cụ "Vẽ Vùng che" (như giữ Shift); tắt: bôi đen chữ. */
   const [drawMode, setDrawMode] = useState(false);
   const [sideTab, setSideTab] = useState<"entities" | "search">("entities");
+  /** Tiền tố id riêng của tab này (nhiều tab cùng mở). */
+  const sideId = `doc-${doc}-side`;
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const images = useRef(new PageImages(doc, VIEW_DPI));
+  /** Ảnh trang đã dựng, theo độ phân giải hiện tại (đổi zoom thì thay bộ mới). */
+  const images = useRef<PageImages | null>(null);
+  /** Trang của ảnh đang hiện: đổi độ phân giải thì giữ ảnh cũ tới khi có ảnh mới. */
+  const shownPage = useRef<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedMention, setSelectedMention] = useState<MentionRef | null>(null);
   /** Thực thể đang mở trong danh sách: tô sáng mọi Vùng che của nó. */
@@ -175,33 +191,50 @@ export function DocumentView(p: Props) {
     };
   }, [p.ocr.state, doc, setCase]);
 
+  const info = pages[page];
+  // Vừa khung: `areaWidth` đã trừ lề của khung xem (kích thước phần nội dung).
+  const fitScale = info && areaWidth > 0 ? Math.max(ZOOM_STEPS[0], (areaWidth - 2) / info.width_pt) : 1;
+  /** Điểm ảnh màn hình trên một điểm PDF. */
+  const scale = zoom === "fit" ? fitScale : zoom;
+  const renderDpi = viewDpi(scale);
+
   useEffect(() => {
-    const cache = images.current;
     // Tab ẩn: bỏ ảnh trang khỏi bộ nhớ, dựng lại khi quay về.
     if (!p.active) {
-      cache.clear();
+      images.current?.clear();
+      images.current = null;
+      shownPage.current = null;
       return setImageUrl(null);
     }
+    if (images.current?.dpi !== renderDpi) {
+      images.current?.clear();
+      images.current = new PageImages(doc, renderDpi);
+    }
+    const cache = images.current;
     const neighbours = [page + 1, page - 1].filter((n) => n >= 0 && n < pages.length);
     const ready = cache.peek(page);
     if (ready) {
       setImageUrl(ready);
+      shownPage.current = page;
       cache.prefetch(neighbours);
       return;
     }
-    setImageUrl(null);
+    // Sang trang khác: bỏ ảnh cũ; chỉ đổi độ phân giải: giữ ảnh cũ tới khi có ảnh mới.
+    if (shownPage.current !== page) setImageUrl(null);
     let cancelled = false;
     cache
       .get(page)
       .then((u) => {
-        if (!cancelled) setImageUrl(u);
+        if (cancelled) return;
+        setImageUrl(u);
+        shownPage.current = page;
         cache.prefetch(neighbours);
       })
       .catch((e) => setStatus(`Lỗi hiển thị trang: ${e}`));
     return () => {
       cancelled = true;
     };
-  }, [p.active, pages, page]);
+  }, [p.active, pages, page, renderDpi, doc]);
 
   // Lật trang thì đóng menu bôi đen (đoạn chữ đã chọn thuộc trang cũ).
   useEffect(() => setMenu(null), [page]);
@@ -269,6 +302,8 @@ export function DocumentView(p: Props) {
   useEffect(() => {
     if (!p.active) return;
     const onKey = (e: KeyboardEvent) => {
+      // Menu, hộp thoại hay menu bôi đen đang mở: phím (kể cả Esc) là của chúng.
+      if (document.querySelector(".menu, .dialog, .popover")) return;
       // Trong ô gõ chữ, Cmd/Ctrl+Z là Hoàn tác chữ vừa gõ của ô đó.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
         e.preventDefault();
@@ -277,6 +312,8 @@ export function DocumentView(p: Props) {
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      // Phím mũi tên trong thanh tab, nhóm thẻ, nhóm chọn: không lật trang.
+      if (e.target instanceof Element && e.target.closest('.doc-tabs, [role="tablist"], [role="radiogroup"]')) return;
       if (e.key === "Escape") setDrawMode(false);
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
       if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
@@ -346,10 +383,6 @@ export function DocumentView(p: Props) {
     setCase(await removeMention(doc, selectedMention));
   }
 
-  const info = pages[page];
-  const fitScale = info && areaWidth > 0 ? Math.max(0.25, (areaWidth - PAGE_MARGIN_PX) / info.width_pt) : 1;
-  /** Điểm ảnh màn hình trên một điểm PDF. */
-  const scale = zoom === "fit" ? fitScale : zoom;
   const zoomBy = (direction: 1 | -1) =>
     setZoom(
       direction > 0
@@ -363,7 +396,9 @@ export function DocumentView(p: Props) {
     .filter((t) => p.suggestTypes.includes(t.id))
     .map((t) => t.name)
     .join(", ");
-  const drawing = drawMode || shiftHeld;
+  /** Lớp chữ bôi đen được chỉ có khi OCR xong; trước đó (hay khi OCR thất bại) chỉ vẽ Vùng che được. */
+  const textReady = ocrDone;
+  const drawing = drawMode || shiftHeld || !textReady;
   const activeEntities = caseState.entities.filter((e) => !e.kept).length;
 
   return (
@@ -383,7 +418,14 @@ export function DocumentView(p: Props) {
             className="btn btn-ghost"
             aria-pressed={!drawing}
             onClick={() => setDrawMode(false)}
-            title="Bôi chữ: bôi đen chữ trên trang để che"
+            disabled={!textReady}
+            title={
+              textReady
+                ? "Bôi chữ: bôi đen chữ trên trang để che"
+                : p.ocr.state === "failed"
+                  ? "OCR thất bại: chỉ vẽ Vùng che bằng tay được"
+                  : "Chờ OCR xong để bôi đen chữ (trong lúc chờ vẫn vẽ Vùng che được)"
+            }
             aria-label="Bôi chữ"
           >
             <TextCursor size={16} />
@@ -547,19 +589,37 @@ export function DocumentView(p: Props) {
             onRemoveMention={removeSelectedMention}
           />
           <div className="sidebar-tabs">
-            <div className="segmented" role="tablist">
-              <button role="tab" aria-selected={sideTab === "entities"} onClick={() => setSideTab("entities")}>
+            <div className="segmented" role="tablist" aria-label="Cột Duyệt">
+              <button
+                role="tab"
+                id={`${sideId}-entities-tab`}
+                aria-controls={`${sideId}-entities`}
+                aria-selected={sideTab === "entities"}
+                onClick={() => setSideTab("entities")}
+              >
                 <Tags size={15} />
                 Thực thể
                 {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
               </button>
-              <button role="tab" aria-selected={sideTab === "search"} onClick={() => setSideTab("search")}>
+              <button
+                role="tab"
+                id={`${sideId}-search-tab`}
+                aria-controls={`${sideId}-search`}
+                aria-selected={sideTab === "search"}
+                onClick={() => setSideTab("search")}
+              >
                 <Search size={15} />
                 Tìm để che
               </button>
             </div>
           </div>
-          <div className="sidebar-body" hidden={sideTab !== "entities"}>
+          <div
+            className="sidebar-body"
+            role="tabpanel"
+            id={`${sideId}-entities`}
+            aria-labelledby={`${sideId}-entities-tab`}
+            hidden={sideTab !== "entities"}
+          >
             <EntityList
               entityTypes={p.types}
               entities={caseState.entities}
@@ -582,7 +642,13 @@ export function DocumentView(p: Props) {
               onReviewed={async (at) => setCase(await markReviewed(doc, at))}
             />
           </div>
-          <div className="sidebar-body" hidden={sideTab !== "search"}>
+          <div
+            className="sidebar-body"
+            role="tabpanel"
+            id={`${sideId}-search`}
+            aria-labelledby={`${sideId}-search-tab`}
+            hidden={sideTab !== "search"}
+          >
             <SearchPanel
               caseReady={ocrDone}
               entityTypes={p.types}
@@ -622,14 +688,11 @@ export function DocumentView(p: Props) {
             <progress value={p.exportProgress.done} max={Math.max(p.exportProgress.total, 1)} />
           </span>
         )}
-        {ocrDone && (
-          <span>
-            {activeEntities} Thực thể bị che
-            {regions.length > 0 && ` · ${regions.length} Vùng che vẽ tay chưa gắn`}
-          </span>
-        )}
+        {ocrDone && <span>{activeEntities} Thực thể bị che</span>}
+        {regions.length > 0 && <span>{regions.length} Vùng che vẽ tay chưa gắn</span>}
         <span className="statusbar-hints">
-          Bôi đen chữ để che · <span className="kbd">⇧</span> kéo để vẽ · <span className="kbd">⌘Z</span> hoàn tác
+          Bôi đen chữ để che · <span className="kbd">{SHIFT_KEY}</span> kéo để vẽ · <span className="kbd">{MOD_KEY}Z</span>{" "}
+          hoàn tác
         </span>
       </footer>
     </div>

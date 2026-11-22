@@ -2,24 +2,11 @@
 // lên đầu). Mỗi dòng: chấm màu Loại, Nhãn, Giá trị gốc, số Lần nhắc; rê chuột
 // hiện Giữ lại, Sửa (Loại, Tên loại, Nhãn tuỳ chỉnh), Xoá. Bấm vào một Thực thể
 // để mở các Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác nhận, tách, gộp.
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check, Eye, EyeOff, Pencil, Scissors, Sparkles, Tags, Trash2, TriangleAlert } from "lucide-react";
 import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
+import { TYPE_COLOR } from "./entityTypeColors";
 
-/** Màu chấm của mỗi Loại thực thể (biến màu trong styles.css). */
-export const TYPE_COLOR: Record<EntityType, string> = {
-  Person: "var(--t-person)",
-  Address: "var(--t-address)",
-  IdNumber: "var(--t-id)",
-  DocumentNumber: "var(--t-docnum)",
-  BirthDate: "var(--t-birth)",
-  Contact: "var(--t-contact)",
-  LicensePlate: "var(--t-plate)",
-  BankAccount: "var(--t-bank)",
-  Organization: "var(--t-org)",
-  Jurisdiction: "var(--t-juris)",
-  Other: "var(--t-other)",
-};
 
 interface Props {
   entityTypes: EntityTypeInfo[];
@@ -170,37 +157,36 @@ function EntityRow({
   };
   return (
     <li>
-      <div
-        className={`entity-row${e.kept ? " kept" : ""}`}
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={toggle}
-        onKeyDown={(ev) => ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), toggle())}
-        title={open ? "Đóng" : "Xem các Lần nhắc (tô sáng trên trang)"}
-      >
-        <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
-        <span className={`entity-label${e.custom_label ? " custom" : ""}`} title={e.custom_label ? "Nhãn tuỳ chỉnh" : undefined}>
-          {e.label ?? "Giữ lại"}
-        </span>
-        <span className="entity-value" title={e.value}>
-          {e.value}
-        </span>
-        {e.suggested && (
-          <span title="Từ Đề xuất của nhận diện tự động, hãy soát lại" style={{ display: "flex", color: "var(--text-faint)" }}>
-            <Sparkles size={12} />
+      <div className={`entity-row${e.kept ? " kept" : ""}${open ? " open" : ""}`}>
+        <button
+          className="entity-main"
+          aria-expanded={open}
+          onClick={toggle}
+          title={open ? "Đóng" : "Xem các Lần nhắc (tô sáng trên trang)"}
+        >
+          <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
+          <span className={`entity-label${e.custom_label ? " custom" : ""}`} title={e.custom_label ? "Nhãn tuỳ chỉnh" : undefined}>
+            {e.label ?? "Giữ lại"}
           </span>
-        )}
-        {e.needs_review > 0 && (
-          <span className="badge badge-warn" title={`${e.needs_review} Lần nhắc Cần duyệt`}>
-            <TriangleAlert size={11} />
-            {e.needs_review}
+          <span className="entity-value" title={e.value}>
+            {e.value}
           </span>
-        )}
-        <span className="entity-count" title={`${e.mention_count} Lần nhắc`}>
-          {e.mention_count}
-        </span>
-        <span className="row-actions" onClick={(ev) => ev.stopPropagation()}>
+          {e.suggested && (
+            <span className="faint" title="Từ Đề xuất của nhận diện tự động, hãy soát lại" style={{ display: "flex" }}>
+              <Sparkles size={12} />
+            </span>
+          )}
+          {e.needs_review > 0 && (
+            <span className="badge badge-warn" title={`${e.needs_review} Lần nhắc Cần duyệt`}>
+              <TriangleAlert size={11} />
+              {e.needs_review}
+            </span>
+          )}
+          <span className="entity-count" title={`${e.mention_count} Lần nhắc`}>
+            {e.mention_count}
+          </span>
+        </button>
+        <span className="row-actions">
           <button
             className="btn btn-ghost btn-icon btn-sm"
             aria-pressed={e.kept}
@@ -257,6 +243,7 @@ function EntityEditor({
   onChange(edit: Editing | null): void;
   onSave(): Promise<void>;
 }) {
+  const id = useId();
   const keys = (ev: React.KeyboardEvent) => {
     if (ev.key === "Enter") void onSave();
     if (ev.key === "Escape") onChange(null);
@@ -264,9 +251,9 @@ function EntityEditor({
   return (
     <div className="entity-panel">
       <div className="form-grid">
-        <label htmlFor="edit-type">Loại</label>
+        <label htmlFor={`${id}-type`}>Loại</label>
         <select
-          id="edit-type"
+          id={`${id}-type`}
           className="field"
           autoFocus
           value={edit.entityType}
@@ -281,9 +268,9 @@ function EntityEditor({
         </select>
         {edit.entityType === "Other" && (
           <>
-            <label htmlFor="edit-category">Tên loại</label>
+            <label htmlFor={`${id}-category`}>Tên loại</label>
             <input
-              id="edit-category"
+              id={`${id}-category`}
               className="field"
               value={edit.category}
               onChange={(ev) => onChange({ ...edit, category: ev.target.value })}
@@ -292,9 +279,9 @@ function EntityEditor({
             />
           </>
         )}
-        <label htmlFor="edit-label">Nhãn</label>
+        <label htmlFor={`${id}-label`}>Nhãn</label>
         <input
-          id="edit-label"
+          id={`${id}-label`}
           className="field"
           value={edit.label}
           onChange={(ev) => onChange({ ...edit, label: ev.target.value })}
@@ -380,8 +367,8 @@ function EntityDetail({ entity: e, p, run }: { entity: EntityView; p: Props; run
           Tách {chosen.length > 0 ? `${chosen.length} Lần nhắc` : ""}
         </button>
         <select
-          className="field"
-          style={{ height: "var(--control-h-sm)", flex: 1, fontSize: "var(--text-sm)" }}
+          className="field field-sm"
+          style={{ flex: 1 }}
           value=""
           disabled={others.length === 0}
           onChange={(ev) => void run(() => p.onMerge(e.id, Number(ev.target.value)))}

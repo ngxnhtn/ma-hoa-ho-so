@@ -81,8 +81,8 @@ function words(page: number): WordView[] {
   return out;
 }
 
-/** Khung của mọi lần xuất hiện cụm `value` trên các trang (mỗi lần một khung). */
-function occurrences(value: string): { page: number; rect: Rect }[] {
+/** Khung của mọi chỗ có cụm `value` trên các trang (mỗi chỗ một khung). */
+function phraseBoxes(value: string): { page: number; rect: Rect }[] {
   const needle = value.split(" ");
   const out: { page: number; rect: Rect }[] = [];
   PAGE_LINES.forEach((_, page) => {
@@ -152,7 +152,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
   for (const e of ENTITIES.filter((e) => !doc.removed.has(e.id))) {
-    const found = occurrences(e.value);
+    const found = phraseBoxes(e.value);
     // Một Lần nhắc Cần duyệt, như Lan truyền gắn cờ khi không chắc.
     const mentions = found.map((f, i) => ({ text: e.value, page: f.page, needs_review: e.id === 1 && i === 1 }));
     const kept = e.kept || doc.kept.has(e.id);
@@ -264,7 +264,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "search": {
       const q = String(args.query);
-      return occurrences(q).map((o) => ({
+      return phraseBoxes(q).map((o) => ({
         mention: { text: q, spans: [], regions: [{ page: o.page, ...o.rect }] },
         taken_by: ENTITIES.find((e) => e.value === q)?.id ?? null,
       }));

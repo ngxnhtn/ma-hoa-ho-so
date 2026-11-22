@@ -141,7 +141,7 @@ export function SearchPanel(p: Props) {
           </div>
           <ul className="list card" style={{ maxHeight: 260, overflow: "auto", padding: 4 }}>
             {results.map((r, i) => (
-              <li key={i} className="mention-row" style={{ color: r.taken_by === null ? undefined : "var(--text-faint)" }}>
+              <li key={i} className={`mention-row${r.taken_by === null ? "" : " faint"}`}>
                 <input
                   type="checkbox"
                   checked={chosen.has(i)}
@@ -164,7 +164,7 @@ export function SearchPanel(p: Props) {
               </li>
             ))}
           </ul>
-          <div className="card" style={{ background: "var(--surface-muted)" }}>
+          <div className="card card-muted">
             <TargetPicker
               entityTypes={p.entityTypes}
               entities={p.entities}

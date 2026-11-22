@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CircleCheck, CircleX, Clock, FileText, FolderDown, FolderOpen, Info, LoaderCircle, Plus, Settings, X } from "lucide-react";
+import { FileText, FolderDown, FolderOpen, Info, Plus, Settings, X } from "lucide-react";
 import { DocumentView } from "./DocumentView";
-import { ocrFinished, type Ocr } from "./OcrBanner";
+import { OcrStateIcon, ocrFinished, type Ocr } from "./OcrBanner";
 import {
   SettingsDialog,
   loadOcrEngine,
@@ -66,7 +66,7 @@ export function App() {
   const [ocrByDoc, setOcrByDoc] = useState<Record<DocId, Ocr>>({});
   const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
   const [startedAt, setStartedAt] = useState<Record<DocId, number>>({});
-  /** Có thay đổi chưa xuất Bản đã che (hay lưu dữ liệu chuẩn). */
+  /** Có thay đổi chưa xuất Bản đã che (hay lưu Dữ liệu chuẩn). */
   const [dirty, setDirty] = useState<Record<DocId, boolean>>({});
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -200,7 +200,7 @@ export function App() {
 
   async function closeTab(t: Tab) {
     if (dirty[t.doc]) {
-      const go = await ask(`"${t.name}" còn thay đổi chưa xuất (hay chưa lưu dữ liệu chuẩn). Đóng tab và bỏ các thay đổi?`, {
+      const go = await ask(`"${t.name}" còn thay đổi chưa xuất (hay chưa lưu Dữ liệu chuẩn). Đóng tab và bỏ các thay đổi?`, {
         title: "Đóng tab",
         kind: "warning",
       });
@@ -303,7 +303,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="doc-tabs" role="tablist" aria-label="Tài liệu đang mở">
+        <nav className="doc-tabs" aria-label="Tài liệu đang mở">
           {tabs.map((t) => (
             <TabButton
               key={t.doc}
@@ -324,19 +324,17 @@ export function App() {
           >
             <Plus size={18} />
           </button>
-        </div>
+        </nav>
         <div className="topbar-actions">
-          {tabs.length > 1 && (
-            <button
-              className="btn btn-ghost"
-              onClick={() => void exportAll()}
-              disabled={busy}
-              title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
-            >
-              <FolderDown size={16} />
-              <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
-            </button>
-          )}
+          <button
+            className="btn btn-ghost"
+            onClick={() => void exportAll()}
+            disabled={tabs.length === 0 || busy}
+            title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
+          >
+            <FolderDown size={16} />
+            <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
+          </button>
           <button
             className="btn btn-ghost btn-icon"
             onClick={() => setSettingsOpen(true)}
@@ -413,7 +411,7 @@ function Welcome(p: { onOpen(): void; autoSuggest: boolean; onAutoSuggestChange(
         <h1>Mở bản án, cáo trạng để che thông tin cá nhân</h1>
         <p className="muted">Kéo thả Tài liệu PDF scan vào đây, hoặc chọn từ máy. Mở được nhiều Tài liệu cùng lúc.</p>
         <div className="actions" style={{ justifyContent: "center", marginTop: 20, gap: 16 }}>
-          <button className="btn btn-primary" style={{ height: 36, padding: "0 16px" }} onClick={p.onOpen}>
+          <button className="btn btn-primary btn-lg" onClick={p.onOpen}>
             <FolderOpen size={16} />
             Mở Tài liệu PDF…
           </button>
@@ -451,25 +449,20 @@ function TabButton(p: {
   onClose(): void;
 }) {
   return (
-    <div
-      className="doc-tab"
-      role="tab"
-      aria-selected={p.active}
-      tabIndex={0}
-      onClick={p.onSelect}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && p.onSelect()}
-      onAuxClick={(e) => e.button === 1 && p.onClose()}
-      title={p.tab.path}
-    >
-      <OcrBadge ocr={p.ocr} />
-      <span className="doc-tab-name">{p.tab.name}</span>
-      {p.dirty && <span className="dirty-dot" title="Có thay đổi chưa xuất" />}
+    <div className={`doc-tab${p.active ? " active" : ""}`} onAuxClick={(e) => e.button === 1 && p.onClose()}>
+      <button
+        className="doc-tab-main"
+        onClick={p.onSelect}
+        aria-current={p.active ? "page" : undefined}
+        title={p.tab.path}
+      >
+        <OcrBadge ocr={p.ocr} />
+        <span className="doc-tab-name">{p.tab.name}</span>
+        {p.dirty && <span className="dirty-dot" title="Có thay đổi chưa xuất" aria-label="có thay đổi chưa xuất" />}
+      </button>
       <button
         className="btn btn-ghost btn-icon btn-sm tab-close"
-        onClick={(e) => {
-          e.stopPropagation();
-          p.onClose();
-        }}
+        onClick={p.onClose}
         aria-label={`Đóng ${p.tab.name}`}
         title="Đóng tab"
       >
@@ -479,36 +472,21 @@ function TabButton(p: {
   );
 }
 
+/** Trạng thái OCR trên tab: icon, kèm thứ tự chờ hoặc số trang đã xong. */
 function OcrBadge({ ocr }: { ocr: Ocr }) {
-  switch (ocr.state) {
-    case "queued":
-      return (
-        <span className="faint" title={ocr.position > 0 ? `Đang chờ OCR (thứ ${ocr.position})` : "Đang chờ OCR"}>
-          <Clock size={14} />
-        </span>
-      );
-    case "running":
-      return (
-        <span title={`Đang OCR ${ocr.done}/${ocr.total} trang`} style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--accent)" }}>
-          <LoaderCircle size={14} className="spin" />
-          <span style={{ fontSize: "var(--text-xs)", fontVariantNumeric: "tabular-nums" }}>
-            {ocr.done}/{ocr.total}
-          </span>
-        </span>
-      );
-    case "done":
-      return (
-        <span title="OCR xong" style={{ color: "var(--success)", display: "flex" }}>
-          <CircleCheck size={14} />
-        </span>
-      );
-    case "failed":
-      return (
-        <span title={`OCR thất bại: ${ocr.error}`} style={{ color: "var(--danger)", display: "flex" }}>
-          <CircleX size={14} />
-        </span>
-      );
-    default:
-      return null;
-  }
+  const title = {
+    idle: "",
+    queued: ocr.state === "queued" && ocr.position > 0 ? `Đang chờ OCR (thứ ${ocr.position})` : "Đang chờ OCR",
+    running: ocr.state === "running" ? `Đang OCR ${ocr.done}/${ocr.total} trang` : "",
+    done: "OCR xong",
+    failed: ocr.state === "failed" ? `OCR thất bại: ${ocr.error}` : "",
+  }[ocr.state];
+  if (ocr.state === "idle") return null;
+  return (
+    <span className={`ocr-badge ocr-${ocr.state}`} title={title}>
+      <OcrStateIcon ocr={ocr} size={14} />
+      {ocr.state === "queued" && ocr.position > 0 && ocr.position}
+      {ocr.state === "running" && `${ocr.done}/${ocr.total}`}
+    </span>
+  );
 }

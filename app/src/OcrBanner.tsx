@@ -15,6 +15,22 @@ export type Ocr =
 /** OCR đã kết thúc (xong hoặc thất bại): không còn chờ hay chạy. */
 export const ocrFinished = (ocr: Ocr | undefined) => ocr?.state === "done" || ocr?.state === "failed";
 
+/** Icon của trạng thái OCR, dùng chung cho tab và thanh báo. */
+export function OcrStateIcon({ ocr, size = 16 }: { ocr: Ocr; size?: number }) {
+  switch (ocr.state) {
+    case "queued":
+      return <Clock size={size} />;
+    case "running":
+      return <LoaderCircle size={size} className="spin" />;
+    case "done":
+      return <CircleCheck size={size} />;
+    case "failed":
+      return <CircleX size={size} />;
+    default:
+      return null;
+  }
+}
+
 interface Props {
   ocr: Ocr;
   pages: number;
@@ -48,8 +64,8 @@ export function OcrBanner(p: Props) {
   if (p.ocr.state === "queued") {
     const { position } = p.ocr;
     return (
-      <div className="banner" role="status" style={{ background: "var(--surface-muted)", color: "var(--text-muted)" }}>
-        <Clock size={16} />
+      <div className="banner banner-muted" role="status">
+        <OcrStateIcon ocr={p.ocr} />
         <div className="banner-body">
           <strong>Đang chờ OCR{position > 0 ? `: thứ ${position} trong hàng` : "…"}</strong>
           <div className="banner-sub">Tài liệu khác đang được OCR; tab này tự chạy khi tới lượt. Trong lúc chờ vẫn xem và lật trang được.</div>
@@ -62,7 +78,7 @@ export function OcrBanner(p: Props) {
     const ocrDone = done >= total;
     return (
       <div className="banner banner-info" role="status">
-        <LoaderCircle size={16} className="spin" />
+        <OcrStateIcon ocr={p.ocr} />
         <div className="banner-body">
           <strong>
             {ocrDone
@@ -83,7 +99,7 @@ export function OcrBanner(p: Props) {
   if (p.ocr.state === "failed") {
     return (
       <div className="banner banner-danger" role="alert">
-        <CircleX size={16} />
+        <OcrStateIcon ocr={p.ocr} />
         <div className="banner-body">
           <strong>OCR thất bại:</strong> {p.ocr.error}
           <div className="banner-sub">Vẫn vẽ Vùng che bằng tay và xuất được, nhưng Bản đã che sẽ không có lớp chữ.</div>
@@ -94,7 +110,7 @@ export function OcrBanner(p: Props) {
   if (finished) {
     return (
       <div className="banner banner-success" role="status">
-        <CircleCheck size={16} />
+        <OcrStateIcon ocr={p.ocr} />
         <span className="banner-body">
           <strong>Đã OCR xong {p.pages} trang.</strong>{" "}
           {p.withSuggestions
