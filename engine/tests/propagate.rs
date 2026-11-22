@@ -268,3 +268,18 @@ fn a_compass_direction_is_not_a_given_name() {
 
     assert_eq!(mentions_of(&case, nam), ["Lê Văn Nam", "Nam"]);
 }
+
+#[test]
+fn a_case_marked_by_hand_propagates_new_entities_only_once_it_has_taken_suggestions() {
+    // Đánh dấu Dữ liệu chuẩn: mọi Lần nhắc phải do người đánh dấu chọn.
+    let mut case = case(&["Ngày đó Nguyễn Văn Hùng đi chợ.", "Hùng bỏ chạy.", "Lúc đó Trần Thị Mai đứng xem.", "Mai la lên."]);
+    let hung = add_first(&mut case, "Nguyễn Văn Hùng", Person);
+    case.propagate_if_suggested();
+    assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng"]);
+
+    case.suggest_and_propagate();
+    let mai = add_first(&mut case, "Trần Thị Mai", Person);
+    case.propagate_if_suggested();
+
+    assert_eq!(mentions_of(&case, mai), ["Trần Thị Mai", "Mai"]);
+}

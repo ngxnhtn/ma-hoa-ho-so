@@ -14,6 +14,15 @@ struct Claim {
 }
 
 impl Case {
+    /// Sau khi người dùng tạo Thực thể mới: Lan truyền nếu Hồ sơ đã nhận Đề
+    /// xuất. Hồ sơ đánh dấu tay hoàn toàn (Dữ liệu chuẩn) thì không, để mọi
+    /// Lần nhắc đều do người đánh dấu chọn.
+    pub fn propagate_if_suggested(&mut self) {
+        if self.took_suggestions {
+            self.propagate();
+        }
+    }
+
     /// Tìm mọi Lần nhắc khác của các Thực thể đã có và gắn vào chúng. Chỗ đã
     /// thuộc một Thực thể thì bỏ qua.
     pub fn propagate(&mut self) {

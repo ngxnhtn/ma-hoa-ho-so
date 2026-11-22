@@ -9,12 +9,12 @@ Người dùng gộp hoặc tách Thực thể trong màn Duyệt. Bấm vào m�
 
 **Blocked by:** 04
 
-**Status:** in-progress (code xong, chờ kiểm tra tay; độ phủ chưa đạt mục tiêu 95%, xem Số đo)
+**Status:** done (chờ kiểm tra tay rồi merge)
 
 - [x] Có test cho từng tình huống: tên đầy đủ bị OCR sai dấu, tên gọi ngắn duy nhất, hai người trùng tên gọi (phải gắn Cần duyệt), cha mẹ trùng họ với bị cáo (không được gộp)
 - [x] Gộp/tách cập nhật Nhãn và Vùng che ngay
 - [x] Lần nhắc Cần duyệt được xếp lên đầu trong màn Duyệt
-- [ ] `cli eval` đạt độ phủ ≥ 95% với Người và Địa chỉ trên 6 file mẫu (300dpi)
+- [ ] ~~`cli eval` đạt độ phủ ≥ 95% với Người và Địa chỉ trên 6 file mẫu (300dpi)~~: người dùng chấp nhận số đo dưới đây, mục tiêu chuyển sang ticket 16
 
 ## Số đo
 
@@ -61,4 +61,10 @@ Chưa đạt 95% với Người (91.2%) và Địa chỉ (77.8%):
   - "miền Nam", "phía Bắc" không phải Tên gọi.
 
   Dọn code: `Case::suggest_and_propagate` dùng chung cho app và `hoso eval`; tên "spread" đổi theo GLOSSARY; `lone_capitalized_words` trả Lần nhắc; các lệnh Tauri sửa Hồ sơ dùng chung một hàm.
-- Còn để người dùng quyết định: Lan truyền khi tạo Thực thể cũng chạy lúc đánh dấu dữ liệu chuẩn (đã bỏ "Tự đề xuất khi mở"). Như vậy dữ liệu chuẩn mới có một phần do chính Lan truyền tạo ra, nên độ phủ đo được có thể cao hơn thực tế, trừ khi người đánh dấu soát từng Lần nhắc (hướng dẫn đã ghi). Có thể tắt Lan truyền khi tắt "Tự đề xuất khi mở".
+- 2026-11-22, quyết định của người dùng khi đóng ticket:
+  - Chấp nhận độ phủ hiện tại (Người 91,2%, Địa chỉ 77,8%); mục tiêu 95% chuyển sang ticket 16.
+  - Hồ sơ chưa nhận Đề xuất (mở mà bỏ "Tự đề xuất khi mở", như khi đánh dấu dữ liệu chuẩn) thì tạo Thực thể mới không Lan truyền, để dữ liệu chuẩn hoàn toàn do người đánh dấu. Bấm Đề xuất thì Lan truyền bật lại.
+- Thêm theo yêu cầu khi kiểm tra tay:
+  - nút Đề xuất cho Tài liệu mở mà không Tự đề xuất (giữ Thực thể đã đánh dấu, không thêm lại chỗ người dùng đã bỏ);
+  - thanh báo OCR trên trang (tiến độ, thời gian còn lại, việc gì phải chờ);
+  - ✎ sửa Loại, Tên loại và Nhãn tuỳ chỉnh cùng lúc (Nhãn trùng thì không đổi gì); ô đổi Loại trong danh sách Lần nhắc bỏ đi.

@@ -8,6 +8,7 @@ import { GroundTruthPanel } from "./GroundTruthPanel";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
+import { OcrBanner, type Ocr } from "./OcrBanner";
 import {
   addMentions,
   addRegion,
@@ -21,13 +22,13 @@ import {
   removeMention,
   mergeEntities,
   splitEntity,
-  setEntityType,
   markReviewed,
   onExportProgress,
   pageWords,
-  setCustomLabel,
+  editEntity,
   setKept,
   search,
+  suggest,
   type CaseView,
   type EntityTypeInfo,
   type EntityId,
@@ -42,12 +43,6 @@ import {
 
 /** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
 const VIEW_DPI = 144;
-
-type Ocr =
-  | { state: "idle" }
-  | { state: "running"; done: number; total: number }
-  | { state: "done" }
-  | { state: "failed"; error: string };
 
 const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [] };
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
@@ -79,6 +74,8 @@ export function App() {
   const [searchRequest, setSearchRequest] = useState<{ text: string; nonce: number } | null>(null);
   const [status, setStatus] = useState("");
   const [ocr, setOcr] = useState<Ocr>({ state: "idle" });
+  /** Lúc bắt đầu OCR Tài liệu đang mở, để ước thời gian còn lại. */
+  const [ocrStartedAt, setOcrStartedAt] = useState(0);
   const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
   /** Có thay đổi chưa lưu (chưa xuất Bản đã che hay lưu dữ liệu chuẩn). */
   const [dirty, setDirty] = useState(false);
@@ -88,6 +85,9 @@ export function App() {
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
+  /** Đề xuất đã chạy (hoặc sẽ chạy ngay sau OCR) cho Tài liệu đang mở. */
+  const [suggested, setSuggested] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const generation = useRef(0);
   /**
    * Trạng thái OCR mới nhất theo từng lượt mở Tài liệu. Sự kiện có thể đến
@@ -219,7 +219,10 @@ export function App() {
     const picked = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (!picked) return;
     try {
+      const startedAt = Date.now();
       const opened = await openDocument(picked, autoSuggest);
+      setOcrStartedAt(startedAt);
+      setSuggested(autoSuggest);
       images.current.clear();
       generation.current = opened.generation;
       const early = ocrByGeneration.current.get(opened.generation);
@@ -262,6 +265,24 @@ export function App() {
       setStatus(`Xuất thất bại: ${e}`);
     } finally {
       setExporting(null);
+    }
+  }
+
+  /** Đề xuất cho Tài liệu đã mở mà không Tự đề xuất; Thực thể đã có giữ nguyên. */
+  async function onSuggest() {
+    const g = generation.current;
+    const before = caseState.entities.length;
+    setSuggesting(true);
+    try {
+      const view = await suggest();
+      if (g !== generation.current) return;
+      setCase(view);
+      setSuggested(true);
+      setStatus(`Đề xuất đã thêm ${view.entities.length - before} Thực thể, hãy soát lại`);
+    } catch (e) {
+      setStatus(`Đề xuất thất bại: ${e}`);
+    } finally {
+      setSuggesting(false);
     }
   }
 
@@ -327,6 +348,19 @@ export function App() {
           />{" "}
           Tự đề xuất khi mở
         </label>
+        {path && !suggested && ocr.state !== "failed" && (
+          <button
+            onClick={() => void onSuggest()}
+            disabled={ocr.state !== "done" || suggesting}
+            title={
+              ocr.state === "done"
+                ? "Nhận diện tự động trên Tài liệu này: thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã đánh dấu. Không dùng khi đánh dấu Dữ liệu chuẩn."
+                : "Chờ OCR xong"
+            }
+          >
+            {suggesting ? "Đang đề xuất…" : "Đề xuất"}
+          </button>
+        )}
         <button
           onClick={onExport}
           disabled={!path || ocrRunning || exporting !== null}
@@ -358,6 +392,15 @@ export function App() {
           </>
         )}
       </header>
+      {path && (
+        <OcrBanner
+          ocr={ocr}
+          pages={pages.length}
+          startedAt={ocrStartedAt}
+          withSuggestions={suggested}
+          entities={caseState.entities.length}
+        />
+      )}
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
         <main style={{ flex: 1, overflow: "auto", background: "#eee", padding: 16 }}>
           {info ? (
@@ -442,13 +485,12 @@ export function App() {
               }}
               onRemove={async (id) => setCase(await removeEntity(id))}
               onKeep={async (id, kept) => setCase(await setKept(id, kept))}
-              onRelabel={async (id, label) => setCase(await setCustomLabel(id, label))}
+              onEdit={async (id, edit) => setCase(await editEntity(id, edit))}
               onMerge={async (from, into) => {
                 setCase(await mergeEntities(from, into));
                 setFocused(into);
               }}
               onSplit={async (id, indices) => setCase(await splitEntity(id, indices))}
-              onSetType={async (id, type) => setCase(await setEntityType(id, type))}
               onReviewed={async (at) => setCase(await markReviewed(at))}
             />
             <GroundTruthPanel
@@ -485,16 +527,6 @@ export function App() {
           <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
             Đang xuất trang {exporting.done}/{exporting.total}…
             <progress value={exporting.done} max={Math.max(exporting.total, 1)} />
-          </span>
-        )}
-        {ocr.state === "running" && (
-          <span>
-            Đang OCR {ocr.done}/{ocr.total} trang…
-          </span>
-        )}
-        {ocr.state === "failed" && (
-          <span style={{ color: "#b91c1c" }}>
-            OCR thất bại: {ocr.error}. Vẫn che tay và xuất được, nhưng Bản đã che sẽ không có lớp chữ.
           </span>
         )}
       </footer>

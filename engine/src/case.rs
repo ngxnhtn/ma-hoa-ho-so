@@ -188,11 +188,22 @@ pub struct Case {
     confirmed: BTreeSet<Position>,
     /// Lần nhắc người dùng đã bỏ: lan truyền không gắn lại vào chỗ đó.
     rejected: Vec<Mention>,
+    /// Hồ sơ đã nhận Đề xuất. Chưa nhận (đánh dấu tay, như Dữ liệu chuẩn) thì
+    /// Thực thể mới không được Lan truyền.
+    took_suggestions: bool,
 }
 
 impl Case {
     pub fn new(text: DocumentText) -> Self {
-        Self { text: text.normalized(), entities: Vec::new(), next_id: 1, needs_review: BTreeSet::new(), confirmed: BTreeSet::new(), rejected: Vec::new() }
+        Self {
+            text: text.normalized(),
+            entities: Vec::new(),
+            next_id: 1,
+            needs_review: BTreeSet::new(),
+            confirmed: BTreeSet::new(),
+            rejected: Vec::new(),
+            took_suggestions: false,
+        }
     }
 
     /// Văn bản OCR của Tài liệu (dạng NFC).
@@ -249,8 +260,9 @@ impl Case {
     /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Loại và
     /// cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể, trừ Ngày
     /// sinh: hai người cùng năm sinh là hai Thực thể. Đề xuất trùng chỗ với Lần
-    /// nhắc đã có thì bỏ.
+    /// nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
     pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
+        self.took_suggestions = true;
         struct Group {
             entity_type: EntityType,
             category: Option<String>,
@@ -259,7 +271,8 @@ impl Case {
         }
         let mut groups: Vec<Group> = Vec::new();
         for s in suggestions {
-            if self.entities.iter().any(|e| e.mentions.iter().any(|m| self.same_place(m, &s.mention))) {
+            let owned = self.entities.iter().flat_map(|e| &e.mentions);
+            if owned.chain(&self.rejected).any(|m| self.same_place(m, &s.mention)) {
                 continue;
             }
             let key = value_key(s.entity_type, &s.mention.text);
@@ -284,8 +297,9 @@ impl Case {
         }
     }
 
-    /// Đề xuất của nhận diện bằng luật thành Thực thể, rồi Lan truyền: như khi
-    /// mở Tài liệu với "Tự đề xuất khi mở".
+    /// Đề xuất của nhận diện bằng luật thành Thực thể, rồi Lan truyền: khi mở
+    /// Tài liệu với "Tự đề xuất khi mở", hoặc khi bấm Đề xuất sau đó (Thực thể
+    /// đã có giữ nguyên).
     pub fn suggest_and_propagate(&mut self) {
         let suggestions = crate::suggest(&self.text);
         self.apply_suggestions(suggestions);

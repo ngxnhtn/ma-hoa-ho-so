@@ -237,6 +237,20 @@ fn case_view(session: State<Session>) -> CmdResult<CaseView> {
     with_case(&session, |c| Ok(view(c)))
 }
 
+/// Đề xuất cho Tài liệu đã mở mà không Tự đề xuất: thêm Đề xuất thành Thực thể
+/// rồi Lan truyền, giữ nguyên Thực thể đã có. Chạy nền vì Lan truyền tìm khắp
+/// Tài liệu.
+#[tauri::command]
+async fn suggest(app: AppHandle) -> CmdResult<CaseView> {
+    in_background(app, |app| {
+        change(&app.state::<Session>(), |c| {
+            c.suggest_and_propagate();
+            Ok(())
+        })
+    })
+    .await
+}
+
 /// Một từ OCR trên trang, để dựng lớp chữ bôi đen được.
 #[derive(Serialize)]
 struct WordView {
@@ -310,9 +324,10 @@ fn attach(
         c.set_category(id, category).map_err(to_message)?;
     }
     c.set_custom_label(id, custom).map_err(to_message)?;
-    // Thực thể mới: tìm luôn các Lần nhắc khác của nó (và tên gọi, với Người).
+    // Thực thể mới: tìm luôn các Lần nhắc khác của nó (và tên gọi, với Người),
+    // trừ khi đang đánh dấu tay.
     if new_entity {
-        c.propagate();
+        c.propagate_if_suggested();
     }
     Ok(view(c))
 }
@@ -329,23 +344,22 @@ fn split_entity(id: EntityId, indices: Vec<usize>, session: State<Session>) -> C
     change(&session, |c| c.split(id, &indices).map(|_| ()))
 }
 
+/// Sửa Loại, Tên loại (Loại Khác) và Nhãn tuỳ chỉnh của Thực thể cùng lúc.
 #[tauri::command]
-fn set_entity_type(id: EntityId, entity_type: EntityType, session: State<Session>) -> CmdResult<CaseView> {
-    change(&session, |c| c.set_entity_type(id, entity_type))
+fn edit_entity(
+    id: EntityId,
+    entity_type: EntityType,
+    category: Option<String>,
+    custom_label: Option<String>,
+    session: State<Session>,
+) -> CmdResult<CaseView> {
+    change(&session, |c| c.edit_entity(id, entity_type, category.as_deref(), custom_label.as_deref()))
 }
 
 /// Xác nhận một Lần nhắc Cần duyệt đúng là của Thực thể đó.
 #[tauri::command]
 fn mark_reviewed(at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, |c| c.mark_reviewed(at))
-}
-
-#[tauri::command]
-fn set_custom_label(id: EntityId, label: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
-    with_case(&session, |c| {
-        c.set_custom_label(id, label.as_deref()).map_err(to_message)?;
-        Ok(view(c))
-    })
 }
 
 #[tauri::command]
@@ -470,6 +484,7 @@ fn main() {
             render_page,
             entity_types,
             case_view,
+            suggest,
             search,
             page_words,
             add_mentions,
@@ -477,10 +492,9 @@ fn main() {
             remove_mention,
             remove_entity,
             set_kept,
-            set_custom_label,
             merge_entities,
             split_entity,
-            set_entity_type,
+            edit_entity,
             mark_reviewed,
             default_ground_truth_path,
             save_ground_truth,

@@ -126,6 +126,8 @@ export async function renderPage(index: number, dpi: number): Promise<string> {
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = () => invoke<CaseView>("case_view");
+/** Thêm Đề xuất thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
+export const suggest = () => invoke<CaseView>("suggest");
 
 /** Một từ OCR trên trang. */
 export interface WordView {
@@ -145,8 +147,6 @@ export interface NewEntityDetails {
 /** `declined`: kết quả tìm kiếm đã bỏ chọn, để Lan truyền không gắn vào đó. */
 export const addMentions = (target: Target, mentions: Mention[], details?: NewEntityDetails, declined?: Mention[]) =>
   invoke<CaseView>("add_mentions", { target, mentions, details: details ?? null, declined: declined ?? null });
-export const setCustomLabel = (id: EntityId, label: string | null) =>
-  invoke<CaseView>("set_custom_label", { id, label });
 export const removeEntity = (id: EntityId) => invoke<CaseView>("remove_entity", { id });
 export const setKept = (id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { id, kept });
 export const addRegion = (target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
@@ -154,8 +154,14 @@ export const addRegion = (target: Target, region: RedactionRegion, details?: New
 export const removeMention = (at: MentionRef) => invoke<CaseView>("remove_mention", { at });
 export const mergeEntities = (from: EntityId, into: EntityId) => invoke<CaseView>("merge_entities", { from, into });
 export const splitEntity = (id: EntityId, indices: number[]) => invoke<CaseView>("split_entity", { id, indices });
-export const setEntityType = (id: EntityId, entityType: EntityType) =>
-  invoke<CaseView>("set_entity_type", { id, entityType });
+/** Sửa Thực thể: Loại, Tên loại (chỉ Loại Khác), Nhãn tuỳ chỉnh (`null`: Nhãn tự động). */
+export interface EntityEdit {
+  entityType: EntityType;
+  category: string | null;
+  customLabel: string | null;
+}
+/** Nhãn trùng thì báo lỗi và không đổi gì. */
+export const editEntity = (id: EntityId, edit: EntityEdit) => invoke<CaseView>("edit_entity", { id, ...edit });
 export const markReviewed = (at: MentionRef) => invoke<CaseView>("mark_reviewed", { at });
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });

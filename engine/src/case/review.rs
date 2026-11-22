@@ -55,6 +55,30 @@ impl Case {
         Ok(())
     }
 
+    /// Sửa Thực thể: Loại, Tên loại (chỉ dùng cho Loại Khác) và Nhãn tuỳ chỉnh
+    /// (`None` hoặc rỗng: Nhãn tự động). Nhãn trùng với Thực thể khác (tính cả
+    /// việc đánh số lại sau khi đổi Loại) thì không đổi gì.
+    pub fn edit_entity(
+        &mut self,
+        id: EntityId,
+        entity_type: EntityType,
+        category: Option<&str>,
+        custom_label: Option<&str>,
+    ) -> Result<()> {
+        let e = self.entity_mut(id)?;
+        let before = (e.entity_type, e.category.clone());
+        self.set_entity_type(id, entity_type)?;
+        if entity_type == EntityType::Other {
+            self.set_category(id, category.unwrap_or_default())?;
+        }
+        if let Err(clash) = self.set_custom_label(id, custom_label) {
+            let e = self.entity_mut(id)?;
+            (e.entity_type, e.category) = before;
+            return Err(clash);
+        }
+        Ok(())
+    }
+
     /// Người dùng xác nhận Lần nhắc đúng là của Thực thể này: bỏ cờ Cần duyệt.
     pub fn mark_reviewed(&mut self, at: MentionRef) -> Result<()> {
         let e = &self.entities[self.index_of(at.entity)?];

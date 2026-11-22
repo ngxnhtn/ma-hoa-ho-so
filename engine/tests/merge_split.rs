@@ -112,3 +112,29 @@ fn merging_keeps_flags_that_nobody_resolved() {
     let flags: Vec<_> = e.mentions.iter().map(|m| m.text.as_str()).zip(e.needs_review).collect();
     assert!(flags.contains(&("Hùng", true)), "{flags:?}");
 }
+
+#[test]
+fn editing_sets_type_category_and_custom_label_at_once() {
+    let mut case = case(&["Trường Kim Liên đón Lê Văn An"]);
+    let school = add_entity(&mut case, "Trường Kim Liên", Person);
+    add_entity(&mut case, "Lê Văn An", Person);
+
+    case.edit_entity(school, Other, Some("Trường học"), Some("Trường của bị cáo")).unwrap();
+
+    let e = case.entities().into_iter().find(|e| e.id == school).unwrap();
+    assert_eq!((e.entity_type, e.category.as_deref(), e.label.as_deref()), (Other, Some("Trường học"), Some("Trường của bị cáo")));
+    assert_eq!(plan_labels(&case), ["Trường của bị cáo", "Người #1"]);
+}
+
+#[test]
+fn an_edit_whose_label_clashes_after_renumbering_changes_nothing() {
+    let mut case = case(&["Lê Văn An gặp Trần Văn Bình"]);
+    let an = add_entity(&mut case, "Lê Văn An", Person);
+    add_entity(&mut case, "Trần Văn Bình", Person);
+
+    // Đổi An sang Tổ chức thì Bình thành "Người #1": Nhãn tuỳ chỉnh đó bị trùng.
+    assert!(case.edit_entity(an, Organization, None, Some("Người #1")).is_err());
+
+    assert_eq!(plan_labels(&case), ["Người #1", "Người #2"]);
+    assert_eq!(case.entities().into_iter().find(|e| e.id == an).unwrap().entity_type, Person);
+}

@@ -1,8 +1,9 @@
 // Danh sách Thực thể, nhóm theo Loại thực thể (Thực thể có Lần nhắc Cần duyệt
-// lên đầu); Giữ lại, sửa Nhãn tuỳ chỉnh, xoá. Bấm vào một Thực thể để mở các
-// Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác nhận, tách, gộp, đổi Loại.
+// lên đầu); Giữ lại, sửa (Loại, Tên loại, Nhãn tuỳ chỉnh), xoá. Bấm vào một
+// Thực thể để mở các Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác nhận,
+// tách, gộp.
 import { useState } from "react";
-import type { EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
+import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
 
 interface Props {
   entityTypes: EntityTypeInfo[];
@@ -15,16 +16,23 @@ interface Props {
   onGoToMention(at: MentionRef, page: number): void;
   onRemove(id: EntityId): void;
   onKeep(id: EntityId, kept: boolean): void;
-  /** `null`: bỏ Nhãn tuỳ chỉnh, quay về Nhãn tự động. Ném lỗi khi Nhãn trùng. */
-  onRelabel(id: EntityId, label: string | null): Promise<void>;
+  /** Ném lỗi khi Nhãn trùng (khi đó không đổi gì). */
+  onEdit(id: EntityId, edit: EntityEdit): Promise<void>;
   onMerge(from: EntityId, into: EntityId): Promise<void>;
   onSplit(id: EntityId, indices: number[]): Promise<void>;
-  onSetType(id: EntityId, type: EntityType): Promise<void>;
   onReviewed(at: MentionRef): Promise<void>;
 }
 
+/** Khung sửa đang mở: Loại, Tên loại và Nhãn tuỳ chỉnh đang gõ. */
+interface Editing {
+  id: EntityId;
+  entityType: EntityType;
+  category: string;
+  label: string;
+}
+
 export function EntityList(p: Props) {
-  const [editing, setEditing] = useState<{ id: EntityId; text: string } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState("");
 
   async function run(action: () => Promise<void>) {
@@ -36,13 +44,23 @@ export function EntityList(p: Props) {
     }
   }
 
-  async function saveLabel() {
+  async function saveEdit() {
     if (!editing) return;
-    const { id, text } = editing;
+    const { id, entityType, category, label } = editing;
+    if (entityType === "Other" && !category.trim()) return setError("Đặt tên cho loại Khác (ví dụ: Trường học).");
     await run(async () => {
-      await p.onRelabel(id, text.trim() || null);
+      await p.onEdit(id, {
+        entityType,
+        category: entityType === "Other" ? category.trim() : null,
+        customLabel: label.trim() || null,
+      });
       setEditing(null);
     });
+  }
+
+  function startEdit(e: EntityView) {
+    setError("");
+    setEditing({ id: e.id, entityType: e.entity_type, category: e.category ?? "", label: e.custom_label ?? "" });
   }
 
   if (p.entities.length === 0) {
@@ -54,9 +72,10 @@ export function EntityList(p: Props) {
       key={e.id}
       entity={e}
       p={p}
-      editing={editing?.id === e.id ? editing.text : null}
-      onEdit={(text) => setEditing(text === null ? null : { id: e.id, text })}
-      onSaveLabel={saveLabel}
+      editing={editing?.id === e.id ? editing : null}
+      onStartEdit={() => startEdit(e)}
+      onChangeEdit={setEditing}
+      onSaveEdit={saveEdit}
       run={run}
     />
   );
@@ -64,7 +83,7 @@ export function EntityList(p: Props) {
     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Thực thể</h3>
       <div style={{ fontSize: 12, color: "#666" }}>
-        Ô vuông: Giữ lại (không che). ✎: Nhãn tuỳ chỉnh. Bấm Nhãn để xem, tách, gộp các Lần nhắc.
+        Ô vuông: Giữ lại (không che). ✎: đổi Loại, Nhãn tuỳ chỉnh. Bấm Nhãn để xem, tách, gộp các Lần nhắc.
       </div>
       {error && <div style={{ fontSize: 12, color: "#b91c1c" }}>{error}</div>}
       {review.length > 0 && (
@@ -91,16 +110,18 @@ function EntityRow({
   entity: e,
   p,
   editing,
-  onEdit,
-  onSaveLabel,
+  onStartEdit,
+  onChangeEdit,
+  onSaveEdit,
   run,
 }: {
   entity: EntityView;
   p: Props;
-  /** Chữ đang sửa của Nhãn tuỳ chỉnh, `null` khi không sửa. */
-  editing: string | null;
-  onEdit(text: string | null): void;
-  onSaveLabel(): Promise<void>;
+  /** Khung sửa của Thực thể này, `null` khi không sửa. */
+  editing: Editing | null;
+  onStartEdit(): void;
+  onChangeEdit(edit: Editing | null): void;
+  onSaveEdit(): Promise<void>;
   run(action: () => Promise<void>): Promise<void>;
 }) {
   const open = p.focused === e.id;
@@ -113,34 +134,19 @@ function EntityRow({
           onChange={(ev) => p.onKeep(e.id, ev.target.checked)}
           title="Giữ lại: không che Thực thể này"
         />
-        {editing !== null ? (
-          <input
-            autoFocus
-            value={editing}
-            onChange={(ev) => onEdit(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key === "Enter") void onSaveLabel();
-              if (ev.key === "Escape") onEdit(null);
-            }}
-            onBlur={() => void onSaveLabel()}
-            placeholder="Để trống: tự đánh số"
-            style={{ width: 120 }}
-          />
-        ) : (
-          <a
-            href="#"
-            onClick={(ev) => {
-              ev.preventDefault();
-              p.onFocus(open ? null : e.id);
-              if (!open) p.onGoTo(e.first_page);
-            }}
-            style={{ whiteSpace: "nowrap", fontStyle: e.custom_label ? "italic" : undefined }}
-            title={e.custom_label ? "Nhãn tuỳ chỉnh" : "Xem các Lần nhắc"}
-          >
-            {open ? "▾ " : "▸ "}
-            {e.label ?? "Giữ lại"}
-          </a>
-        )}
+        <a
+          href="#"
+          onClick={(ev) => {
+            ev.preventDefault();
+            p.onFocus(open ? null : e.id);
+            if (!open) p.onGoTo(e.first_page);
+          }}
+          style={{ whiteSpace: "nowrap", fontStyle: e.custom_label ? "italic" : undefined }}
+          title={e.custom_label ? "Nhãn tuỳ chỉnh" : "Xem các Lần nhắc"}
+        >
+          {open ? "▾ " : "▸ "}
+          {e.label ?? "Giữ lại"}
+        </a>
         <span style={{ flex: 1 }}>
           {e.value}
           {e.suggested && (
@@ -153,19 +159,95 @@ function EntityRow({
           {e.needs_review > 0 && <span style={{ color: "#b45309" }}>⚠{e.needs_review} </span>}
           {e.mention_count}×
         </span>
-        <button onClick={() => onEdit(e.custom_label ?? "")} title="Đặt Nhãn tuỳ chỉnh" disabled={e.kept}>
+        <button
+          onClick={() => (editing ? onChangeEdit(null) : onStartEdit())}
+          title="Sửa: đổi Loại thực thể, Tên loại, Nhãn tuỳ chỉnh"
+        >
           ✎
         </button>
         <button onClick={() => p.onRemove(e.id)} title="Xoá Thực thể: các Lần nhắc của nó sẽ không còn bị che">
           Xoá
         </button>
       </div>
+      {editing && (
+        <EntityEditor
+          entityTypes={p.entityTypes}
+          kept={e.kept}
+          edit={editing}
+          onChange={onChangeEdit}
+          onSave={onSaveEdit}
+        />
+      )}
       {open && <EntityDetail entity={e} p={p} run={run} />}
     </li>
   );
 }
 
-/** Các Lần nhắc của một Thực thể (Cần duyệt lên đầu) và các thao tác gộp, tách, đổi Loại. */
+/** Khung sửa Loại, Tên loại (Loại Khác) và Nhãn tuỳ chỉnh của một Thực thể. */
+function EntityEditor({
+  entityTypes,
+  kept,
+  edit,
+  onChange,
+  onSave,
+}: {
+  entityTypes: EntityTypeInfo[];
+  kept: boolean;
+  edit: Editing;
+  onChange(edit: Editing | null): void;
+  onSave(): Promise<void>;
+}) {
+  const keys = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Enter") void onSave();
+    if (ev.key === "Escape") onChange(null);
+  };
+  return (
+    <div
+      style={{ margin: "4px 0 6px 22px", fontSize: 12, display: "grid", gridTemplateColumns: "auto 1fr", gap: 4, alignItems: "center" }}
+    >
+      <span>Loại</span>
+      <select
+        autoFocus
+        value={edit.entityType}
+        onChange={(ev) => onChange({ ...edit, entityType: ev.target.value as EntityType })}
+        onKeyDown={keys}
+      >
+        {entityTypes.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      {edit.entityType === "Other" && (
+        <>
+          <span>Tên loại</span>
+          <input
+            value={edit.category}
+            onChange={(ev) => onChange({ ...edit, category: ev.target.value })}
+            onKeyDown={keys}
+            placeholder="Ví dụ: Trường học"
+          />
+        </>
+      )}
+      <span>Nhãn</span>
+      <input
+        value={edit.label}
+        onChange={(ev) => onChange({ ...edit, label: ev.target.value })}
+        onKeyDown={keys}
+        disabled={kept}
+        placeholder={kept ? "Giữ lại: không có Nhãn" : "Để trống: tự đánh số"}
+        title="Nhãn tuỳ chỉnh: chữ hiện nguyên văn trên Bản đã che"
+      />
+      <span />
+      <span style={{ display: "flex", gap: 4 }}>
+        <button onClick={() => void onSave()}>Lưu</button>
+        <button onClick={() => onChange(null)}>Huỷ</button>
+      </span>
+    </div>
+  );
+}
+
+/** Các Lần nhắc của một Thực thể (Cần duyệt lên đầu) và các thao tác gộp, tách. */
 function EntityDetail({ entity: e, p, run }: { entity: EntityView; p: Props; run(a: () => Promise<void>): Promise<void> }) {
   const [chosen, setChosen] = useState<number[]>([]);
   const order = e.mentions.map((_, i) => i).sort((a, b) => Number(e.mentions[b].needs_review) - Number(e.mentions[a].needs_review));
@@ -220,17 +302,6 @@ function EntityDetail({ entity: e, p, run }: { entity: EntityView; p: Props; run
           {others.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label ?? "Giữ lại"} — {o.value}
-            </option>
-          ))}
-        </select>
-        <select
-          value={e.entity_type}
-          onChange={(ev) => void run(() => p.onSetType(e.id, ev.target.value as EntityType))}
-          title="Đổi Loại thực thể"
-        >
-          {p.entityTypes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
             </option>
           ))}
         </select>

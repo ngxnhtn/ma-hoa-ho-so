@@ -110,3 +110,21 @@ fn frame_engine_and_imei_numbers_become_other_entities_named_after_their_cue() {
         ]
     );
 }
+
+#[test]
+fn suggesting_later_keeps_entities_marked_by_hand_and_skips_places_the_user_removed() {
+    // Mở Tài liệu không Tự đề xuất, đánh dấu tay, rồi bấm Đề xuất.
+    let mut case = Case::new(doc(&["Thẩm phán: Ông Nguyễn Văn An; Thư ký: Bà Lê Thị Hoa;", "Hội thẩm: Ông Trần Văn Bình"]));
+    let an = add_entity(&mut case, "Nguyễn Văn An", EntityType::Person);
+    case.set_custom_label(an, Some("Thẩm phán")).unwrap();
+    let hoa = add_entity(&mut case, "Lê Thị Hoa", EntityType::Person);
+    case.remove_entity(hoa);
+
+    case.suggest_and_propagate();
+
+    let e: Vec<_> = case.entities().into_iter().map(|e| (e.label.unwrap_or_default(), e.value, e.suggested)).collect();
+    assert_eq!(
+        e,
+        [("Thẩm phán".into(), "Nguyễn Văn An".into(), false), ("Người #1".into(), "Trần Văn Bình".into(), true)]
+    );
+}
