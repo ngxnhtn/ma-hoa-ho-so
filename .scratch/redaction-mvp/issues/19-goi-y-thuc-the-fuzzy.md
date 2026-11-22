@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
 - [x] Khớp không dấu: "nguyen van hung" ra "Nguyễn Văn Hùng"
 - [x] Khớp khi sai một ký tự mỗi từ (lỗi gõ, lỗi OCR): "Nguyen Van Hong"; từ dưới 4 chữ cái và con số phải khớp đúng
