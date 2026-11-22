@@ -4,8 +4,8 @@
 
 **Blocked by:** 04
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
-- [ ] Tạo Thực thể Khác có tên; Nhãn đánh số riêng theo từng tên
-- [ ] Đặt, sửa, bỏ Nhãn tuỳ chỉnh trong danh sách Thực thể; bỏ thì quay về Nhãn tự động
-- [ ] Test: Nhãn tuỳ chỉnh không chiếm số, trùng Nhãn thì báo lỗi, lưu và mở lại Dữ liệu chuẩn vẫn giữ nguyên
+- [x] Tạo Thực thể Khác có tên; Nhãn đánh số riêng theo từng tên
+- [x] Đặt, sửa, bỏ Nhãn tuỳ chỉnh trong danh sách Thực thể; bỏ thì quay về Nhãn tự động
+- [x] Test: Nhãn tuỳ chỉnh không chiếm số, trùng Nhãn thì báo lỗi, lưu và mở lại Dữ liệu chuẩn vẫn giữ nguyên

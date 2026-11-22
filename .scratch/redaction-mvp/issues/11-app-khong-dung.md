@@ -4,8 +4,8 @@
 
 **Blocked by:** 01, 02
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
-- [ ] Lật trang không khựng, kể cả khi OCR đang chạy
-- [ ] Xuất Bản đã che hiện tiến độ "Đang xuất trang n/N", cửa sổ không bị đứng
-- [ ] Test: xuất báo tiến độ sau mỗi trang
+- [x] Lật trang không khựng, kể cả khi OCR đang chạy
+- [x] Xuất Bản đã che hiện tiến độ "Đang xuất trang n/N", cửa sổ không bị đứng
+- [x] Test: xuất báo tiến độ sau mỗi trang

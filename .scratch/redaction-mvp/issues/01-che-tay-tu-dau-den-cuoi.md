@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done (chờ kiểm tra tay trên app)
+**Status:** done
 
-- [ ] App mở được cả 6 file trong `pdfs/` và hiển thị đúng mọi trang (chữ ở lớp mask hiện đủ)
-- [ ] Vẽ, di chuyển, đổi kích thước, xoá Vùng che trên trang
-- [ ] Xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; giữ độ phân giải gốc, ảnh màu JPEG
-- [ ] `cli redact <pdf> --regions <json>` cho cùng kết quả mà không cần giao diện
-- [ ] Test: Bản đã che không chứa object ảnh/mask/metadata nào của file gốc; pixel trong Vùng che là màu đặc
-- [ ] Giao diện tiếng Việt
+- [x] App mở được cả 6 file trong `pdfs/` và hiển thị đúng mọi trang (chữ ở lớp mask hiện đủ)
+- [x] Vẽ, di chuyển, đổi kích thước, xoá Vùng che trên trang
+- [x] Xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; giữ độ phân giải gốc, ảnh màu JPEG
+- [x] `cli redact <pdf> --regions <json>` cho cùng kết quả mà không cần giao diện
+- [x] Test: Bản đã che không chứa object ảnh/mask/metadata nào của file gốc; pixel trong Vùng che là màu đặc
+- [x] Giao diện tiếng Việt

@@ -10,8 +10,8 @@
 
 **Blocked by:** 03, 13
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
-- [ ] Bôi đen chữ trên trang, kể cả qua nhiều dòng, rồi gắn vào Thực thể có sẵn hoặc mới chỉ với 2 lần bấm
-- [ ] Shift + kéo vẽ Vùng che; không Shift thì bôi đen chữ
-- [ ] Test: Lần nhắc dựng từ đoạn chữ bôi đen được kiểm tra hợp lệ với văn bản OCR
+- [x] Bôi đen chữ trên trang, kể cả qua nhiều dòng, rồi gắn vào Thực thể có sẵn hoặc mới chỉ với 2 lần bấm
+- [x] Shift + kéo vẽ Vùng che; không Shift thì bôi đen chữ
+- [x] Test: Lần nhắc dựng từ đoạn chữ bôi đen được kiểm tra hợp lệ với văn bản OCR

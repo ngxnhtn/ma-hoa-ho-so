@@ -8,11 +8,11 @@ Tự Đề xuất mọi chỗ xuất hiện "Tòa án nhân dân / TAND / Viện
 
 **Blocked by:** 04, 13
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
-- [ ] "Tòa án nhân dân khu vực 10 - Hà Nội" (mọi cách viết) → một Thực thể, Nhãn "Tòa án khu vực A"
-- [ ] VKS tương tự; cấp tỉnh có Nhãn riêng
-- [ ] Test: luật nhận diện, gộp các cách viết, đánh chữ cái
+- [x] "Tòa án nhân dân khu vực 10 - Hà Nội" (mọi cách viết) → một Thực thể, Nhãn "Tòa án khu vực A"
+- [x] VKS tương tự; cấp tỉnh có Nhãn riêng
+- [x] Test: luật nhận diện, gộp các cách viết, đánh chữ cái
 
 ## Để lại sau review
 

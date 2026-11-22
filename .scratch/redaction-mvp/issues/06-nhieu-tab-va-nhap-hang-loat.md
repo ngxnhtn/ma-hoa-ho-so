@@ -6,7 +6,7 @@ Thay cho ticket 06 cũ (Hồ sơ nhiều Tài liệu, file `.hoso`, Nhãn ghim, 
 
 **Blocked by:** 02
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
 - [x] Tài liệu là một kiểu dữ liệu riêng trong engine, thay cho mảng byte PDF đang truyền qua `Engine` và trạng thái Tauri (để lại từ review ticket 01)
 - [x] Hàng đợi OCR có test: thứ tự, vị trí chờ, huỷ khi đóng tab, Tài liệu sau tự chạy khi Tài liệu trước xong hoặc lỗi

@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** done (chờ kiểm tra tay trên app)
+**Status:** done
 
-- [ ] `cli ocr <pdf>` in ra từ, bounding box và độ tin cậy dạng JSON
-- [ ] Tìm "Thanh" với "bỏ qua dấu" thì khớp cả "Thành"; "chịu lỗi OCR" thì khớp được các lỗi kiểu `I`↔`l`↔`1`
-- [ ] Tên bị ngắt qua hai dòng vẫn là một Lần nhắc với nhiều Vùng che
-- [ ] Nhãn hiển thị trên Vùng che trong màn Duyệt và trong Bản đã che
-- [ ] Copy hoặc tìm kiếm chữ trong Bản đã che thấy Nhãn, không thấy giá trị gốc
+- [x] `cli ocr <pdf>` in ra từ, bounding box và độ tin cậy dạng JSON
+- [x] Tìm "Thanh" với "bỏ qua dấu" thì khớp cả "Thành"; "chịu lỗi OCR" thì khớp được các lỗi kiểu `I`↔`l`↔`1`
+- [x] Tên bị ngắt qua hai dòng vẫn là một Lần nhắc với nhiều Vùng che
+- [x] Nhãn hiển thị trên Vùng che trong màn Duyệt và trong Bản đã che
+- [x] Copy hoặc tìm kiếm chữ trong Bản đã che thấy Nhãn, không thấy giá trị gốc
