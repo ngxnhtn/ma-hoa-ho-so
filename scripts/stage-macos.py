@@ -84,16 +84,25 @@ def stage_tesseract(dest: Path) -> None:
             run("install_name_tool", "-delete_rpath", rp, str(file))
         run("codesign", "--force", "--sign", "-", str(file))
 
-    # Giấy phép của từng gói Homebrew đã chép.
+    # Giấy phép của từng gói Homebrew đã chép: file giấy phép trong gói, kèm
+    # sbom.spdx.json (ghi giấy phép của gói); gói không kèm văn bản giấy phép
+    # (leptonica) thì lấy bản lưu trong scripts/licenses/.
     licenses = dest / "licenses"
     for real in [program, *copied.values()]:
         parts = real.parts
-        if "Cellar" in parts:
-            formula_dir = Path(*parts[: parts.index("Cellar") + 3])
-            for f in formula_dir.iterdir():
-                if f.is_file() and f.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "COPYRIGHT")):
-                    (licenses / formula_dir.parent.name).mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(f, licenses / formula_dir.parent.name / f.name)
+        if "Cellar" not in parts:
+            continue
+        formula_dir = Path(*parts[: parts.index("Cellar") + 3])
+        target = licenses / formula_dir.parent.name
+        target.mkdir(parents=True, exist_ok=True)
+        for f in formula_dir.iterdir():
+            if f.is_file() and (f.name == "sbom.spdx.json" or any(k in f.name.upper() for k in ("LICEN", "COPYING", "NOTICE", "COPYRIGHT"))):
+                shutil.copy2(f, target / f.name)
+        stored = ROOT / "scripts/licenses" / f"{formula_dir.parent.name}-license.txt"
+        if stored.exists():
+            shutil.copy2(stored, target / stored.name)
+        if not any(f.name != "sbom.spdx.json" for f in target.iterdir()):
+            sys.exit(f"Không có văn bản giấy phép của {formula_dir.parent.name}: thêm vào scripts/licenses/")
 
 
 def check(dest: Path) -> None:
@@ -126,8 +135,11 @@ def main() -> None:
     shutil.copy2(ROOT / "vendor/pdfium/LICENSE", OUT / "pdfium/LICENSE")
     (OUT / "tessdata").mkdir()
     shutil.copy2(tessdata, OUT / "tessdata")
+    shutil.copy2(ROOT / "scripts/licenses/tessdata_best-LICENSE.txt", OUT / "tessdata/LICENSE")
     stage_tesseract(OUT / "tesseract")
     check(OUT / "tesseract")
+    # Thông báo về thư viện Rust, JS (cần `pnpm install` trong app/ trước).
+    subprocess.run([sys.executable, str(ROOT / "scripts/third-party-notices.py")], check=True)
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
     print(f"Đã gom vào {OUT.relative_to(ROOT)}: {size / 1e6:.0f} MB")
 

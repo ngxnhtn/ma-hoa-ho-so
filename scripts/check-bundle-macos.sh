@@ -10,10 +10,10 @@ res="$app/Contents/Resources/bundled"
 fail() { echo "LỖI: $*" >&2; exit 1; }
 
 echo "== Đủ thứ đi kèm"
-for f in pdfium/libpdfium.dylib tessdata/vie.traineddata tesseract/tesseract; do
+for f in pdfium/libpdfium.dylib tessdata/vie.traineddata tessdata/LICENSE tesseract/tesseract THIRD-PARTY-NOTICES.txt; do
   [[ -e "$res/$f" ]] || fail "thiếu $f"
 done
-echo "PDFium, vie.traineddata, Tesseract: có"
+echo "PDFium, vie.traineddata, Tesseract, giấy phép: có"
 
 echo "== Không còn trỏ ra ngoài app (Homebrew, /usr/local)"
 while IFS= read -r -d '' f; do
@@ -51,7 +51,9 @@ http=$(cargo tree -p hoso-app -e normal --prefix none 2>/dev/null | grep -E "^(r
 echo "không có (Tesseract trong app có liên kết libcurl của hệ thống nhưng chỉ đọc ảnh từ stdin)"
 
 if [[ "${1:-}" == "--run" ]]; then
-  echo "== Mở app 15 giây, xem kết nối mạng"
+  # Chỉ xem tiến trình chính của app lúc để yên; tiến trình mạng riêng của
+  # WebKit và lúc OCR, xuất thì kiểm tra tay (nettop, Little Snitch).
+  echo "== Mở app 15 giây, xem tiến trình app có mở kết nối mạng không"
   "$app/Contents/MacOS/hoso-app" >/dev/null 2>&1 &
   pid=$!
   sleep 15
@@ -59,6 +61,6 @@ if [[ "${1:-}" == "--run" ]]; then
   conns=$(lsof -nP -a -i -p "$pid" 2>/dev/null | tail -n +2 || true)
   kill "$pid" 2>/dev/null || true
   [[ -z "$conns" ]] || fail "app mở kết nối mạng: $conns"
-  echo "không mở kết nối mạng nào"
+  echo "tiến trình app không mở kết nối mạng nào khi để yên"
 fi
 echo "OK"

@@ -32,11 +32,25 @@ impl Tesseract {
     pub fn new(program: PathBuf, tessdata_dir: PathBuf) -> Self {
         Self { program, tessdata_dir }
     }
+
+    /// Lệnh chạy Tesseract. Trên Windows không mở cửa sổ console: app là ứng
+    /// dụng có giao diện, mỗi trang OCR một tiến trình sẽ làm cửa sổ đen nháy lên.
+    fn command(&self) -> Command {
+        #[allow(unused_mut)]
+        let mut command = Command::new(&self.program);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        command
+    }
 }
 
 impl OcrEngine for Tesseract {
     fn recognize(&self, image: &GrayImage, dpi: f32) -> Result<Vec<Word>> {
-        let mut child = Command::new(&self.program)
+        let mut child = self.command()
             .args(["stdin", "stdout", "-l", LANGUAGE, "--dpi"])
             .arg(format!("{}", dpi.round()))
             .arg("--tessdata-dir")
@@ -65,7 +79,7 @@ impl OcrEngine for Tesseract {
     }
 
     fn fingerprint(&self) -> String {
-        let version = Command::new(&self.program)
+        let version = self.command()
             .arg("--version")
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or_default().to_string())

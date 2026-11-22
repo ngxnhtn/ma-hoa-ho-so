@@ -1,7 +1,8 @@
 # Đóng gói bộ cài macOS (Apple Silicon, .dmg) và Windows (x64, .msi), kèm sẵn
 # PDFium, Tesseract và vie.traineddata (ticket 09). Chạy tay (Actions → Đóng
 # gói → Run workflow) hoặc khi gắn tag v*; bộ cài nằm ở Artifacts của lần chạy.
-# Build trên macOS 14 để app chạy được từ macOS 14 trở lên.
+# Build trên macOS 15 (runner cũ nhất GitHub còn hỗ trợ) để app chạy được từ
+# macOS 15 trở lên: thư viện Homebrew đòi đúng phiên bản macOS của máy build.
 name: Đóng gói
 
 on:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,15 +31,16 @@ jobs:
           brew install tesseract
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
-      - name: Test
+      - name: Chạy test
         run: cargo test --workspace
+      - name: Cài gói JS
+        working-directory: app
+        run: pnpm install --frozen-lockfile
       - name: Gom thứ đi kèm app
         run: python3 scripts/stage-macos.py
       - name: Đóng gói
         working-directory: app
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm tauri build --bundles app,dmg --config src-tauri/tauri.bundle.conf.json
+        run: pnpm tauri build --bundles app,dmg --config src-tauri/tauri.bundle.conf.json
       - name: Kiểm tra bộ cài
         run: scripts/check-bundle-macos.sh
       - uses: actions/upload-artifact@v4
@@ -66,15 +68,16 @@ jobs:
         run: |
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
-      - name: Test
+      - name: Chạy test
         run: cargo test --workspace
+      - name: Cài gói JS
+        working-directory: app
+        run: pnpm install --frozen-lockfile
       - name: Gom thứ đi kèm app
         run: pwsh scripts/stage-windows.ps1
       - name: Đóng gói
         working-directory: app
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json
+        run: pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json
       - name: Kiểm tra bộ cài (cài thật trên máy CI)
         env:
           TESSERACT_PATH: ""

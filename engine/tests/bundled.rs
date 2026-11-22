@@ -23,6 +23,9 @@ fn dir_with(name: &str, paths: &[&str]) -> PathBuf {
     root
 }
 
+/// Thư viện PDFium trong `vendor/` khi dev (scripts/fetch-pdfium.sh): `bin/` trên Windows.
+const VENDOR_PDFIUM: &str = if cfg!(windows) { "pdfium/bin/" } else { "pdfium/lib/" };
+
 /// Như khi dev: có thư mục `vendor/` của repo để tìm.
 fn find(what: Bundled, env: Option<&str>, resources: Option<&Path>, vendor: &Path) -> PathBuf {
     locate_from(what, env.map(std::ffi::OsStr::new), resources, Some(vendor))
@@ -31,7 +34,7 @@ fn find(what: Bundled, env: Option<&str>, resources: Option<&Path>, vendor: &Pat
 #[test]
 fn an_environment_variable_points_straight_at_it() {
     let resources = dir_with("env-res", &["pdfium/"]);
-    let vendor = dir_with("env-vendor", &["pdfium/lib/"]);
+    let vendor = dir_with("env-vendor", &[VENDOR_PDFIUM]);
 
     assert_eq!(find(Pdfium, Some("/khac/pdfium"), Some(&resources), &vendor), PathBuf::from("/khac/pdfium"));
 }
@@ -39,7 +42,7 @@ fn an_environment_variable_points_straight_at_it() {
 #[test]
 fn the_installed_app_uses_what_it_ships_with() {
     let resources = dir_with("res", &["pdfium/", "tessdata/", if cfg!(windows) { "tesseract/tesseract.exe" } else { "tesseract/tesseract" }]);
-    let vendor = dir_with("res-vendor", &["pdfium/lib/", "tessdata/"]);
+    let vendor = dir_with("res-vendor", &[VENDOR_PDFIUM, "tessdata/"]);
 
     assert_eq!(find(Pdfium, None, Some(&resources), &vendor), resources.join("pdfium"));
     assert_eq!(find(TessData, None, Some(&resources), &vendor), resources.join("tessdata"));
@@ -50,9 +53,9 @@ fn the_installed_app_uses_what_it_ships_with() {
 #[test]
 fn during_development_the_vendor_folder_is_used() {
     let resources = dir_with("dev-res", &[]);
-    let vendor = dir_with("dev-vendor", &["pdfium/lib/", "tessdata/"]);
+    let vendor = dir_with("dev-vendor", &[VENDOR_PDFIUM, "tessdata/"]);
 
-    assert_eq!(find(Pdfium, None, Some(&resources), &vendor), vendor.join("pdfium/lib"));
+    assert_eq!(find(Pdfium, None, Some(&resources), &vendor), vendor.join(VENDOR_PDFIUM.trim_end_matches('/')));
     assert_eq!(find(TessData, None, None, &vendor), vendor.join("tessdata"));
 }
 

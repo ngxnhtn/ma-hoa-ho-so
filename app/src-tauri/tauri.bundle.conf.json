@@ -4,7 +4,7 @@
     "active": true,
     "resources": { "bundled/": "bundled/" },
     "copyright": "Phần mềm offline; mã nguồn bên thứ ba và giấy phép: xem thư mục bundled/ trong app.",
-    "macOS": { "signingIdentity": "-", "hardenedRuntime": false, "minimumSystemVersion": "14.0" },
+    "macOS": { "signingIdentity": "-", "hardenedRuntime": false, "minimumSystemVersion": "15.0" },
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
       "wix": { "language": "en-US" }

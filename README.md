@@ -22,7 +22,7 @@ Font Nhãn: Noto Sans Bold (SIL OFL 1.1, `engine/assets/fonts/OFL.txt`).
 
 ## Đóng gói
 
-Bộ cài macOS (Apple Silicon, `.dmg`) và Windows (x64, `.msi`) kèm sẵn PDFium, Tesseract và `vie.traineddata`. Bản phát hành build bằng GitHub Actions (`.github/workflows/dong-goi.yml`: chạy tay, hoặc gắn tag `v*`): build trên macOS 14 để app chạy được từ macOS 14. Build thử trên máy:
+Bộ cài macOS (Apple Silicon, `.dmg`) và Windows (x64, `.msi`) kèm sẵn PDFium, Tesseract và `vie.traineddata`. Bản phát hành build bằng GitHub Actions (`.github/workflows/dong-goi.yml`: chạy tay, hoặc gắn tag `v*`): build trên macOS 15 (runner cũ nhất GitHub còn hỗ trợ) để app chạy được từ macOS 15. Build thử trên máy:
 
 ```sh
 python3 scripts/stage-macos.py   # gom PDFium, Tesseract (Homebrew) + thư viện, tessdata vào app/src-tauri/bundled/
@@ -32,6 +32,6 @@ cd .. && scripts/check-bundle-macos.sh --run   # đủ thứ đi kèm, không tr
 
 Windows: `scripts/stage-windows.ps1` (cần `choco install tesseract`), `pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json`, `scripts/check-bundle-windows.ps1`.
 
-Bản phát hành chỉ tìm PDFium, Tesseract trong app (hoặc theo biến `PDFIUM_LIB_DIR`, `TESSERACT_PATH`, `TESSDATA_DIR`); `vendor/` và Tesseract trên PATH chỉ dùng khi dev. CLI bản release cần đặt cả ba biến.
+Bản phát hành chỉ tìm PDFium, Tesseract trong app (hoặc theo biến `PDFIUM_LIB_DIR`, `TESSERACT_PATH`, `TESSDATA_DIR`); `vendor/` và Tesseract trên PATH chỉ dùng khi dev. CLI và `cargo test --release` cần đặt cả ba biến.
 
 Tài liệu giả để thử: `cargo run --release -p engine --example sample_pdf -- 200 mau.pdf`. Hướng dẫn cài cho người dùng: `docs/huong-dan-cai-dat.md`.

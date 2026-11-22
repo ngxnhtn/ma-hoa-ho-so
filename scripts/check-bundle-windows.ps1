@@ -11,6 +11,10 @@ if (-not $msi) { Fail "không có bộ cài .msi" }
 "== Kích thước: {0:N0} MB" -f ($msi.Length / 1MB)
 if ($msi.Length -ge 500MB) { Fail "bộ cài vượt 500MB" }
 
+"== Gỡ Tesseract đã cài trên máy build (để thiếu DLL nào trong app thì lộ ra)"
+choco uninstall tesseract -y --no-progress | Out-Null
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:USERPROFILE\.cargo\bin"
+
 "== Cài bộ cài"
 $log = Join-Path $env:TEMP "cai-dat.log"
 $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$log`"" -Wait -PassThru
@@ -21,7 +25,7 @@ $res = Join-Path $exe.DirectoryName "bundled"
 "đã cài vào $($exe.DirectoryName)"
 
 "== Đủ thứ đi kèm"
-foreach ($f in @("pdfium\pdfium.dll", "tessdata\vie.traineddata", "tesseract\tesseract.exe")) {
+foreach ($f in @("pdfium\pdfium.dll", "tessdata\vie.traineddata", "tessdata\LICENSE", "tesseract\tesseract.exe", "THIRD-PARTY-NOTICES.txt")) {
   if (-not (Test-Path (Join-Path $res $f))) { Fail "thiếu $f" }
 }
 "PDFium, vie.traineddata, Tesseract: có"
