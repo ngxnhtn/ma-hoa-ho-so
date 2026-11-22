@@ -2,7 +2,7 @@
 // danh sách Thực thể, dữ liệu chuẩn. Mỗi tab có Hồ sơ riêng; tab bị ẩn giữ
 // nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PageCanvas, type EditableRegion } from "./PageCanvas";
+import { PageCanvas } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
@@ -12,8 +12,9 @@ import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, type Ocr } from "./OcrBanner";
 import {
+  addManualRegion,
   addMentions,
-  addRegion,
+  attachManualRegion,
   caseView,
   removeEntity,
   removeMention,
@@ -21,6 +22,10 @@ import {
   splitEntity,
   markReviewed,
   pageWords,
+  redo,
+  removeManualRegion,
+  undo,
+  updateManualRegion,
   editEntity,
   setKept,
   search,
@@ -42,7 +47,7 @@ import {
 /** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
 const VIEW_DPI = 144;
 
-const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [] };
+const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual: [], can_undo: false, can_redo: false };
 
 interface Props {
   doc: DocId;
@@ -58,11 +63,7 @@ interface Props {
   types: EntityTypeInfo[];
   /** Các Loại được tự nhận diện (Cài đặt). */
   suggestTypes: EntityType[];
-  /** Vùng che vẽ tay chưa gắn Thực thể (giữ ở App để "Xuất tất cả" dùng được). */
-  regions: EditableRegion[];
-  /** Ba hàm dưới đây không đổi giữa các lần vẽ (để không tải lại Hồ sơ). */
-  setRegions(doc: DocId, update: (rs: EditableRegion[]) => EditableRegion[]): void;
-  /** Hồ sơ vừa đổi: có thay đổi chưa xuất. */
+  /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
   onChanged(doc: DocId): void;
   /** Vừa lưu dữ liệu chuẩn. */
   onSaved(doc: DocId): void;
@@ -101,24 +102,34 @@ export function DocumentView(p: Props) {
   /** Đề xuất đã chạy (hoặc sẽ chạy ngay sau OCR) cho Tài liệu này. */
   const [suggested, setSuggested] = useState(p.suggestOnOpen);
   const [suggesting, setSuggesting] = useState(false);
-  const { onChanged, regions } = p;
-  const updateRegions = p.setRegions;
-  const setRegions = useCallback(
-    (update: (rs: EditableRegion[]) => EditableRegion[]) => updateRegions(doc, update),
-    [updateRegions, doc],
-  );
+  const { onChanged } = p;
+  /** Vùng che vẽ tay chưa gắn Thực thể. */
+  const regions = caseState.manual;
 
   /**
    * Hồ sơ vừa đổi: chỉ số Lần nhắc đang chọn có thể đã trỏ sang Lần nhắc khác,
-   * nên bỏ chọn.
+   * nên bỏ chọn; Vùng che vẽ tay đang chọn có thể đã mất (Hoàn tác).
    */
   const setCase = useCallback(
     (v: CaseView, changed = true) => {
       setCaseState(v);
       setSelectedMention(null);
+      setSelectedId((id) => (v.manual.some((r) => r.id === id) ? id : null));
       if (changed) onChanged(doc);
     },
     [onChanged, doc],
+  );
+
+  /** Một thao tác Duyệt xong: hiện màn Duyệt mới, hoặc báo lỗi. */
+  const apply = useCallback(
+    async (change: Promise<CaseView>) => {
+      try {
+        setCase(await change);
+      } catch (e) {
+        setStatus(`Lỗi: ${e}`);
+      }
+    },
+    [setCase],
   );
 
   // OCR xong: lấy Hồ sơ (đã có Đề xuất nếu mở với Tự đề xuất).
@@ -194,21 +205,36 @@ export function DocumentView(p: Props) {
   );
 
   const deleteSelected = useCallback(() => {
-    setRegions((rs) => rs.filter((r) => r.id !== selectedId));
-    setSelectedId(null);
-  }, [selectedId, setRegions]);
+    if (selectedId) void apply(removeManualRegion(doc, selectedId));
+  }, [selectedId, apply, doc]);
+
+  /** Đang Đề xuất thì chờ: Hồ sơ đang bận, Hoàn tác lúc này sẽ làm đứng cửa sổ. */
+  const onUndo = useCallback(() => {
+    if (!suggesting) void apply(undo(doc));
+  }, [suggesting, apply, doc]);
+  const onRedo = useCallback(() => {
+    if (!suggesting) void apply(redo(doc));
+  }, [suggesting, apply, doc]);
 
   useEffect(() => {
     if (!p.active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      const t = e.target;
+      // Trong ô chữ, phím tắt là của ô chữ (kể cả Hoàn tác chữ vừa gõ).
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) onRedo();
+        else onUndo();
+        return;
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
       if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
       if (e.key === "PageUp" || e.key === "ArrowLeft") goToPage(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [p.active, selectedId, deleteSelected, goToPage]);
+  }, [p.active, selectedId, deleteSelected, goToPage, onUndo, onRedo]);
 
   async function onExport() {
     setStatus("");
@@ -261,11 +287,8 @@ export function DocumentView(p: Props) {
   }
 
   async function attachSelected(target: Target, details?: NewEntityDetails) {
-    const region = regions.find((r) => r.id === selectedId);
-    if (!region) return;
-    setCase(await addRegion(doc, target, region, details));
-    setRegions((rs) => rs.filter((r) => r.id !== region.id));
-    setSelectedId(null);
+    if (!selectedId) return;
+    setCase(await attachManualRegion(doc, selectedId, target, details));
   }
 
   async function removeSelectedMention() {
@@ -321,6 +344,14 @@ export function DocumentView(p: Props) {
           <button onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))}>−</button> {Math.round(zoom * 100)}%{" "}
           <button onClick={() => setZoom((z) => Math.min(4, z + 0.25))}>+</button>
         </span>
+        <span>
+          <button onClick={onUndo} disabled={!caseState.can_undo || suggesting} title="Hoàn tác (Cmd/Ctrl+Z)">
+            ↶ Hoàn tác
+          </button>{" "}
+          <button onClick={onRedo} disabled={!caseState.can_redo || suggesting} title="Làm lại (Shift+Cmd/Ctrl+Z)">
+            ↷ Làm lại
+          </button>
+        </span>
         <button onClick={deleteSelected} disabled={!selectedId}>
           Xoá Vùng che
         </button>
@@ -353,8 +384,8 @@ export function DocumentView(p: Props) {
                 selectedMention={selectedMention}
                 onSelectMention={setSelectedMention}
                 focusedEntity={focused}
-                onAdd={(r) => setRegions((rs) => [...rs, r])}
-                onChange={(r) => setRegions((rs) => rs.map((x) => (x.id === r.id ? r : x)))}
+                onAdd={(r) => void apply(addManualRegion(doc, r))}
+                onChange={(r) => void apply(updateManualRegion(doc, r))}
               />
               {words.length > 0 && imageUrl && (
                 <TextLayer

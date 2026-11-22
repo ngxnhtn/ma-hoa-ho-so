@@ -3,12 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as KImage, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { EntityId, LabeledRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
-
-/** Vùng che trên màn hình Duyệt: thêm `id` để chọn và sửa. */
-export interface EditableRegion extends RedactionRegion {
-  id: string;
-}
+import type { EntityId, LabeledRegion, ManualRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
 
 interface Props {
   page: number;
@@ -18,7 +13,7 @@ interface Props {
   /** Số pixel màn hình trên một điểm PDF. */
   scale: number;
   /** Vùng che vẽ tay trên trang này (sửa được). */
-  regions: EditableRegion[];
+  regions: ManualRegion[];
   /** Vùng che của Thực thể trên trang này: bán trong suốt kèm Nhãn, không sửa trực tiếp. */
   entityRegions: LabeledRegion[];
   /** Vùng che của các kết quả tìm kiếm trên trang này. */
@@ -32,8 +27,8 @@ interface Props {
   /** Thực thể đang mở trong danh sách: mọi Vùng che của nó được tô sáng. */
   focusedEntity: EntityId | null;
   onSelectMention(m: MentionRef | null): void;
-  onAdd(r: EditableRegion): void;
-  onChange(r: EditableRegion): void;
+  onAdd(r: ManualRegion): void;
+  onChange(r: ManualRegion): void;
 }
 
 const MIN_SIZE_PT = 3;

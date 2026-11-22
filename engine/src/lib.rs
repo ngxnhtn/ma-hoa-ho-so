@@ -15,6 +15,7 @@ mod label;
 mod ocr;
 mod output;
 mod plan;
+mod review;
 mod search;
 mod suggest;
 mod text;
@@ -25,6 +26,7 @@ pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResu
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
+pub use review::{ManualRegion, Review, ReviewState, UNDO_STEPS};
 pub use search::{Mention, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
@@ -53,6 +55,10 @@ pub enum Error {
     DuplicateLabel(String),
     #[error("dữ liệu chuẩn không hợp lệ: {0}")]
     InvalidGroundTruth(String),
+    #[error("chưa có văn bản OCR (OCR chưa xong hoặc đã thất bại)")]
+    NoCase,
+    #[error("không có Vùng che vẽ tay {0:?}")]
+    UnknownRegion(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

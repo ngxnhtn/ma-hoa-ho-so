@@ -103,11 +103,20 @@ export interface LabeledRegion {
   mention: MentionRef | null;
 }
 
+/** Vùng che vẽ tay, chưa gắn Thực thể; `id` do giao diện đặt. */
+export interface ManualRegion extends RedactionRegion {
+  id: string;
+}
+
+/** Màn Duyệt của một Tài liệu. Khi OCR chưa xong hoặc thất bại thì chỉ có Vùng che vẽ tay. */
 export interface CaseView {
   entities: EntityView[];
   regions: LabeledRegion[];
   /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
   kept_regions: LabeledRegion[];
+  manual: ManualRegion[];
+  can_undo: boolean;
+  can_redo: boolean;
 }
 
 /** Một Tài liệu đang mở (một tab); không dùng lại sau khi đóng tab. */
@@ -166,8 +175,18 @@ export const addMentions = (
 ) => invoke<CaseView>("add_mentions", { doc, target, mentions, details: details ?? null, declined: declined ?? null });
 export const removeEntity = (doc: DocId, id: EntityId) => invoke<CaseView>("remove_entity", { doc, id });
 export const setKept = (doc: DocId, id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { doc, id, kept });
-export const addRegion = (doc: DocId, target: Target, region: RedactionRegion, details?: NewEntityDetails) =>
-  invoke<CaseView>("add_region", { doc, target, region: plainRegion(region), details: details ?? null });
+/** Gắn Vùng che vẽ tay `id` vào Thực thể (Vùng che rời danh sách vẽ tay). */
+export const attachManualRegion = (doc: DocId, id: string, target: Target, details?: NewEntityDetails) =>
+  invoke<CaseView>("attach_manual_region", { doc, id, target, details: details ?? null });
+export const addManualRegion = (doc: DocId, region: ManualRegion) =>
+  invoke<CaseView>("add_manual_region", { doc, region });
+/** Gọi một lần khi thả chuột: kéo hay đổi cỡ là một bước Hoàn tác. */
+export const updateManualRegion = (doc: DocId, region: ManualRegion) =>
+  invoke<CaseView>("update_manual_region", { doc, region });
+export const removeManualRegion = (doc: DocId, id: string) => invoke<CaseView>("remove_manual_region", { doc, id });
+/** Hoàn tác, Làm lại một thao tác Duyệt của Tài liệu; lịch sử riêng từng tab. */
+export const undo = (doc: DocId) => invoke<CaseView>("undo", { doc });
+export const redo = (doc: DocId) => invoke<CaseView>("redo", { doc });
 export const removeMention = (doc: DocId, at: MentionRef) => invoke<CaseView>("remove_mention", { doc, at });
 export const mergeEntities = (doc: DocId, from: EntityId, into: EntityId) =>
   invoke<CaseView>("merge_entities", { doc, from, into });
@@ -188,15 +207,10 @@ export const defaultGroundTruthPath = (input: string) => invoke<string>("default
 export const saveGroundTruth = (doc: DocId, output: string) => invoke<void>("save_ground_truth", { doc, output });
 export const openGroundTruth = (doc: DocId, input: string) => invoke<CaseView>("open_ground_truth", { doc, input });
 
-/** Chỉ các trường engine hiểu (bỏ `id` của giao diện). */
-function plainRegion({ page, x, y, width, height }: RedactionRegion): RedactionRegion {
-  return { page, x, y, width, height };
-}
-
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 
-export const exportRedacted = (doc: DocId, regions: RedactionRegion[], output: string) =>
-  invoke<void>("export_redacted", { doc, regions: regions.map(plainRegion), output });
+/** Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể của Tài liệu. */
+export const exportRedacted = (doc: DocId, output: string) => invoke<void>("export_redacted", { doc, output });
 
 /** Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`; `exists`: đã có file trùng tên. */
 export const exportTarget = (dir: string, input: string) =>

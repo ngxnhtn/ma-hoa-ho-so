@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { EditableRegion } from "./PageCanvas";
 import { DocumentView } from "./DocumentView";
 import { ocrFinished, type Ocr } from "./OcrBanner";
 import { SettingsDialog, loadSuggestTypes, saveSuggestTypes } from "./SettingsDialog";
@@ -56,9 +55,6 @@ export function App() {
   const [ocrByDoc, setOcrByDoc] = useState<Record<DocId, Ocr>>({});
   const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
   const [startedAt, setStartedAt] = useState<Record<DocId, number>>({});
-  const [regionsByDoc, setRegionsByDoc] = useState<Record<DocId, EditableRegion[]>>({});
-  /** Bản mới nhất của `regionsByDoc`: lúc xuất phải lấy đúng Vùng che hiện có. */
-  const regionsRef = useRef(regionsByDoc);
   /** Có thay đổi chưa xuất Bản đã che (hay lưu dữ liệu chuẩn). */
   const [dirty, setDirty] = useState<Record<DocId, boolean>>({});
   const dirtyRef = useRef(dirty);
@@ -87,15 +83,6 @@ export function App() {
     setDirty((d) => (d[doc] ? d : { ...d, [doc]: true }));
   }, []);
   const markSaved = useCallback((doc: DocId) => setDirty((d) => ({ ...d, [doc]: false })), []);
-  /** Vùng che vẽ tay đổi cũng là sửa. */
-  const updateRegions = useCallback(
-    (doc: DocId, update: (rs: EditableRegion[]) => EditableRegion[]) => {
-      regionsRef.current = { ...regionsRef.current, [doc]: update(regionsRef.current[doc] ?? []) };
-      setRegionsByDoc(regionsRef.current);
-      markChanged(doc);
-    },
-    [markChanged],
-  );
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
@@ -207,7 +194,6 @@ export function App() {
     setTabs((ts) => ts.filter((x) => x.doc !== t.doc));
     const rest = tabsRef.current;
     setActive((a) => (a === t.doc ? (rest[Math.min(i, rest.length - 1)]?.doc ?? null) : a));
-    setRegionsByDoc((m) => without(m, t.doc));
     setDirty((m) => without(m, t.doc));
     setOcrByDoc((m) => without(m, t.doc));
     setStartedAt((m) => without(m, t.doc));
@@ -220,10 +206,9 @@ export function App() {
    */
   async function exportTab(t: Tab, output: string) {
     const startedRevision = revisions.current[t.doc] ?? 0;
-    const regions = regionsRef.current[t.doc] ?? [];
     setExporting({ doc: t.doc, done: 0, total: t.pages.length });
     try {
-      await exportRedacted(t.doc, regions, output);
+      await exportRedacted(t.doc, output);
       // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
       if ((revisions.current[t.doc] ?? 0) === startedRevision) markSaved(t.doc);
     } finally {
@@ -381,8 +366,6 @@ export function App() {
           suggestOnOpen={t.suggestOnOpen}
           types={types}
           suggestTypes={suggestTypes}
-          regions={regionsByDoc[t.doc] ?? []}
-          setRegions={updateRegions}
           onChanged={markChanged}
           onSaved={markSaved}
           exporting={busy}

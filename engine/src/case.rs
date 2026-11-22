@@ -3,6 +3,7 @@
 //! Ticket 02: một Hồ sơ có đúng một Tài liệu (mặc định của spec).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -111,7 +112,7 @@ pub struct LabeledEntity {
     pub custom_label: Option<String>,
     /// `None` khi Giữ lại: Thực thể không bị che thì không có Nhãn.
     pub label: Option<String>,
-    /// Giá trị gốc (cho Bảng đối chiếu).
+    /// Giá trị gốc.
     pub value: String,
     /// Theo thứ tự đọc.
     pub mentions: Vec<Mention>,
@@ -127,7 +128,7 @@ pub struct MentionRef {
     pub index: usize,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Entity {
     id: EntityId,
     entity_type: EntityType,
@@ -176,9 +177,11 @@ const UNPLACED: Position = (usize::MAX, usize::MAX, 0);
 /// Lề quanh khung OCR của Lần nhắc: che thừa một chút để không lộ mép chữ, dấu.
 pub(crate) const MENTION_PADDING_PT: f32 = 1.0;
 
-#[derive(Debug, Clone)]
+/// Sao chép rẻ (văn bản OCR dùng chung giữa các bản sao), để lưu từng bước
+/// Hoàn tác.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Case {
-    text: DocumentText,
+    text: Arc<DocumentText>,
     entities: Vec<Entity>,
     next_id: u64,
     /// Vị trí các Lần nhắc Cần duyệt.
@@ -196,7 +199,7 @@ pub struct Case {
 impl Case {
     pub fn new(text: DocumentText) -> Self {
         Self {
-            text: text.normalized(),
+            text: Arc::new(text.normalized()),
             entities: Vec::new(),
             next_id: 1,
             needs_review: BTreeSet::new(),
