@@ -9,6 +9,11 @@ on:
   push:
     tags: ["v*"]
 
+# Chạy lại thì huỷ lượt cũ đang chạy (đỡ tốn phút macOS của repo riêng tư).
+concurrency:
+  group: dong-goi-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos:
     runs-on: macos-14
