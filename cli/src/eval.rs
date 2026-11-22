@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use engine::{
-    Case, DocumentText, Engine, GroundTruth, Mention, OcrEngine, Scorecard, Suggestion, TypeScore, document_sibling,
+    Case, DocumentText, Engine, GroundTruth, Mention, Scorecard, Suggestion, TypeScore, document_sibling,
     ground_truth_path, is_redacted_output, misses, score,
 };
+use crate::Ocr;
 use serde::{Deserialize, Serialize};
 
-pub fn run(engine: &Engine, ocr: &dyn OcrEngine, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
+pub fn run(engine: &Engine, ocr: &Ocr, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
     let mut total = Scorecard::default();
     let mut scored = 0;
     for pdf in documents(paths)? {
@@ -79,8 +80,9 @@ pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Kết quả OCR lưu cạnh Tài liệu (`<tên>.ocr.json`), kèm mã băm của file PDF
-/// và dấu hiệu của engine OCR để biết khi nào phải OCR lại.
+/// Kết quả OCR lưu cạnh Tài liệu (`<tên>.ocr.json` với Tesseract, mỗi engine
+/// một đuôi riêng), kèm mã băm của file PDF và dấu hiệu của engine OCR để biết
+/// khi nào phải OCR lại.
 #[derive(Serialize, Deserialize)]
 struct OcrCache {
     pdf_hash: String,
@@ -88,11 +90,11 @@ struct OcrCache {
     text: DocumentText,
 }
 
-pub(crate) fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) -> anyhow::Result<DocumentText> {
+pub(crate) fn ocr_cached(engine: &Engine, ocr: &Ocr, pdf_path: &Path) -> anyhow::Result<DocumentText> {
     let pdf = std::fs::read(pdf_path).with_context(|| format!("đọc {}", pdf_path.display()))?;
     let hash = format!("{:016x}", fnv1a(&pdf));
-    let fingerprint = ocr.fingerprint();
-    let cache_path = document_sibling(pdf_path, ".ocr.json");
+    let fingerprint = ocr.engine.fingerprint();
+    let cache_path = document_sibling(pdf_path, ocr.cache_suffix);
     if let Ok(bytes) = std::fs::read(&cache_path)
         && let Ok(cache) = serde_json::from_slice::<OcrCache>(&bytes)
         && cache.pdf_hash == hash
@@ -103,7 +105,10 @@ pub(crate) fn ocr_cached(engine: &Engine, ocr: &dyn OcrEngine, pdf_path: &Path) 
     let name = file_name(pdf_path);
     let progress = |done, total| eprintln!("OCR {name} {done}/{total}");
     let document = engine.load(pdf).with_context(|| format!("không đọc được PDF {}", pdf_path.display()))?;
-    let text = engine.ocr_document(&document, ocr, &progress, &Default::default())?;
+    let started = std::time::Instant::now();
+    let text = engine.ocr_document(&document, &*ocr.engine, &progress, &Default::default())?;
+    let (pages, seconds) = (text.pages.len(), started.elapsed().as_secs_f32());
+    eprintln!("OCR {name}: {pages} trang, {seconds:.1} giây ({:.2} giây/trang)", seconds / pages.max(1) as f32);
     let cache = OcrCache { pdf_hash: hash, ocr: fingerprint, text };
     // Không lưu được thì chỉ chậm hơn lần sau, không phải lỗi.
     if let Err(e) = serde_json::to_vec(&cache).map_err(anyhow::Error::from).and_then(|json| {

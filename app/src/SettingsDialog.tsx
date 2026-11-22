@@ -1,7 +1,8 @@
-// Hộp Cài đặt: chọn các Loại thực thể được tự nhận diện (Đề xuất). Lưu trên
-// máy (localStorage); mặc định Người và Khu vực.
+// Hộp Cài đặt: chọn các Loại thực thể được tự nhận diện (Đề xuất), và engine
+// OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Người và Khu vực,
+// Tesseract.
 import { useEffect } from "react";
-import type { EntityType, EntityTypeInfo } from "./engine";
+import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo } from "./engine";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
@@ -22,10 +23,24 @@ export function saveSuggestTypes(types: EntityType[]) {
   localStorage.setItem(TYPES_KEY, JSON.stringify(types));
 }
 
+const OCR_KEY = "engine-ocr";
+
+export function loadOcrEngine(): OcrChoice {
+  return localStorage.getItem(OCR_KEY) === "AppleVision" ? "AppleVision" : "Tesseract";
+}
+
+export function saveOcrEngine(engine: OcrChoice) {
+  localStorage.setItem(OCR_KEY, engine);
+}
+
 interface Props {
   entityTypes: EntityTypeInfo[];
   suggestTypes: EntityType[];
   onChange(types: EntityType[]): void;
+  /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
+  ocrEngines: OcrEngineInfo[];
+  ocrEngine: OcrChoice;
+  onOcrEngineChange(engine: OcrChoice): void;
   onClose(): void;
 }
 
@@ -72,6 +87,29 @@ export function SettingsDialog(p: Props) {
         <p style={{ margin: "8px 0 0", fontSize: 12, color: "#555" }}>
           Ngày sinh không tự nhận diện; muốn che thì đánh dấu tay.
         </p>
+        {p.ocrEngines.length > 1 && (
+          <>
+            <div style={{ fontWeight: 600, marginTop: 12 }}>Engine OCR</div>
+            <p style={{ margin: "4px 0 8px", fontSize: 12, color: "#555" }}>
+              Áp dụng cho Tài liệu mở sau khi đổi. Apple Vision nhanh hơn khoảng 4 lần, độ phủ gần như Tesseract nhưng
+              đề xuất thừa nhiều hơn một chút.
+            </p>
+            {p.ocrEngines.map((e) => (
+              <label key={e.id} style={{ display: "block", color: e.unavailable ? "#999" : undefined }} title={e.unavailable ?? undefined}>
+                <input
+                  type="radio"
+                  name="engine-ocr"
+                  checked={p.ocrEngine === e.id}
+                  disabled={e.unavailable !== null}
+                  onChange={() => p.onOcrEngineChange(e.id)}
+                />{" "}
+                {e.name}
+                {e.id === "Tesseract" && " (mặc định)"}
+                {e.unavailable && ` (không dùng được: ${e.unavailable})`}
+              </label>
+            ))}
+          </>
+        )}
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
           <button onClick={p.onClose}>Đóng</button>
         </div>

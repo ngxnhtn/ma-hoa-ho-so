@@ -13,7 +13,7 @@ use queue::OcrQueue;
 
 use engine::{
     Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
-    PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
+    OcrEngine, PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -51,6 +51,8 @@ struct Tab {
     review: Mutex<Review>,
     /// Các Loại cần Đề xuất khi OCR xong; `None`: không Đề xuất.
     suggest: Option<Vec<EntityType>>,
+    /// Engine OCR chọn trong Cài đặt lúc mở.
+    ocr_engine: OcrChoice,
     /// Đặt khi đóng tab, để dừng lượt OCR của Tài liệu này.
     cancel: AtomicBool,
 }
@@ -91,9 +93,15 @@ struct OpenReply {
 /// tab thì trả về tab đó. Tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua
 /// `ocr-finished`, hàng đợi qua `ocr-queue`. `suggest`: khi OCR xong, biến Đề
 /// xuất thuộc các Loại này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
-/// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo.
+/// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo. `ocr_engine`:
+/// engine OCR chọn trong Cài đặt.
 #[tauri::command]
-async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: AppHandle) -> CmdResult<OpenReply> {
+async fn open_document(
+    path: PathBuf,
+    suggest: Option<Vec<EntityType>>,
+    ocr_engine: OcrChoice,
+    app: AppHandle,
+) -> CmdResult<OpenReply> {
     in_background(app, move |app| {
         let path = std::fs::canonicalize(&path).map_err(to_message)?;
         let session = app.state::<Session>();
@@ -117,7 +125,7 @@ async fn open_document(path: PathBuf, suggest: Option<Vec<EntityType>>, app: App
         }
         s.next_id += 1;
         let doc = DocId(s.next_id);
-        let tab = Tab { path, document, review: Mutex::default(), suggest, cancel: AtomicBool::new(false) };
+        let tab = Tab { path, document, review: Mutex::default(), suggest, ocr_engine, cancel: AtomicBool::new(false) };
         s.tabs.insert(doc, Arc::new(tab));
         let next = s.queue.push(doc);
         queue_changed(&app, s, next);
@@ -155,11 +163,12 @@ fn start_ocr(app: AppHandle, doc: DocId) {
         let tab = session.0.lock().unwrap().tab(doc).ok();
         if let Some(tab) = tab {
             let engine = app.state::<Engine>();
-            let ocr = app.state::<Tesseract>();
             let progress = |done, total| {
                 let _ = app.emit("ocr-progress", OcrProgress { doc, done, total });
             };
-            let result = engine.ocr_document(&tab.document, ocr.inner(), &progress, &tab.cancel).map(|text| {
+            let ocr = app.state::<OcrEngines>().inner().get(tab.ocr_engine);
+            let text = ocr.and_then(|ocr| engine.ocr_document(&tab.document, ocr, &progress, &tab.cancel));
+            let result = text.map(|text| {
                 let mut case = Case::new(text);
                 if let Some(types) = &tab.suggest {
                     case.suggest_and_propagate(types);
@@ -224,6 +233,59 @@ struct EntityTypeView {
 #[tauri::command]
 fn entity_types() -> Vec<EntityTypeView> {
     EntityType::ALL.iter().map(|&t| EntityTypeView { id: t, name: t.label_prefix() }).collect()
+}
+
+/// Engine OCR chọn được trong Cài đặt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum OcrChoice {
+    Tesseract,
+    /// Chỉ có trên macOS.
+    AppleVision,
+}
+
+/// Các engine OCR của máy này.
+struct OcrEngines {
+    tesseract: Tesseract,
+    /// Lỗi khi Vision trên máy không đọc được tiếng Việt.
+    #[cfg(target_os = "macos")]
+    vision: Result<engine::AppleVision, String>,
+}
+
+impl OcrEngines {
+    fn get(&self, choice: OcrChoice) -> engine::Result<&dyn OcrEngine> {
+        match choice {
+            OcrChoice::Tesseract => Ok(&self.tesseract),
+            #[cfg(target_os = "macos")]
+            OcrChoice::AppleVision => {
+                self.vision.as_ref().map(|v| v as &dyn OcrEngine).map_err(|e| engine::Error::Ocr(e.clone()))
+            }
+            #[cfg(not(target_os = "macos"))]
+            OcrChoice::AppleVision => Err(engine::Error::Ocr("Apple Vision chỉ có trên macOS".into())),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct OcrEngineView {
+    id: OcrChoice,
+    name: &'static str,
+    /// Lý do không dùng được trên máy này; `None` khi dùng được.
+    unavailable: Option<String>,
+}
+
+/// Các engine OCR để chọn trong Cài đặt. Apple Vision chỉ có trên macOS.
+#[tauri::command]
+fn ocr_engines(engines: State<OcrEngines>) -> Vec<OcrEngineView> {
+    let mut out = vec![OcrEngineView { id: OcrChoice::Tesseract, name: "Tesseract", unavailable: None }];
+    #[cfg(target_os = "macos")]
+    out.push(OcrEngineView {
+        id: OcrChoice::AppleVision,
+        name: "Apple Vision",
+        unavailable: engines.vision.as_ref().err().cloned(),
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = engines;
+    out
 }
 
 #[derive(Serialize)]
@@ -682,7 +744,12 @@ fn main() {
         .setup(|app| {
             app.manage(Engine::new(&vendored(app, "PDFIUM_LIB_DIR", "pdfium/lib", ""))?);
             let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
-            app.manage(Tesseract::new(program.into(), vendored(app, "TESSDATA_DIR", "tessdata", "tessdata")));
+            app.manage(OcrEngines {
+                tesseract: Tesseract::new(program.into(), vendored(app, "TESSDATA_DIR", "tessdata", "tessdata")),
+                // Không tự sửa chính tả: trên 6 file mẫu, bật lên không phủ thêm mà chậm gấp đôi.
+                #[cfg(target_os = "macos")]
+                vision: engine::AppleVision::new(false).map_err(|e| e.to_string()),
+            });
             app.manage(Session::default());
             Ok(())
         })
@@ -691,6 +758,7 @@ fn main() {
             close_document,
             render_page,
             entity_types,
+            ocr_engines,
             case_view,
             suggest,
             search,

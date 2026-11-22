@@ -7,7 +7,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DocumentView } from "./DocumentView";
 import { ocrFinished, type Ocr } from "./OcrBanner";
-import { SettingsDialog, loadSuggestTypes, saveSuggestTypes } from "./SettingsDialog";
+import { SettingsDialog, loadOcrEngine, loadSuggestTypes, saveOcrEngine, saveSuggestTypes } from "./SettingsDialog";
 import {
   closeDocument,
   defaultOutputPath,
@@ -15,12 +15,15 @@ import {
   exportRedacted,
   exportTarget,
   onExportProgress,
+  ocrEngines as fetchOcrEngines,
   onOcrEvents,
   openDocument,
   type DocId,
   type EntityType,
   type EntityTypeInfo,
   type ExportProgress,
+  type OcrChoice,
+  type OcrEngineInfo,
   type OcrQueue,
   type PageInfo,
 } from "./engine";
@@ -71,6 +74,8 @@ export function App() {
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
   /** Các Loại thực thể được tự nhận diện (Cài đặt). */
   const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
+  const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
+  const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setTabs = (update: (t: Tab[]) => Tab[]) => {
@@ -86,6 +91,7 @@ export function App() {
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
+    void fetchOcrEngines().then(setOcrEngineList);
     const unlisten = onOcrEvents(
       (p) =>
         setOcrByDoc((m) => {
@@ -124,13 +130,19 @@ export function App() {
    * Mở các PDF, mỗi Tài liệu một tab, theo thứ tự chọn. Tab mới không giành
    * chỗ tab đang xem; chọn lại Tài liệu đã có tab thì chuyển sang tab đó.
    */
+  /** Engine đã chọn, hoặc Tesseract khi engine đó không dùng được trên máy này. */
+  function usableOcrEngine(): OcrChoice {
+    const chosen = ocrEngineList.find((e) => e.id === ocrEngine);
+    return chosen && chosen.unavailable === null ? ocrEngine : "Tesseract";
+  }
+
   async function openPaths(paths: string[]) {
     const errors: string[] = [];
     let opened: DocId | null = null;
     let existing: DocId | null = null;
     for (const path of paths) {
       try {
-        const o = await openDocument(path, autoSuggest ? suggestTypes : null);
+        const o = await openDocument(path, autoSuggest ? suggestTypes : null, usableOcrEngine());
         if (o.already_open) {
           existing ??= o.doc;
           continue;
@@ -318,6 +330,12 @@ export function App() {
           onChange={(t) => {
             setSuggestTypes(t);
             saveSuggestTypes(t);
+          }}
+          ocrEngines={ocrEngineList}
+          ocrEngine={ocrEngine}
+          onOcrEngineChange={(e) => {
+            setOcrEngine(e);
+            saveOcrEngine(e);
           }}
           onClose={() => setSettingsOpen(false)}
         />

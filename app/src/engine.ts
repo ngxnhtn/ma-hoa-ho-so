@@ -134,8 +134,19 @@ export interface OpenedDocument {
  * thì trả về tab đó). `suggest`: các Loại cần Đề xuất khi OCR xong; `null`:
  * không Đề xuất.
  */
-export const openDocument = (path: string, suggest: EntityType[] | null) =>
-  invoke<OpenedDocument>("open_document", { path, suggest });
+export const openDocument = (path: string, suggest: EntityType[] | null, ocrEngine: OcrChoice) =>
+  invoke<OpenedDocument>("open_document", { path, suggest, ocrEngine });
+
+/** Engine OCR chọn trong Cài đặt; Apple Vision chỉ có trên macOS. */
+export type OcrChoice = "Tesseract" | "AppleVision";
+export interface OcrEngineInfo {
+  id: OcrChoice;
+  name: string;
+  /** Lý do không dùng được trên máy này; `null` khi dùng được. */
+  unavailable: string | null;
+}
+/** Các engine OCR của máy này (trên Windows chỉ có Tesseract). */
+export const ocrEngines = () => invoke<OcrEngineInfo[]>("ocr_engines");
 /** Đóng tab: huỷ OCR của Tài liệu đó (đang chạy hoặc đang chờ). */
 export const closeDocument = (doc: DocId) => invoke<void>("close_document", { doc });
 

@@ -14,7 +14,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Xử lý ảnh & OCR
 - Dựng trang bằng pdfium-render. Không dùng MuPDF hay bất kỳ phụ thuộc AGPL/GPL nào (ADR-0002).
-- OCR: Tesseract `vie` (best) mặc định, đóng gói sẵn; Apple Vision là tuỳ chọn trên macOS. Engine OCR thay được qua một interface; so sánh hai engine trên `pdfs/` trước khi chốt mặc định.
+- OCR: Tesseract `vie` (best) mặc định, đóng gói sẵn; Apple Vision là tuỳ chọn trên macOS. Engine OCR thay được qua một interface. Đã so hai engine trên `pdfs/` (`docs/research/so-sanh-tesseract-va-apple-vision.md`): giữ Tesseract mặc định.
 
 ## Nhận diện Thực thể
 - Loại thực thể và Nhãn: `Người`, `Địa chỉ`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam), `Ngày sinh` (cả năm sinh), `Liên lạc`, `Biển số`, `Tài khoản`, `Tổ chức`.
