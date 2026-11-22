@@ -1,7 +1,8 @@
-// Hộp Cài đặt: chọn các Loại thực thể được tự nhận diện (Đề xuất), và engine
-// OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Người và Khu vực,
-// Tesseract.
+// Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
+// mở, và engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định
+// Người và Khu vực, có Tự đề xuất, Tesseract.
 import { useEffect } from "react";
+import { X } from "lucide-react";
 import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo } from "./engine";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
@@ -47,6 +48,9 @@ interface Props {
   entityTypes: EntityTypeInfo[];
   suggestTypes: EntityType[];
   onChange(types: EntityType[]): void;
+  /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
+  autoSuggest: boolean;
+  onAutoSuggestChange(on: boolean): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
   /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
@@ -67,62 +71,75 @@ export function SettingsDialog(p: Props) {
     p.onChange(on ? [...p.suggestTypes, id] : p.suggestTypes.filter((x) => x !== id));
 
   return (
-    <div
-      onClick={p.onClose}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", display: "grid", placeItems: "center", zIndex: 100 }}
-    >
-      <div
-        role="dialog"
-        aria-label="Cài đặt"
-        onClick={(e) => e.stopPropagation()}
-        style={{ background: "white", borderRadius: 8, padding: 16, width: 360, fontSize: 14, boxShadow: "0 8px 30px rgba(0,0,0,0.25)" }}
-      >
-        <h3 style={{ margin: "0 0 8px" }}>Cài đặt</h3>
-        <div style={{ fontWeight: 600 }}>Tự nhận diện các Loại thực thể</div>
-        <p style={{ margin: "4px 0 8px", fontSize: 12, color: "#555" }}>
-          Dùng khi mở Tài liệu (nếu bật "Tự đề xuất khi mở") và khi bấm Đề xuất. Thực thể đã có không đổi; bật thêm Loại
-          rồi bấm Đề xuất để nhận diện thêm.
-        </p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-          {choosable.map((t) => (
-            <label key={t.id}>
-              <input
-                type="checkbox"
-                checked={p.suggestTypes.includes(t.id)}
-                onChange={(e) => toggle(t.id, e.target.checked)}
-              />{" "}
-              {t.name}
-            </label>
-          ))}
+    <div className="overlay" onClick={p.onClose}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="Cài đặt" onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-header">
+          <h2>Cài đặt</h2>
+          <button className="btn btn-ghost btn-icon" onClick={p.onClose} aria-label="Đóng">
+            <X size={18} />
+          </button>
         </div>
-        <p style={{ margin: "8px 0 0", fontSize: 12, color: "#555" }}>
-          Ngày sinh không tự nhận diện; muốn che thì đánh dấu tay.
-        </p>
+
+        <section className="dialog-section">
+          <h3>Tự nhận diện các Loại thực thể</h3>
+          <p className="hint" style={{ marginBottom: 10 }}>
+            Dùng khi mở Tài liệu và khi bấm Đề xuất. Thực thể đã có không đổi; bật thêm Loại rồi bấm Đề xuất để nhận
+            diện thêm. Ngày sinh không tự nhận diện, muốn che thì đánh dấu tay.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px" }}>
+            {choosable.map((t) => (
+              <label key={t.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={p.suggestTypes.includes(t.id)}
+                  onChange={(e) => toggle(t.id, e.target.checked)}
+                />
+                {t.name}
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="dialog-section">
+          <label className="switch" style={{ justifyContent: "space-between", width: "100%" }}>
+            <span>
+              <h3>Tự đề xuất khi mở</h3>
+              <span className="hint">Tắt khi đánh dấu Dữ liệu chuẩn, để không bắt đầu từ chính kết quả cần đo.</span>
+            </span>
+            <input type="checkbox" checked={p.autoSuggest} onChange={(e) => p.onAutoSuggestChange(e.target.checked)} />
+          </label>
+        </section>
+
         {p.ocrEngines.length > 1 && (
-          <>
-            <div style={{ fontWeight: 600, marginTop: 12 }}>Engine OCR</div>
-            <p style={{ margin: "4px 0 8px", fontSize: 12, color: "#555" }}>
+          <section className="dialog-section">
+            <h3>Engine OCR</h3>
+            <p className="hint" style={{ marginBottom: 10 }}>
               Áp dụng cho Tài liệu mở sau khi đổi. Apple Vision nhanh hơn khoảng 4 lần, độ phủ gần như Tesseract, nhưng
               Vùng che rộng hơn chữ (có thể lấn lên dấu của dòng bên dưới).
             </p>
-            {p.ocrEngines.map((e) => (
-              <label key={e.id} style={{ display: "block", color: e.unavailable ? "#999" : undefined }} title={e.unavailable ?? undefined}>
-                <input
-                  type="radio"
-                  name="engine-ocr"
-                  checked={p.ocrEngine === e.id}
-                  disabled={e.unavailable !== null}
-                  onChange={() => p.onOcrEngineChange(e.id)}
-                />{" "}
-                {e.name}
-                {e.id === "Tesseract" && " (mặc định)"}
-                {e.unavailable && ` (không dùng được: ${e.unavailable})`}
-              </label>
-            ))}
-          </>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {p.ocrEngines.map((e) => (
+                <label key={e.id} className="check" style={{ color: e.unavailable ? "var(--text-faint)" : undefined }} title={e.unavailable ?? undefined}>
+                  <input
+                    type="radio"
+                    name="engine-ocr"
+                    checked={p.ocrEngine === e.id}
+                    disabled={e.unavailable !== null}
+                    onChange={() => p.onOcrEngineChange(e.id)}
+                  />
+                  {e.name}
+                  {e.id === "Tesseract" && <span className="badge">Mặc định</span>}
+                  {e.unavailable && <span className="hint">không dùng được: {e.unavailable}</span>}
+                </label>
+              ))}
+            </div>
+          </section>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
-          <button onClick={p.onClose}>Đóng</button>
+
+        <div className="dialog-footer">
+          <button className="btn btn-primary" onClick={p.onClose}>
+            Xong
+          </button>
         </div>
       </div>
     </div>

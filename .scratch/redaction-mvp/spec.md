@@ -34,7 +34,8 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
-- Giữa: trang đang xem, Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: danh sách Thực thể theo Loại, có công tắc Giữ lại, sửa Nhãn, số Lần nhắc, gộp/tách.
+- Nút chia ba cấp, mỗi cấp một chỗ: việc của cả app (mở, xuất tất cả, Cài đặt) trên thanh tab; việc của Tài liệu đang xem trên thanh công cụ (Hoàn tác/Làm lại, công cụ Bôi chữ/Vẽ Vùng che, Đề xuất; lật trang, zoom; menu ⋯ cho Dữ liệu chuẩn; nút chính Xuất Bản đã che); việc trên thứ đang chọn (gắn Vùng che vẽ tay vào Thực thể, xoá nó, bỏ một Lần nhắc) trong thẻ "Đang chọn" ở đầu cột phải.
+- Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Loại, Cần duyệt lên đầu; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
 - Bấm vào một Thực thể thì tô sáng mọi Lần nhắc của nó.
 - Tìm để che hàng loạt: mặc định khớp chính xác, không phân biệt hoa/thường; tuỳ chọn "bỏ qua dấu" và "chịu lỗi OCR"; người dùng chọn từng kết quả rồi gắn vào một Thực thể có sẵn hoặc mới.
 - Undo/Redo. Giao diện tiếng Việt.

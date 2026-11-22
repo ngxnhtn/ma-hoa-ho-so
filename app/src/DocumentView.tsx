@@ -1,12 +1,30 @@
-// Màn Duyệt của một Tài liệu (một tab): trang đang xem, Vùng che, tìm để che,
-// danh sách Thực thể, dữ liệu chuẩn. Mỗi tab có Hồ sơ riêng; tab bị ẩn giữ
-// nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
+// Màn Duyệt của một Tài liệu (một tab). Thanh công cụ: lịch sử và công cụ bên
+// trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải: thứ
+// đang chọn, rồi hai thẻ Thực thể và Tìm để che. Mỗi tab có Hồ sơ riêng; tab
+// bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  FileDown,
+  LoaderCircle,
+  Search,
+  Sparkles,
+  SquareDashed,
+  Tags,
+  TextCursor,
+  Redo2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { Menu } from "./Menu";
 import { PageCanvas } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
-import { GroundTruthPanel } from "./GroundTruthPanel";
+import { GroundTruthMenuItems } from "./GroundTruthPanel";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { SelectionMenu } from "./SelectionMenu";
@@ -48,6 +66,10 @@ import {
 
 /** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
 const VIEW_DPI = 144;
+/** Các mức zoom (điểm ảnh màn hình trên một điểm PDF); "fit": vừa bề ngang khung. */
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+/** Lề quanh trang trong khung xem (khớp `.canvas-area` padding). */
+const PAGE_MARGIN_PX = 48;
 
 const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual_regions: [], can_undo: false, can_redo: false };
 
@@ -80,7 +102,13 @@ interface Props {
 export function DocumentView(p: Props) {
   const { doc, pages } = p;
   const [page, setPage] = useState(0);
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState<number | "fit">("fit");
+  /** Bề ngang khung xem trang, để zoom "vừa khung". */
+  const [areaWidth, setAreaWidth] = useState(0);
+  const areaRef = useRef<HTMLElement>(null);
+  /** Công cụ "Vẽ Vùng che" (như giữ Shift); tắt: bôi đen chữ. */
+  const [drawMode, setDrawMode] = useState(false);
+  const [sideTab, setSideTab] = useState<"entities" | "search">("entities");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const images = useRef(new PageImages(doc, VIEW_DPI));
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -178,6 +206,20 @@ export function DocumentView(p: Props) {
   // Lật trang thì đóng menu bôi đen (đoạn chữ đã chọn thuộc trang cũ).
   useEffect(() => setMenu(null), [page]);
 
+  // "Tìm mọi chỗ giống thế này" trong menu bôi đen: mở thẻ Tìm để che.
+  useEffect(() => {
+    if (searchRequest) setSideTab("search");
+  }, [searchRequest]);
+
+  // Theo dõi bề ngang khung xem để zoom "vừa khung".
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area) return;
+    const observer = new ResizeObserver(([e]) => setAreaWidth(e.contentRect.width));
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (p.ocr.state !== "done") return setWords([]);
     let cancelled = false;
@@ -235,6 +277,7 @@ export function DocumentView(p: Props) {
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === "Escape") setDrawMode(false);
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
       if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
       if (e.key === "PageUp" || e.key === "ArrowLeft") goToPage(-1);
@@ -304,7 +347,15 @@ export function DocumentView(p: Props) {
   }
 
   const info = pages[page];
-  const scale = (VIEW_DPI / 72) * zoom * (1 / window.devicePixelRatio);
+  const fitScale = info && areaWidth > 0 ? Math.max(0.25, (areaWidth - PAGE_MARGIN_PX) / info.width_pt) : 1;
+  /** Điểm ảnh màn hình trên một điểm PDF. */
+  const scale = zoom === "fit" ? fitScale : zoom;
+  const zoomBy = (direction: 1 | -1) =>
+    setZoom(
+      direction > 0
+        ? (ZOOM_STEPS.find((z) => z > scale + 0.01) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1])
+        : ([...ZOOM_STEPS].reverse().find((z) => z < scale - 0.01) ?? ZOOM_STEPS[0]),
+    );
   const onPage = regions.filter((r) => r.page === page);
   const ocrDone = p.ocr.state === "done";
   const ocrPending = p.ocr.state === "running" || p.ocr.state === "queued";
@@ -312,59 +363,135 @@ export function DocumentView(p: Props) {
     .filter((t) => p.suggestTypes.includes(t.id))
     .map((t) => t.name)
     .join(", ");
+  const drawing = drawMode || shiftHeld;
+  const activeEntities = caseState.entities.filter((e) => !e.kept).length;
 
   return (
     <div style={{ display: p.active ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", borderBottom: "1px solid #ddd" }}>
-        {p.ocr.state !== "failed" && (
-          <button
-            onClick={() => void onSuggest()}
-            disabled={!ocrDone || suggesting || p.suggestTypes.length === 0}
-            title={
-              !ocrDone
-                ? "Chờ OCR xong"
-                : p.suggestTypes.length === 0
-                  ? "Chưa chọn Loại nào trong Cài đặt"
-                  : `Nhận diện tự động (${chosenTypeNames}) trên Tài liệu này: thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
-            }
-          >
-            {suggesting ? "Đang đề xuất…" : "Đề xuất"}
+      <div className="toolbar" role="toolbar" aria-label="Thao tác trên Tài liệu">
+        <div className="toolbar-group">
+          <button className="btn btn-ghost btn-icon" onClick={onUndo} disabled={!caseState.can_undo} title="Hoàn tác (⌘Z / Ctrl+Z)" aria-label="Hoàn tác">
+            <Undo2 size={18} />
           </button>
+          <button className="btn btn-ghost btn-icon" onClick={onRedo} disabled={!caseState.can_redo} title="Làm lại (⇧⌘Z / Ctrl+Shift+Z)" aria-label="Làm lại">
+            <Redo2 size={18} />
+          </button>
+        </div>
+        <div className="toolbar-sep" />
+        <div className="toolbar-group" role="group" aria-label="Công cụ trên trang">
+          <button
+            className="btn btn-ghost"
+            aria-pressed={!drawing}
+            onClick={() => setDrawMode(false)}
+            title="Bôi chữ: bôi đen chữ trên trang để che"
+            aria-label="Bôi chữ"
+          >
+            <TextCursor size={16} />
+            <span className="btn-label">Bôi chữ</span>
+          </button>
+          <button
+            className="btn btn-ghost"
+            aria-pressed={drawing}
+            onClick={() => setDrawMode(true)}
+            title="Vẽ Vùng che: kéo để vẽ bằng tay (hoặc giữ Shift khi kéo). Esc: quay lại bôi chữ"
+            aria-label="Vẽ Vùng che"
+          >
+            <SquareDashed size={16} />
+            <span className="btn-label">Vẽ Vùng che</span>
+          </button>
+        </div>
+        {p.ocr.state !== "failed" && (
+          <>
+            <div className="toolbar-sep" />
+            <button
+              className="btn btn-ghost"
+              onClick={() => void onSuggest()}
+              disabled={!ocrDone || suggesting || p.suggestTypes.length === 0}
+              aria-label="Đề xuất"
+              title={
+                !ocrDone
+                  ? "Chờ OCR xong"
+                  : p.suggestTypes.length === 0
+                    ? "Chưa chọn Loại nào trong Cài đặt"
+                    : `Nhận diện tự động (${chosenTypeNames}): thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
+              }
+            >
+              {suggesting ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
+              <span className="btn-label">{suggesting ? "Đang đề xuất…" : "Đề xuất"}</span>
+            </button>
+          </>
         )}
+
+        <div className="toolbar-spacer" />
+        <div className="toolbar-group" aria-label="Trang">
+          <button className="btn btn-ghost btn-icon" onClick={() => goToPage(-1)} disabled={page === 0} title="Trang trước (←, PageUp)" aria-label="Trang trước">
+            <ChevronLeft size={18} />
+          </button>
+          <span className="page-indicator">
+            Trang {page + 1} / {pages.length}
+          </span>
+          <button
+            className="btn btn-ghost btn-icon"
+            onClick={() => goToPage(1)}
+            disabled={page >= pages.length - 1}
+            title="Trang sau (→, PageDown)"
+            aria-label="Trang sau"
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+        <div className="toolbar-sep" />
+        <div className="toolbar-group" aria-label="Zoom">
+          <button className="btn btn-ghost btn-icon" onClick={() => zoomBy(-1)} disabled={scale <= ZOOM_STEPS[0]} title="Thu nhỏ" aria-label="Thu nhỏ">
+            <ZoomOut size={18} />
+          </button>
+          <button
+            className="btn btn-ghost btn-sm zoom-label"
+            onClick={() => setZoom("fit")}
+            title="Vừa bề ngang khung"
+            aria-pressed={zoom === "fit"}
+          >
+            {zoom === "fit" ? "Vừa khung" : `${Math.round(scale * 100)}%`}
+          </button>
+          <button
+            className="btn btn-ghost btn-icon"
+            onClick={() => zoomBy(1)}
+            disabled={scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+            title="Phóng to"
+            aria-label="Phóng to"
+          >
+            <ZoomIn size={18} />
+          </button>
+        </div>
+        <div className="toolbar-spacer" />
+
+        <Menu trigger={<Ellipsis size={18} />} label="Thêm thao tác">
+          {(close) => (
+            <GroundTruthMenuItems
+              doc={doc}
+              documentPath={p.path}
+              caseReady={ocrDone}
+              unattached={regions.length}
+              close={close}
+              onSaved={() => p.onSaved(doc)}
+              onOpened={(v) => {
+                // Vừa mở từ file: không phải thay đổi chưa lưu.
+                setCase(v, false);
+                setRecent([]);
+              }}
+              onMessage={setStatus}
+            />
+          )}
+        </Menu>
         <button
+          className="btn btn-primary"
           onClick={() => void onExport()}
           disabled={ocrPending || p.exporting}
-          title={ocrPending ? "Chờ OCR xong" : undefined}
+          title={ocrPending ? "Chờ OCR xong" : "Xuất Bản đã che của Tài liệu này"}
         >
-          {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}…` : "Xuất Bản đã che…"}
+          {p.exportProgress ? <LoaderCircle size={16} className="spin" /> : <FileDown size={16} />}
+          {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}` : "Xuất Bản đã che"}
         </button>
-        <span style={{ marginLeft: 16 }}>
-          <button onClick={() => goToPage(-1)} disabled={page === 0}>
-            ‹
-          </button>{" "}
-          Trang {page + 1}/{pages.length}{" "}
-          <button onClick={() => goToPage(1)} disabled={page >= pages.length - 1}>
-            ›
-          </button>
-        </span>
-        <span>
-          <button onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))}>−</button> {Math.round(zoom * 100)}%{" "}
-          <button onClick={() => setZoom((z) => Math.min(4, z + 0.25))}>+</button>
-        </span>
-        <span>
-          <button onClick={onUndo} disabled={!caseState.can_undo} title="Hoàn tác (Cmd/Ctrl+Z)">
-            ↶ Hoàn tác
-          </button>{" "}
-          <button onClick={onRedo} disabled={!caseState.can_redo} title="Làm lại (Shift+Cmd/Ctrl+Z)">
-            ↷ Làm lại
-          </button>
-        </span>
-        <button onClick={deleteSelected} disabled={!selectedId}>
-          Xoá Vùng che
-        </button>
-        <span style={{ color: "#555" }}>
-          {regions.length} Vùng che vẽ tay ({onPage.length} trên trang này) · Bôi đen chữ để che · Giữ Shift để vẽ
-        </span>
       </div>
       <OcrBanner
         ocr={p.ocr}
@@ -373,10 +500,10 @@ export function DocumentView(p: Props) {
         withSuggestions={suggested}
         entities={caseState.entities.length}
       />
-      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <main style={{ flex: 1, overflow: "auto", background: "#eee", padding: 16 }}>
+      <div className="workspace">
+        <main className="canvas-area" ref={areaRef} style={{ cursor: drawing ? "crosshair" : undefined }}>
           {info && (
-            <div style={{ width: "fit-content", margin: "0 auto", position: "relative" }}>
+            <div className="page-sheet">
               <PageCanvas
                 page={page}
                 info={info}
@@ -400,7 +527,7 @@ export function DocumentView(p: Props) {
                   scale={scale}
                   width={info.width_pt * scale}
                   height={info.height_pt * scale}
-                  passThrough={shiftHeld}
+                  passThrough={drawing}
                   onSelect={(selection, at) => setMenu({ selection, at, page })}
                   onClick={clickAt}
                 />
@@ -408,17 +535,7 @@ export function DocumentView(p: Props) {
             </div>
           )}
         </main>
-        <aside
-          style={{
-            width: 360,
-            borderLeft: "1px solid #ddd",
-            padding: 10,
-            overflow: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 16,
-          }}
-        >
+        <aside className="sidebar" aria-label="Duyệt">
           <SelectionPanel
             entityTypes={p.types}
             entities={caseState.entities}
@@ -426,49 +543,57 @@ export function DocumentView(p: Props) {
             selectedMention={selectedMention}
             caseReady={ocrDone}
             onAttach={attachSelected}
+            onDeleteRegion={deleteSelected}
             onRemoveMention={removeSelectedMention}
           />
-          <SearchPanel
-            caseReady={ocrDone}
-            entityTypes={p.types}
-            entities={caseState.entities}
-            onSearch={(query, options) => search(doc, query, options)}
-            onApply={addAndRemember}
-            request={searchRequest}
-            onResults={setResults}
-            onGoTo={setPage}
-          />
-          <EntityList
-            entityTypes={p.types}
-            entities={caseState.entities}
-            focused={focused}
-            onFocus={setFocused}
-            onGoTo={setPage}
-            onGoToMention={(at, n) => {
-              setPage(n);
-              setSelectedMention(at);
-            }}
-            onRemove={async (id) => setCase(await removeEntity(doc, id))}
-            onKeep={async (id, kept) => setCase(await setKept(doc, id, kept))}
-            onEdit={async (id, edit) => setCase(await editEntity(doc, id, edit))}
-            onMerge={async (from, into) => {
-              setCase(await mergeEntities(doc, from, into));
-              setFocused(into);
-            }}
-            onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
-            onReviewed={async (at) => setCase(await markReviewed(doc, at))}
-          />
-          <GroundTruthPanel
-            doc={doc}
-            documentPath={p.path}
-            caseReady={ocrDone}
-            unattached={regions.length}
-            onSaved={() => p.onSaved(doc)}
-            onOpened={(v) => {
-              setCase(v, false);
-              setRecent([]);
-            }}
-          />
+          <div className="sidebar-tabs">
+            <div className="segmented" role="tablist">
+              <button role="tab" aria-selected={sideTab === "entities"} onClick={() => setSideTab("entities")}>
+                <Tags size={15} />
+                Thực thể
+                {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
+              </button>
+              <button role="tab" aria-selected={sideTab === "search"} onClick={() => setSideTab("search")}>
+                <Search size={15} />
+                Tìm để che
+              </button>
+            </div>
+          </div>
+          <div className="sidebar-body" hidden={sideTab !== "entities"}>
+            <EntityList
+              entityTypes={p.types}
+              entities={caseState.entities}
+              caseReady={ocrDone}
+              focused={focused}
+              onFocus={setFocused}
+              onGoTo={setPage}
+              onGoToMention={(at, n) => {
+                setPage(n);
+                setSelectedMention(at);
+              }}
+              onRemove={async (id) => setCase(await removeEntity(doc, id))}
+              onKeep={async (id, kept) => setCase(await setKept(doc, id, kept))}
+              onEdit={async (id, edit) => setCase(await editEntity(doc, id, edit))}
+              onMerge={async (from, into) => {
+                setCase(await mergeEntities(doc, from, into));
+                setFocused(into);
+              }}
+              onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
+              onReviewed={async (at) => setCase(await markReviewed(doc, at))}
+            />
+          </div>
+          <div className="sidebar-body" hidden={sideTab !== "search"}>
+            <SearchPanel
+              caseReady={ocrDone}
+              entityTypes={p.types}
+              entities={caseState.entities}
+              onSearch={(query, options) => search(doc, query, options)}
+              onApply={addAndRemember}
+              request={searchRequest}
+              onResults={setResults}
+              onGoTo={setPage}
+            />
+          </div>
         </aside>
       </div>
       {menu && (
@@ -487,14 +612,25 @@ export function DocumentView(p: Props) {
           }}
         />
       )}
-      <footer style={{ padding: "4px 8px", borderTop: "1px solid #ddd", fontSize: 13, display: "flex", gap: 16 }}>
-        <span>{status}</span>
+      <footer className="statusbar">
+        <span className="statusbar-message" title={status}>
+          {status}
+        </span>
         {p.exportProgress && (
           <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            Đang xuất trang {p.exportProgress.done}/{p.exportProgress.total}…
+            Đang xuất trang {p.exportProgress.done}/{p.exportProgress.total}
             <progress value={p.exportProgress.done} max={Math.max(p.exportProgress.total, 1)} />
           </span>
         )}
+        {ocrDone && (
+          <span>
+            {activeEntities} Thực thể bị che
+            {regions.length > 0 && ` · ${regions.length} Vùng che vẽ tay chưa gắn`}
+          </span>
+        )}
+        <span className="statusbar-hints">
+          Bôi đen chữ để che · <span className="kbd">⇧</span> kéo để vẽ · <span className="kbd">⌘Z</span> hoàn tác
+        </span>
       </footer>
     </div>
   );

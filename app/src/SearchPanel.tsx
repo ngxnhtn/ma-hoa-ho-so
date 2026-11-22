@@ -1,5 +1,6 @@
 // Tìm để che hàng loạt: tìm, chọn/bỏ từng kết quả, gắn vào một Thực thể có sẵn hoặc mới.
 import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
 import type {
   EntityId,
@@ -81,77 +82,106 @@ export function SearchPanel(p: Props) {
   const free = freeIndices(results);
 
   return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Tìm để che</h3>
+    <section style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void runSearch();
         }}
-        style={{ display: "flex", gap: 4 }}
+        style={{ display: "flex", gap: 6 }}
       >
         <input
+          className="field"
+          type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={p.caseReady ? "Ví dụ: Khuất Văn Thanh" : "Đang OCR…"}
+          placeholder={p.caseReady ? "Họ tên, địa chỉ, số giấy tờ…" : "Chờ OCR xong…"}
           disabled={!p.caseReady}
+          aria-label="Chữ cần tìm"
           style={{ flex: 1 }}
         />
-        <button type="submit" disabled={!p.caseReady}>
+        <button className="btn btn-primary" type="submit" disabled={!p.caseReady || !query.trim()}>
+          <Search size={16} />
           Tìm
         </button>
       </form>
-      <label>
-        <input
-          type="checkbox"
-          checked={options.ignore_diacritics}
-          onChange={(e) => setOptions({ ...options, ignore_diacritics: e.target.checked })}
-        />{" "}
-        Bỏ qua dấu
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={options.ocr_tolerant}
-          onChange={(e) => setOptions({ ...options, ocr_tolerant: e.target.checked })}
-        />{" "}
-        Chịu lỗi OCR
-      </label>
+      <div className="actions" style={{ gap: 14 }}>
+        <label className="check" title="“Thanh” khớp cả “Thành”; “d” khớp “đ”">
+          <input
+            type="checkbox"
+            checked={options.ignore_diacritics}
+            onChange={(e) => setOptions({ ...options, ignore_diacritics: e.target.checked })}
+          />
+          Bỏ qua dấu
+        </label>
+        <label className="check" title="Coi I/l/1, 0/o là như nhau và cho phép sai vài ký tự">
+          <input
+            type="checkbox"
+            checked={options.ocr_tolerant}
+            onChange={(e) => setOptions({ ...options, ocr_tolerant: e.target.checked })}
+          />
+          Chịu lỗi OCR
+        </label>
+      </div>
 
       {results.length > 0 && (
         <>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-            <span>
-              {results.length} kết quả, chọn {chosen.size}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span className="hint">
+              {results.length} kết quả · đã chọn {chosen.size}
             </span>
-            <span>
-              <button onClick={() => setChosen(new Set(free))}>Chọn hết</button>{" "}
-              <button onClick={() => setChosen(new Set())}>Bỏ hết</button>
+            <span className="actions" style={{ gap: 2 }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setChosen(new Set(free))}>
+                Chọn hết
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setChosen(new Set())}>
+                Bỏ hết
+              </button>
             </span>
           </div>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 220, overflow: "auto", fontSize: 13 }}>
+          <ul className="list card" style={{ maxHeight: 260, overflow: "auto", padding: 4 }}>
             {results.map((r, i) => (
-              <li key={i} style={{ display: "flex", gap: 4, alignItems: "baseline", color: r.taken_by === null ? undefined : "#999" }}>
-                <input type="checkbox" checked={chosen.has(i)} disabled={r.taken_by !== null} onChange={() => toggle(i)} />
-                <a href="#" onClick={(e) => (e.preventDefault(), p.onGoTo(firstPage(r)))}>
-                  Tr. {firstPage(r) + 1}
-                </a>
-                <span>{r.mention.text}</span>
-                {r.taken_by !== null && <em>(đã thuộc {labelOf(r.taken_by)})</em>}
+              <li key={i} className="mention-row" style={{ color: r.taken_by === null ? undefined : "var(--text-faint)" }}>
+                <input
+                  type="checkbox"
+                  checked={chosen.has(i)}
+                  disabled={r.taken_by !== null}
+                  onChange={() => toggle(i)}
+                  aria-label={`Chọn kết quả ${i + 1}`}
+                />
+                <span
+                  className="mention-text"
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => p.onGoTo(firstPage(r))}
+                  onKeyDown={(e) => e.key === "Enter" && p.onGoTo(firstPage(r))}
+                  title="Xem trên trang"
+                >
+                  {r.mention.text}
+                  {r.taken_by !== null && <em className="hint"> · đã thuộc {labelOf(r.taken_by)}</em>}
+                </span>
+                <span className="page-ref">tr. {firstPage(r) + 1}</span>
               </li>
             ))}
           </ul>
-          <TargetPicker
-            entityTypes={p.entityTypes}
-            entities={p.entities}
-            suggestedValue={searched}
-            submitLabel={`Che ${chosen.size} kết quả đã chọn`}
-            disabled={chosen.size === 0}
-            onPick={apply}
-          />
+          <div className="card" style={{ background: "var(--surface-muted)" }}>
+            <TargetPicker
+              entityTypes={p.entityTypes}
+              entities={p.entities}
+              suggestedValue={searched}
+              submitLabel={`Che ${chosen.size} kết quả đã chọn`}
+              disabled={chosen.size === 0}
+              onPick={apply}
+            />
+          </div>
         </>
       )}
-      {message && <div style={{ fontSize: 13, color: "#555" }}>{message}</div>}
+      {message && <p className="hint">{message}</p>}
+      {results.length === 0 && !message && (
+        <p className="hint">
+          Tìm một chữ để che mọi chỗ xuất hiện cùng lúc. Kết quả được tô trên trang; bỏ chọn những chỗ không cần che.
+        </p>
+      )}
     </section>
   );
 }

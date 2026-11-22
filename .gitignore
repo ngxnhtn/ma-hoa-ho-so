@@ -9,3 +9,5 @@ node_modules/
 dist/
 .DS_Store
 app/src-tauri/gen/
+# Ảnh chụp và nhật ký của trình duyệt tự động khi soát giao diện.
+.playwright-mcp/

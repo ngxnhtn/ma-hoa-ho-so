@@ -20,14 +20,14 @@ Mỗi Thực thể chỉ đánh dấu một lần, với mọi Lần nhắc gắ
 
 ## Cách làm trong app
 
-1. **Bỏ chọn "Tự đề xuất khi mở"** ở thanh trên cùng, rồi mở Tài liệu và chờ OCR xong. Dữ liệu chuẩn là thước đo cho nhận diện tự động, nên không được bắt đầu từ chính các Đề xuất của nó. Vì vậy cũng đừng bấm nút **Đề xuất** cạnh ô này. Khi chưa có Đề xuất, app cũng không Lan truyền: tạo Thực thể mới thì chỉ những chỗ anh/chị chọn được gắn vào.
-2. **Bôi đen chữ** trên trang rồi chọn trong menu hiện ra: "Thêm vào" Thực thể có sẵn, "Tạo mới" theo Loại, hoặc "Tìm mọi chỗ giống thế này".
-3. **Tìm để che**: gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Loại) hoặc Thực thể có sẵn. Với Người, tìm cả Tên gọi ("Thanh" trong "bị cáo Thanh") rồi "Thêm vào" đúng người.
-4. **Chỗ OCR đọc sai quá xa** (không bôi đen hay tìm được): **giữ Shift** và kéo chuột vẽ Vùng che, rồi ở cột phải "Gắn Vùng che" vào Thực thể.
-5. **Soát**: bấm Nhãn của Thực thể ở cột phải để xem danh sách Lần nhắc (được tô sáng trên trang). Gắn nhầm người: chọn Lần nhắc rồi "Tách", và "Gộp vào…" người đúng.
-6. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, chọn "Bỏ Lần nhắc này". Sai Loại: bấm ✎ cạnh Thực thể, chọn Loại đúng rồi Lưu.
-7. Xem lại từng trang, rồi bấm **Dữ liệu chuẩn → Lưu…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
-8. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **Dữ liệu chuẩn → Mở để sửa…**.
+1. **Tắt "Tự đề xuất khi mở"** trong ⚙ Cài đặt (hoặc ở màn hình chào khi chưa mở Tài liệu nào), rồi mở Tài liệu và chờ OCR xong. Dữ liệu chuẩn là thước đo cho nhận diện tự động, nên không được bắt đầu từ chính các Đề xuất của nó. Vì vậy cũng đừng bấm nút **Đề xuất** trên thanh công cụ. Khi chưa có Đề xuất, app cũng không Lan truyền: tạo Thực thể mới thì chỉ những chỗ anh/chị chọn được gắn vào.
+2. **Bôi đen chữ** trên trang (công cụ "Bôi chữ") rồi chọn trong menu hiện ra: "Thêm vào" Thực thể có sẵn, "Thực thể mới" theo Loại, hoặc "Tìm mọi chỗ giống thế này".
+3. **Tìm để che** (thẻ thứ hai ở cột phải): gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Loại) hoặc Thực thể có sẵn. Với Người, tìm cả Tên gọi ("Thanh" trong "bị cáo Thanh") rồi "Thêm vào" đúng người.
+4. **Chỗ OCR đọc sai quá xa** (không bôi đen hay tìm được): chọn công cụ **Vẽ Vùng che** (hoặc giữ Shift) và kéo chuột vẽ, rồi ở thẻ "Đang chọn" đầu cột phải bấm "Gắn vào Thực thể".
+5. **Soát**: bấm một Thực thể ở thẻ Thực thể (cột phải) để xem danh sách Lần nhắc (được tô sáng trên trang). Gắn nhầm người: chọn Lần nhắc rồi "Tách", và "Gộp vào…" người đúng.
+6. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, rồi ở thẻ "Đang chọn" bấm "Bỏ Lần nhắc này". Sai Loại: rê chuột vào dòng Thực thể, bấm nút bút chì, chọn Loại đúng rồi Lưu. Làm nhầm thì ⌘Z (Hoàn tác).
+7. Xem lại từng trang, rồi bấm nút **⋯** trên thanh công cụ → **Lưu dữ liệu chuẩn…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
+8. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **⋯ → Mở dữ liệu chuẩn để sửa…**.
 
 ## Đo
 

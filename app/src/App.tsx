@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { CircleCheck, CircleX, Clock, FileText, FolderDown, FolderOpen, Info, LoaderCircle, Plus, Settings, X } from "lucide-react";
 import { DocumentView } from "./DocumentView";
 import { ocrFinished, type Ocr } from "./OcrBanner";
 import {
@@ -294,58 +295,15 @@ export function App() {
   }
 
   const busy = exporting !== null || exportingAll;
+  const setAutoSuggestSaved = (on: boolean) => {
+    setAutoSuggest(on);
+    localStorage.setItem(SUGGEST_KEY, on ? "on" : "off");
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "system-ui, sans-serif" }}>
-      <header style={{ display: "flex", gap: 8, alignItems: "center", padding: 8, borderBottom: "1px solid #ddd" }}>
-        <button onClick={() => void onOpen()} title="Chọn một hoặc nhiều PDF; cũng có thể kéo thả vào cửa sổ">
-          Mở Tài liệu…
-        </button>
-        <label title="Tắt khi đánh dấu Dữ liệu chuẩn" style={{ fontSize: 13 }}>
-          <input
-            type="checkbox"
-            checked={autoSuggest}
-            onChange={(e) => {
-              setAutoSuggest(e.target.checked);
-              localStorage.setItem(SUGGEST_KEY, e.target.checked ? "on" : "off");
-            }}
-          />{" "}
-          Tự đề xuất khi mở
-        </label>
-        <button
-          onClick={() => void exportAll()}
-          disabled={tabs.length === 0 || busy}
-          title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
-        >
-          {exportingAll ? "Đang xuất tất cả…" : "Xuất tất cả…"}
-        </button>
-        <button
-          onClick={() => setSettingsOpen(true)}
-          style={{ marginLeft: "auto" }}
-          title="Chọn các Loại thực thể được tự nhận diện"
-        >
-          ⚙ Cài đặt
-        </button>
-      </header>
-      {settingsOpen && (
-        <SettingsDialog
-          entityTypes={types}
-          suggestTypes={suggestTypes}
-          onChange={(t) => {
-            setSuggestTypes(t);
-            saveSuggestTypes(t);
-          }}
-          ocrEngines={ocrEngineList}
-          ocrEngine={effectiveOcrEngine}
-          onOcrEngineChange={(e) => {
-            setOcrEngine(e);
-            saveOcrEngine(e);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-      {tabs.length > 0 && (
-        <nav style={{ display: "flex", overflowX: "auto", background: "#f1f5f9", borderBottom: "1px solid #ddd" }}>
+    <div className="app">
+      <header className="topbar">
+        <div className="doc-tabs" role="tablist" aria-label="Tài liệu đang mở">
           {tabs.map((t) => (
             <TabButton
               key={t.doc}
@@ -357,22 +315,65 @@ export function App() {
               onClose={() => void closeTab(t)}
             />
           ))}
-        </nav>
+          <button
+            className="btn btn-ghost btn-icon"
+            style={{ alignSelf: "center", flex: "none" }}
+            onClick={() => void onOpen()}
+            title="Mở Tài liệu PDF (chọn được nhiều; cũng kéo thả được vào cửa sổ)"
+            aria-label="Mở Tài liệu"
+          >
+            <Plus size={18} />
+          </button>
+        </div>
+        <div className="topbar-actions">
+          {tabs.length > 1 && (
+            <button
+              className="btn btn-ghost"
+              onClick={() => void exportAll()}
+              disabled={busy}
+              title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
+            >
+              <FolderDown size={16} />
+              <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
+            </button>
+          )}
+          <button
+            className="btn btn-ghost btn-icon"
+            onClick={() => setSettingsOpen(true)}
+            title="Cài đặt: Loại tự nhận diện, Tự đề xuất khi mở, engine OCR"
+            aria-label="Cài đặt"
+          >
+            <Settings size={18} />
+          </button>
+        </div>
+      </header>
+      {settingsOpen && (
+        <SettingsDialog
+          entityTypes={types}
+          suggestTypes={suggestTypes}
+          onChange={(t) => {
+            setSuggestTypes(t);
+            saveSuggestTypes(t);
+          }}
+          autoSuggest={autoSuggest}
+          onAutoSuggestChange={setAutoSuggestSaved}
+          ocrEngines={ocrEngineList}
+          ocrEngine={effectiveOcrEngine}
+          onOcrEngineChange={(e) => {
+            setOcrEngine(e);
+            saveOcrEngine(e);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
       {notice && (
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: "4px 8px",
-            fontSize: 13,
-            background: "#fffbeb",
-            borderBottom: "1px solid #fde68a",
-          }}
-        >
-          <span style={{ flex: 1, wordBreak: "break-all" }}>{notice}</span>
-          <button onClick={() => setNotice("")} title="Đóng" style={{ border: "none", background: "none" }}>
-            ×
+        <div className="banner banner-warn" role="status">
+          <Info size={16} />
+          <span className="banner-body" style={{ wordBreak: "break-word" }}>
+            {notice}
+          </span>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setNotice("")} aria-label="Đóng thông báo">
+            <X size={14} />
           </button>
         </div>
       )}
@@ -396,35 +397,51 @@ export function App() {
         />
       ))}
       {tabs.length === 0 && (
-        <p style={{ textAlign: "center", color: "#666", padding: 24 }}>
-          Mở một hoặc nhiều Tài liệu PDF scan (hoặc kéo thả vào đây); mỗi Tài liệu mở thành một tab và được OCR lần
-          lượt. Khi OCR xong: bôi đen chữ trên trang để che, hoặc tìm để che hàng loạt; giữ Shift và kéo để vẽ Vùng che.
-          Rồi xuất Bản đã che.
-        </p>
+        <Welcome onOpen={() => void onOpen()} autoSuggest={autoSuggest} onAutoSuggestChange={setAutoSuggestSaved} />
       )}
-      {dropping && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(37,99,235,0.12)",
-            border: "3px dashed #2563eb",
-            display: "grid",
-            placeItems: "center",
-            fontSize: 20,
-            color: "#1e3a8a",
-            pointerEvents: "none",
-            zIndex: 200,
-          }}
-        >
-          Thả Tài liệu PDF để mở, mỗi Tài liệu một tab
-        </div>
-      )}
+      {dropping && <div className="drop-overlay">Thả Tài liệu PDF để mở, mỗi Tài liệu một tab</div>}
     </div>
   );
 }
 
-/** Một tab: tên Tài liệu, trạng thái OCR, dấu chưa xuất, nút đóng. */
+/** Màn hình khi chưa mở Tài liệu nào: mở, kéo thả, và ba bước làm việc. */
+function Welcome(p: { onOpen(): void; autoSuggest: boolean; onAutoSuggestChange(on: boolean): void }) {
+  return (
+    <main className="welcome">
+      <div className="welcome-card">
+        <FileText size={40} strokeWidth={1.5} className="faint" />
+        <h1>Mở bản án, cáo trạng để che thông tin cá nhân</h1>
+        <p className="muted">Kéo thả Tài liệu PDF scan vào đây, hoặc chọn từ máy. Mở được nhiều Tài liệu cùng lúc.</p>
+        <div className="actions" style={{ justifyContent: "center", marginTop: 20, gap: 16 }}>
+          <button className="btn btn-primary" style={{ height: 36, padding: "0 16px" }} onClick={p.onOpen}>
+            <FolderOpen size={16} />
+            Mở Tài liệu PDF…
+          </button>
+          <label className="switch" title="Tắt khi đánh dấu Dữ liệu chuẩn">
+            <input type="checkbox" checked={p.autoSuggest} onChange={(e) => p.onAutoSuggestChange(e.target.checked)} />
+            Tự đề xuất khi mở
+          </label>
+        </div>
+        <div className="welcome-steps">
+          <div className="welcome-step">
+            <b>1. Mở</b>
+            Mỗi Tài liệu một tab, được OCR lần lượt.
+          </div>
+          <div className="welcome-step">
+            <b>2. Duyệt</b>
+            Soát Thực thể đề xuất; bôi đen chữ hoặc tìm để che thêm.
+          </div>
+          <div className="welcome-step">
+            <b>3. Xuất</b>
+            Bản đã che: thông tin đã thay bằng Nhãn.
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** Một tab: trạng thái OCR, tên Tài liệu, dấu chưa xuất, nút đóng. */
 function TabButton(p: {
   tab: Tab;
   ocr: Ocr;
@@ -435,37 +452,28 @@ function TabButton(p: {
 }) {
   return (
     <div
+      className="doc-tab"
+      role="tab"
+      aria-selected={p.active}
+      tabIndex={0}
       onClick={p.onSelect}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && p.onSelect()}
+      onAuxClick={(e) => e.button === 1 && p.onClose()}
       title={p.tab.path}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        padding: "4px 8px",
-        fontSize: 13,
-        cursor: "pointer",
-        whiteSpace: "nowrap",
-        borderRight: "1px solid #ddd",
-        background: p.active ? "white" : undefined,
-        fontWeight: p.active ? 600 : undefined,
-      }}
     >
       <OcrBadge ocr={p.ocr} />
-      <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{p.tab.name}</span>
-      {p.dirty && (
-        <span title="Có thay đổi chưa xuất" style={{ color: "#b45309" }}>
-          ●
-        </span>
-      )}
+      <span className="doc-tab-name">{p.tab.name}</span>
+      {p.dirty && <span className="dirty-dot" title="Có thay đổi chưa xuất" />}
       <button
+        className="btn btn-ghost btn-icon btn-sm tab-close"
         onClick={(e) => {
           e.stopPropagation();
           p.onClose();
         }}
+        aria-label={`Đóng ${p.tab.name}`}
         title="Đóng tab"
-        style={{ border: "none", background: "none", padding: 0, cursor: "pointer" }}
       >
-        ×
+        <X size={14} />
       </button>
     </div>
   );
@@ -475,27 +483,29 @@ function OcrBadge({ ocr }: { ocr: Ocr }) {
   switch (ocr.state) {
     case "queued":
       return (
-        <span title={ocr.position > 0 ? `Đang chờ OCR (thứ ${ocr.position})` : "Đang chờ OCR"} style={{ color: "#64748b" }}>
-          ⏳{ocr.position > 0 ? ocr.position : ""}
+        <span className="faint" title={ocr.position > 0 ? `Đang chờ OCR (thứ ${ocr.position})` : "Đang chờ OCR"}>
+          <Clock size={14} />
         </span>
       );
     case "running":
       return (
-        <span title="Đang OCR" style={{ display: "flex", alignItems: "center", gap: 4, color: "#1d4ed8" }}>
-          <span className="spinner" />
-          {ocr.done}/{ocr.total}
+        <span title={`Đang OCR ${ocr.done}/${ocr.total} trang`} style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--accent)" }}>
+          <LoaderCircle size={14} className="spin" />
+          <span style={{ fontSize: "var(--text-xs)", fontVariantNumeric: "tabular-nums" }}>
+            {ocr.done}/{ocr.total}
+          </span>
         </span>
       );
     case "done":
       return (
-        <span title="OCR xong" style={{ color: "#16a34a" }}>
-          ✓
+        <span title="OCR xong" style={{ color: "var(--success)", display: "flex" }}>
+          <CircleCheck size={14} />
         </span>
       );
     case "failed":
       return (
-        <span title={`OCR thất bại: ${ocr.error}`} style={{ color: "#b91c1c" }}>
-          ✗
+        <span title={`OCR thất bại: ${ocr.error}`} style={{ color: "var(--danger)", display: "flex" }}>
+          <CircleX size={14} />
         </span>
       );
     default:

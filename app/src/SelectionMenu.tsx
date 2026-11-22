@@ -2,7 +2,9 @@
 // chữ vừa bôi đen nhất đứng đầu), tạo Thực thể mới theo Loại, tuỳ chỉnh, hoặc
 // tìm mọi chỗ giống thế này.
 import { useEffect, useRef, useState } from "react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
+import { TYPE_COLOR } from "./EntityList";
 import type {
   EntityId,
   EntityMatch,
@@ -96,86 +98,73 @@ export function SelectionMenu(p: Props) {
     : p.entities.filter((e) => !matched.includes(e)).sort((a, b) => recency(a.id) - recency(b.id));
   const listed = [...matched, ...rest].slice(0, MAX_LISTED);
 
-  // Giữ menu trong cửa sổ.
-  const left = Math.min(p.at.x, window.innerWidth - 300);
-  const top = Math.min(p.at.y + 8, window.innerHeight - 420);
+  // Giữ menu trong cửa sổ (rộng 300, cao tối đa 460: xem `.popover`).
+  const left = Math.min(p.at.x, window.innerWidth - 308);
+  const top = Math.min(p.at.y + 8, window.innerHeight - 468);
 
   return (
-    <div
-      ref={ref}
-      style={{
-        position: "fixed",
-        left: Math.max(left, 4),
-        top: Math.max(top, 4),
-        width: 290,
-        maxHeight: 460,
-        overflow: "auto",
-        background: "white",
-        border: "1px solid #ccc",
-        borderRadius: 6,
-        boxShadow: "0 4px 16px rgba(0,0,0,.2)",
-        padding: 8,
-        fontSize: 13,
-        zIndex: 100,
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-      }}
-    >
-      <div style={{ color: "#555", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={value}>
+    <div ref={ref} className="popover" style={{ left: Math.max(left, 4), top: Math.max(top, 4) }} role="dialog" aria-label="Che đoạn chữ đã bôi đen">
+      <div className="muted" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={value}>
         “{value}”
       </div>
 
       {p.entities.length > 0 && (
         <div>
-          <div style={{ fontWeight: 600 }}>Thêm vào</div>
+          <div className="menu-label" style={{ padding: "0 2px 4px" }}>
+            Thêm vào
+          </div>
           <input
+            className="field"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Lọc Thực thể (không dấu, viết tắt được)…"
             title="Khớp Nhãn hoặc Giá trị gốc: không dấu, sai một ký tự, đầu từ (ng v hung), chữ cái đầu (nvh)"
-            style={{ width: "100%", boxSizing: "border-box" }}
+            style={{ width: "100%", height: 28, marginBottom: 4 }}
           />
-          {typed && found.key === key && listed.length === 0 && (
-            <div style={{ color: "#777", padding: "3px 4px" }}>Không có Thực thể nào khớp</div>
-          )}
+          {typed && found.key === key && listed.length === 0 && <p className="hint" style={{ padding: "4px" }}>Không có Thực thể nào khớp</p>}
           {listed.map((e) => (
-            <button key={e.id} onClick={() => void add({ Existing: e.id })} style={menuItem}>
-              <b>{e.label ?? "Giữ lại"}</b> — {e.value}
+            <button key={e.id} className="menu-item" onClick={() => void add({ Existing: e.id })}>
+              <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
+              <b style={{ flex: "none" }}>{e.label ?? "Giữ lại"}</b>
+              <span className="entity-value">{e.value}</span>
             </button>
           ))}
         </div>
       )}
 
       <div>
-        <div style={{ fontWeight: 600 }}>Tạo mới</div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-          {p.entityTypes.map((t) =>
-            t.id === "Other" ? (
-              <button key={t.id} onClick={() => setOtherName("")}>
-                {t.name}…
-              </button>
-            ) : (
-              <button key={t.id} onClick={() => createNew(t.id)}>
-                {t.name}
-              </button>
-            ),
-          )}
+        <div className="menu-label" style={{ padding: "0 2px 4px" }}>
+          Thực thể mới
+        </div>
+        <div className="actions" style={{ gap: 4 }}>
+          {p.entityTypes.map((t) => (
+            <button
+              key={t.id}
+              className="btn btn-sm"
+              onClick={() => (t.id === "Other" ? setOtherName("") : createNew(t.id))}
+            >
+              <span className="type-dot" style={{ background: TYPE_COLOR[t.id] }} />
+              {t.id === "Other" ? `${t.name}…` : t.name}
+            </button>
+          ))}
         </div>
         {otherName !== null && (
           <input
+            className="field"
             autoFocus
             value={otherName}
             onChange={(e) => setOtherName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && otherName.trim() && createNew("Other", { category: otherName.trim() })}
             placeholder="Tên loại, rồi Enter (ví dụ: Trường học)"
-            style={{ width: "100%", boxSizing: "border-box", marginTop: 4 }}
+            style={{ width: "100%", marginTop: 6 }}
           />
         )}
       </div>
 
-      <button onClick={() => setCustom((c) => !c)} style={menuItem}>
-        Tuỳ chỉnh…
+      <div className="menu-sep" />
+      <button className="menu-item" onClick={() => setCustom((c) => !c)} aria-expanded={custom}>
+        <SlidersHorizontal size={16} />
+        Tuỳ chỉnh (Nhãn riêng, Giá trị gốc)…
       </button>
       {custom && (
         <TargetPicker
@@ -186,31 +175,18 @@ export function SelectionMenu(p: Props) {
           onPick={(target, details) => add(target, details)}
         />
       )}
-
       <button
+        className="menu-item"
         onClick={() => {
           p.onSearch(value);
           p.onClose();
         }}
-        style={menuItem}
       >
+        <Search size={16} />
         Tìm mọi chỗ giống thế này
       </button>
 
-      {error && <div style={{ color: "#b91c1c" }}>{error}</div>}
+      {error && <p className="error-text">{error}</p>}
     </div>
   );
 }
-
-const menuItem: React.CSSProperties = {
-  display: "block",
-  width: "100%",
-  textAlign: "left",
-  background: "none",
-  border: "none",
-  padding: "3px 4px",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-};

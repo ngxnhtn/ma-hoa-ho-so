@@ -1,0 +1,334 @@
+// Backend giả cho trang xem thử giao diện (chỉ dùng khi dev, không đóng gói):
+// trả lời các lệnh Tauri bằng một Tài liệu bịa ra, để chụp và soát giao diện
+// mà không cần engine hay dữ liệu thật. Mọi tên, địa chỉ đều là giả.
+import { emit } from "@tauri-apps/api/event";
+import type {
+  CaseView,
+  EntityTypeInfo,
+  EntityView,
+  LabeledRegion,
+  ManualRegion,
+  PageInfo,
+  Rect,
+  WordView,
+} from "../engine";
+
+const PAGE: PageInfo = { width_pt: 595, height_pt: 842, native_dpi: 300 };
+const FONT_PT = 11;
+const LINE_PT = 18;
+
+const PAGE_LINES: string[][] = [
+  [
+    "TÒA ÁN NHÂN DÂN                                   CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
+    "KHU VỰC 3 - TỈNH AN BÌNH                                Độc lập - Tự do - Hạnh phúc",
+    "Bản án số: 12/2025/HS-ST",
+    "",
+    "BẢN ÁN HÌNH SỰ SƠ THẨM",
+    "",
+    "Thành phần Hội đồng xét xử sơ thẩm gồm có: Thẩm phán - Chủ tọa phiên tòa: Bà Nguyễn Thị Lan.",
+    "Ngày 05 tháng 3 năm 2025, tại trụ sở Tòa án nhân dân khu vực 3 - tỉnh An Bình xét xử",
+    "sơ thẩm công khai vụ án hình sự thụ lý số 40/2025/TLST-HS đối với bị cáo:",
+    "Trần Văn Bình, sinh năm 1990; nơi cư trú: thôn Phú Xuân, xã An Hòa, tỉnh An Bình;",
+    "nghề nghiệp: lao động tự do; trình độ văn hóa: 9/12; con ông Trần Văn Cường và",
+    "bà Lê Thị Hoa. Bị hại: ông Phạm Quốc Dũng, sinh năm 1985, trú tại thôn Đông,",
+    "xã An Hòa, tỉnh An Bình. Bị cáo Bình bị bắt tạm giữ từ ngày 11/01/2025.",
+    "",
+    "NỘI DUNG VỤ ÁN",
+    "Khoảng 21 giờ ngày 10/01/2025, Trần Văn Bình đi bộ đến nhà ông Phạm Quốc Dũng",
+    "tại thôn Đông, thấy cửa không khóa nên lẻn vào lấy một điện thoại di động.",
+    "Bình mang điện thoại đi bán được 2.000.000 đồng rồi tiêu xài cá nhân hết.",
+  ],
+  [
+    "NHẬN ĐỊNH CỦA TÒA ÁN",
+    "Lời khai của bị cáo Trần Văn Bình tại phiên tòa phù hợp với lời khai của bị hại",
+    "ông Phạm Quốc Dũng và các tài liệu có trong hồ sơ. Bình có nhân thân tốt, thành",
+    "khẩn khai báo, đã bồi thường cho bị hại. Mẹ bị cáo là bà Lê Thị Hoa có đơn xin",
+    "giảm nhẹ hình phạt cho bị cáo.",
+    "",
+    "QUYẾT ĐỊNH",
+    "Tuyên bố bị cáo Trần Văn Bình phạm tội Trộm cắp tài sản.",
+  ],
+];
+
+/** Dòng hai cột (có khoảng trắng dài): mỗi cột một đoạn, cột phải bắt đầu ở giữa trang. */
+function lineSegments(line: string): { text: string; x: number }[] {
+  const parts = line.split(/ {3,}/);
+  if (parts.length === 2) return [{ text: parts[0], x: 60 }, { text: parts[1], x: 320 }];
+  const centred = /^[A-ZÀ-Ỹ\s]+$/.test(line) && line.length < 40;
+  return [{ text: line, x: centred ? (PAGE.width_pt - measure(line)) / 2 : 60 }];
+}
+
+const measurer = document.createElement("canvas").getContext("2d")!;
+function measure(text: string, size = FONT_PT): number {
+  measurer.font = `${size}px "Times New Roman", serif`;
+  return measurer.measureText(text).width;
+}
+
+/** Các từ của một trang, toạ độ điểm PDF. */
+function words(page: number): WordView[] {
+  const out: WordView[] = [];
+  (PAGE_LINES[page] ?? []).forEach((line, i) => {
+    const y = 80 + LINE_PT * i;
+    for (const seg of lineSegments(line)) {
+      let x = seg.x;
+      for (const w of seg.text.split(" ").filter(Boolean)) {
+        const width = measure(w);
+        out.push({ index: out.length, text: w, bbox: { x, y, width, height: FONT_PT * 1.15 } });
+        x += width + measure(" ");
+      }
+    }
+  });
+  return out;
+}
+
+/** Khung của mọi lần xuất hiện cụm `value` trên các trang (mỗi lần một khung). */
+function occurrences(value: string): { page: number; rect: Rect }[] {
+  const needle = value.split(" ");
+  const out: { page: number; rect: Rect }[] = [];
+  PAGE_LINES.forEach((_, page) => {
+    const ws = words(page);
+    for (let i = 0; i + needle.length <= ws.length; i++) {
+      const slice = ws.slice(i, i + needle.length);
+      const clean = (s: string) => s.replace(/[.,;:]$/, "");
+      if (slice.every((w, k) => clean(w.text) === needle[k])) {
+        const x = slice[0].bbox.x;
+        const right = Math.max(...slice.map((w) => w.bbox.x + w.bbox.width));
+        out.push({ page, rect: { x: x - 1, y: slice[0].bbox.y - 1, width: right - x + 2, height: slice[0].bbox.height + 2 } });
+      }
+    }
+  });
+  return out;
+}
+
+export const ENTITY_TYPES: EntityTypeInfo[] = [
+  { id: "Person", name: "Người" },
+  { id: "Address", name: "Địa chỉ" },
+  { id: "IdNumber", name: "Giấy tờ" },
+  { id: "DocumentNumber", name: "Số văn bản" },
+  { id: "BirthDate", name: "Ngày sinh" },
+  { id: "Contact", name: "Liên lạc" },
+  { id: "LicensePlate", name: "Biển số" },
+  { id: "BankAccount", name: "Tài khoản" },
+  { id: "Organization", name: "Tổ chức" },
+  { id: "Jurisdiction", name: "Khu vực" },
+  { id: "Other", name: "Khác" },
+];
+
+interface FakeEntity {
+  id: number;
+  type: EntityView["entity_type"];
+  value: string;
+  label: string | null;
+  kept?: boolean;
+  suggested?: boolean;
+}
+
+const ENTITIES: FakeEntity[] = [
+  { id: 1, type: "Person", value: "Trần Văn Bình", label: "Người #1", suggested: true },
+  { id: 3, type: "Person", value: "Lê Thị Hoa", label: "Người #2", suggested: true },
+  { id: 4, type: "Person", value: "Phạm Quốc Dũng", label: "Người #3", suggested: true },
+  { id: 5, type: "Person", value: "Trần Văn Cường", label: "Người #4" },
+  { id: 6, type: "Person", value: "Nguyễn Thị Lan", label: null, kept: true, suggested: true },
+  { id: 7, type: "Address", value: "thôn Phú Xuân", label: "Địa chỉ #1", suggested: true },
+  { id: 8, type: "Address", value: "thôn Đông", label: "Địa chỉ #2", suggested: true },
+  { id: 9, type: "Jurisdiction", value: "An Bình", label: "tỉnh A", suggested: true },
+  { id: 10, type: "DocumentNumber", value: "12/2025/HS-ST", label: "Số văn bản #1", suggested: true },
+];
+
+interface Doc {
+  manual: ManualRegion[];
+  steps: number;
+  redo: number;
+  removed: Set<number>;
+  kept: Set<number>;
+}
+
+const docs = new Map<number, Doc>();
+let nextDoc = 0;
+
+function view(doc: Doc, ocrDone: boolean): CaseView {
+  if (!ocrDone) return { entities: [], regions: [], kept_regions: [], manual_regions: doc.manual, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
+  const entities: EntityView[] = [];
+  const regions: LabeledRegion[] = [];
+  const kept_regions: LabeledRegion[] = [];
+  for (const e of ENTITIES.filter((e) => !doc.removed.has(e.id))) {
+    const found = occurrences(e.value);
+    // Một Lần nhắc Cần duyệt, như Lan truyền gắn cờ khi không chắc.
+    const mentions = found.map((f, i) => ({ text: e.value, page: f.page, needs_review: e.id === 1 && i === 1 }));
+    const kept = e.kept || doc.kept.has(e.id);
+    entities.push({
+      id: e.id,
+      entity_type: e.type,
+      kept,
+      suggested: !!e.suggested,
+      label: kept ? null : e.label,
+      category: null,
+      custom_label: null,
+      value: e.value,
+      mention_count: mentions.length,
+      first_page: mentions[0]?.page ?? 0,
+      mentions,
+      needs_review: mentions.filter((m) => m.needs_review).length,
+    });
+    found.forEach((f, index) =>
+      (kept ? kept_regions : regions).push({
+        region: { page: f.page, ...f.rect },
+        label: kept ? null : e.label,
+        mention: { entity: e.id, index },
+      }),
+    );
+  }
+  return { entities, regions, kept_regions, manual_regions: doc.manual, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
+}
+
+/** Ảnh JPEG của một trang giả, dựng bằng canvas ở `dpi`. */
+async function renderPage(page: number, dpi: number): Promise<ArrayBuffer> {
+  const s = dpi / 72;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(PAGE.width_pt * s);
+  canvas.height = Math.round(PAGE.height_pt * s);
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#fbfaf7";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = "#1c1c1c";
+  g.textBaseline = "top";
+  g.font = `${FONT_PT * s}px "Times New Roman", serif`;
+  for (const w of words(page)) g.fillText(w.text, w.bbox.x * s, w.bbox.y * s);
+  if (page === 0) {
+    // Dấu đỏ của Tòa án ở góc, như bản scan thật.
+    g.strokeStyle = "rgba(200,30,30,0.55)";
+    g.lineWidth = 3 * s;
+    g.beginPath();
+    g.arc(120 * s, 760 * s, 38 * s, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const blob = await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), "image/jpeg", 0.85));
+  return blob.arrayBuffer();
+}
+
+/** OCR giả: Tài liệu đầu xong ngay, Tài liệu thứ hai chạy dở, các Tài liệu sau chờ. */
+const ocrDone = new Set<number>();
+function scheduleOcr(doc: number) {
+  const total = PAGE_LINES.length * 4;
+  const waiting = [...docs.keys()].filter((d) => d > 2);
+  void emit("ocr-queue", { running: docs.has(2) ? 2 : doc === 1 ? 1 : null, waiting });
+  if (doc === 1) {
+    setTimeout(() => {
+      ocrDone.add(1);
+      void emit("ocr-progress", { doc: 1, done: total, total });
+      void emit("ocr-finished", { doc: 1, error: null });
+    }, 300);
+  }
+  if (doc === 2) void emit("ocr-progress", { doc: 2, done: 3, total });
+}
+
+export function handle(cmd: string, args: Record<string, unknown> = {}): unknown {
+  const doc = docs.get(Number(args.doc));
+  const done = ocrDone.has(Number(args.doc));
+  const step = () => {
+    if (doc) {
+      doc.steps++;
+      doc.redo = 0;
+    }
+    return view(doc!, done);
+  };
+  switch (cmd) {
+    case "entity_types":
+      return ENTITY_TYPES;
+    case "ocr_engines":
+      return [
+        { id: "Tesseract", name: "Tesseract", unavailable: null },
+        { id: "AppleVision", name: "Apple Vision", unavailable: null },
+      ];
+    case "open_document": {
+      const id = ++nextDoc;
+      docs.set(id, { manual: [], steps: 0, redo: 0, removed: new Set(), kept: new Set() });
+      setTimeout(() => scheduleOcr(id), 50);
+      return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
+    }
+    case "close_document":
+      docs.delete(Number(args.doc));
+      return null;
+    case "render_page":
+      return renderPage(Number(args.index) % PAGE_LINES.length, Number(args.dpi));
+    case "page_words":
+      return words(Number(args.page) % PAGE_LINES.length);
+    case "case_view":
+    case "suggest":
+      return view(doc!, done);
+    case "find_entities": {
+      const q = String(args.query).toLowerCase();
+      return view(doc!, done)
+        .entities.filter((e) => e.value.toLowerCase().includes(q) || q.includes(e.value.toLowerCase()))
+        .map((e) => ({ id: e.id, rank: 0 }));
+    }
+    case "search": {
+      const q = String(args.query);
+      return occurrences(q).map((o) => ({
+        mention: { text: q, spans: [], regions: [{ page: o.page, ...o.rect }] },
+        taken_by: ENTITIES.find((e) => e.value === q)?.id ?? null,
+      }));
+    }
+    case "add_manual_region":
+      doc!.manual.push(args.region as ManualRegion);
+      return step();
+    case "update_manual_region": {
+      const r = args.region as ManualRegion;
+      doc!.manual = doc!.manual.map((m) => (m.id === r.id ? r : m));
+      return step();
+    }
+    case "remove_manual_region":
+    case "attach_manual_region":
+      doc!.manual = doc!.manual.filter((m) => m.id !== args.id);
+      return step();
+    case "set_kept":
+      if (args.kept) doc!.kept.add(Number(args.id));
+      else doc!.kept.delete(Number(args.id));
+      return step();
+    case "remove_entity":
+      doc!.removed.add(Number(args.id));
+      return step();
+    case "undo":
+      if (doc!.steps > 0) {
+        doc!.steps--;
+        doc!.redo++;
+      }
+      return view(doc!, done);
+    case "redo":
+      if (doc!.redo > 0) {
+        doc!.redo--;
+        doc!.steps++;
+      }
+      return view(doc!, done);
+    case "add_mentions":
+    case "merge_entities":
+    case "split_entity":
+    case "edit_entity":
+    case "mark_reviewed":
+    case "remove_mention":
+    case "open_ground_truth":
+      return step();
+    case "default_output_path":
+      return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
+    case "default_ground_truth_path":
+      return "/Users/luatsu/Tai-lieu/ban-an.truth.json";
+    case "export_target":
+      return { path: `${args.dir}/ban-an_da-che.pdf`, exists: false };
+    case "save_ground_truth":
+      return null;
+    case "export_redacted":
+      return new Promise((ok) => setTimeout(() => ok(null), 400));
+    case "plugin:dialog|open":
+      return (args.options as { multiple?: boolean } | undefined)?.multiple
+        ? ["/Users/luatsu/Tai-lieu/BA-12-2025-HSST.pdf", "/Users/luatsu/Tai-lieu/CT-40-2025.pdf", "/Users/luatsu/Tai-lieu/BA-07-2025-DS.pdf"]
+        : "/Users/luatsu/Tai-lieu";
+    case "plugin:dialog|save":
+      return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
+    case "plugin:dialog|ask":
+    case "plugin:dialog|confirm":
+    case "plugin:dialog|message":
+      return true;
+    default:
+      return null;
+  }
+}

@@ -48,53 +48,72 @@ export function TargetPicker(p: Props) {
   }
 
   return (
-    <fieldset style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-      <legend>Gắn vào</legend>
-      <label>
-        <input type="radio" checked={kind === "new"} onChange={() => setKind("new")} /> Thực thể mới
-      </label>
-      {kind === "new" && (
-        <div style={{ display: "flex", gap: 4 }}>
-          <select value={entityType} onChange={(e) => setEntityType(e.target.value as EntityType)}>
-            {p.entityTypes.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          <input
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="Giá trị gốc"
-            title="Giá trị gốc"
-            style={{ flex: 1 }}
-          />
-        </div>
-      )}
-      {kind === "new" && entityType === "Other" && (
-        <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Tên loại, ví dụ: Trường học" />
-      )}
-      {kind === "new" && (
-        <input
-          value={customLabel}
-          onChange={(e) => setCustomLabel(e.target.value)}
-          placeholder="Nhãn tuỳ chỉnh (để trống: tự đánh số)"
-          title="Chữ hiện nguyên văn trên Bản đã che"
-        />
-      )}
-      <label>
-        <input
-          type="radio"
-          checked={kind === "existing"}
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="segmented" role="tablist" aria-label="Gắn vào">
+        <button role="tab" aria-selected={kind === "new"} onClick={() => setKind("new")}>
+          Thực thể mới
+        </button>
+        <button
+          role="tab"
+          aria-selected={kind === "existing"}
           disabled={p.entities.length === 0}
-          onChange={() => setKind("existing")}
-        />{" "}
-        Thực thể có sẵn
-      </label>
+          onClick={() => setKind("existing")}
+        >
+          Thực thể có sẵn
+        </button>
+      </div>
+      {kind === "new" && (
+        <>
+          <div style={{ display: "flex", gap: 6 }}>
+            <select
+              className="field"
+              value={entityType}
+              onChange={(e) => setEntityType(e.target.value as EntityType)}
+              aria-label="Loại thực thể"
+            >
+              {p.entityTypes.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <input
+              className="field"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder="Giá trị gốc"
+              aria-label="Giá trị gốc"
+              style={{ flex: 1 }}
+            />
+          </div>
+          {entityType === "Other" && (
+            <input
+              className="field"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="Tên loại, ví dụ: Trường học"
+              aria-label="Tên loại"
+            />
+          )}
+          <input
+            className="field"
+            value={customLabel}
+            onChange={(e) => setCustomLabel(e.target.value)}
+            placeholder="Nhãn tuỳ chỉnh (để trống: tự đánh số)"
+            aria-label="Nhãn tuỳ chỉnh"
+            title="Chữ hiện nguyên văn trên Bản đã che"
+          />
+        </>
+      )}
       {kind === "existing" && (
-        <select value={existing ?? ""} onChange={(e) => setExisting(Number(e.target.value))}>
+        <select
+          className="field"
+          value={existing ?? ""}
+          onChange={(e) => setExisting(Number(e.target.value))}
+          aria-label="Thực thể có sẵn"
+        >
           <option value="" disabled>
-            Chọn…
+            Chọn Thực thể…
           </option>
           {p.entities.map((e) => (
             <option key={e.id} value={e.id}>
@@ -103,10 +122,10 @@ export function TargetPicker(p: Props) {
           ))}
         </select>
       )}
-      <button onClick={() => void submit()} disabled={p.disabled}>
+      <button className="btn btn-primary btn-block" onClick={() => void submit()} disabled={p.disabled}>
         {p.submitLabel}
       </button>
-      {message && <div style={{ color: "#b91c1c" }}>{message}</div>}
-    </fieldset>
+      {message && <p className="error-text">{message}</p>}
+    </div>
   );
 }

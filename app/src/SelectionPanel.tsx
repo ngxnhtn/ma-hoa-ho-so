@@ -1,4 +1,6 @@
-// Thao tác trên thứ đang chọn: gắn Vùng che vẽ tay vào Thực thể, hoặc bỏ một Lần nhắc.
+// Thẻ "Đang chọn" ở đầu cột phải: thao tác trên thứ đang chọn trên trang. Với
+// Vùng che vẽ tay: gắn vào Thực thể, hoặc xoá; với một Lần nhắc: bỏ Lần nhắc.
+import { MousePointer2, SquareDashed, Trash2, X } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
 import type { EntityTypeInfo, EntityView, MentionRef, NewEntityDetails, Target } from "./engine";
 
@@ -11,28 +13,38 @@ interface Props {
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
   onAttach(target: Target, details?: NewEntityDetails): Promise<void>;
+  onDeleteRegion(): void;
   onRemoveMention(): Promise<void>;
 }
 
 export function SelectionPanel(p: Props) {
   if (p.regionSelected) {
     return (
-      <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <h3 style={{ margin: 0, fontSize: 15 }}>Vùng che vẽ tay đã chọn</h3>
-        <p style={{ margin: 0, fontSize: 13, color: "#555" }}>
-          Gắn vào một Thực thể để Vùng che có Nhãn (dùng cho chỗ OCR đọc sai, không tìm được).
+      <section className="card selection-card" aria-label="Vùng che vẽ tay đang chọn">
+        <div className="card-title">
+          <SquareDashed size={14} />
+          Vùng che vẽ tay
+        </div>
+        <p className="hint" style={{ marginBottom: 8 }}>
+          Gắn vào Thực thể để có Nhãn. Không gắn thì vẫn bị che, chỉ là không có Nhãn.
         </p>
         {p.caseReady ? (
           <TargetPicker
             entityTypes={p.entityTypes}
             entities={p.entities}
             suggestedValue=""
-            submitLabel="Gắn Vùng che"
+            submitLabel="Gắn vào Thực thể"
             onPick={p.onAttach}
           />
         ) : (
-          <p style={{ margin: 0, fontSize: 13 }}>Chờ OCR xong để gắn vào Thực thể.</p>
+          <p className="hint">Chờ OCR xong để gắn vào Thực thể.</p>
         )}
+        <div className="actions" style={{ marginTop: 8 }}>
+          <button className="btn btn-danger btn-sm" onClick={p.onDeleteRegion} title="Xoá Vùng che này (Delete)">
+            <Trash2 size={14} />
+            Xoá Vùng che
+          </button>
+        </div>
       </section>
     );
   }
@@ -41,12 +53,18 @@ export function SelectionPanel(p: Props) {
     const e = p.entities.find((x) => x.id === at.entity);
     if (!e) return null;
     return (
-      <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <h3 style={{ margin: 0, fontSize: 15 }}>Lần nhắc đã chọn</h3>
-        <div style={{ fontSize: 13 }}>
-          <b>{e.label ?? "Giữ lại"}</b> — {e.value} (Lần nhắc {at.index + 1}/{e.mention_count})
+      <section className="card selection-card" aria-label="Lần nhắc đang chọn">
+        <div className="card-title">
+          <MousePointer2 size={14} />
+          Lần nhắc {at.index + 1}/{e.mention_count}
         </div>
-        <button onClick={() => void p.onRemoveMention()}>Bỏ Lần nhắc này (không che chỗ này nữa)</button>
+        <div style={{ marginBottom: 8 }}>
+          <b>{e.label ?? "Giữ lại"}</b> <span className="muted">· {e.value}</span>
+        </div>
+        <button className="btn btn-sm" onClick={() => void p.onRemoveMention()} title="Chỗ này không bị che nữa">
+          <X size={14} />
+          Bỏ Lần nhắc này
+        </button>
       </section>
     );
   }

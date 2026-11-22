@@ -2,6 +2,7 @@
 // (tiến độ, thời gian còn lại, việc gì phải chờ), thất bại, hoặc vừa xong (tự
 // ẩn sau vài giây).
 import { useEffect, useRef, useState } from "react";
+import { CircleCheck, CircleX, Clock, LoaderCircle, X } from "lucide-react";
 
 export type Ocr =
   | { state: "idle" }
@@ -47,10 +48,11 @@ export function OcrBanner(p: Props) {
   if (p.ocr.state === "queued") {
     const { position } = p.ocr;
     return (
-      <div style={{ ...bar, background: "#f8fafc", borderColor: "#e2e8f0", color: "#334155" }}>
-        <strong>⏳ Đang chờ OCR{position > 0 ? `: thứ ${position} trong hàng` : "…"}</strong>
-        <div style={{ fontSize: 12, marginTop: 2 }}>
-          Tài liệu khác đang được OCR; tab này tự chạy khi tới lượt. Trong lúc chờ vẫn xem và lật trang được.
+      <div className="banner" role="status" style={{ background: "var(--surface-muted)", color: "var(--text-muted)" }}>
+        <Clock size={16} />
+        <div className="banner-body">
+          <strong>Đang chờ OCR{position > 0 ? `: thứ ${position} trong hàng` : "…"}</strong>
+          <div className="banner-sub">Tài liệu khác đang được OCR; tab này tự chạy khi tới lượt. Trong lúc chờ vẫn xem và lật trang được.</div>
         </div>
       </div>
     );
@@ -59,9 +61,9 @@ export function OcrBanner(p: Props) {
     const { done, total } = p.ocr;
     const ocrDone = done >= total;
     return (
-      <div style={{ ...bar, background: "#eff6ff", borderColor: "#bfdbfe", color: "#1e3a8a" }}>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="spinner" />
+      <div className="banner banner-info" role="status">
+        <LoaderCircle size={16} className="spin" />
+        <div className="banner-body">
           <strong>
             {ocrDone
               ? p.withSuggestions
@@ -69,34 +71,38 @@ export function OcrBanner(p: Props) {
                 : "OCR xong, đang hoàn tất…"
               : `Đang nhận dạng chữ (OCR): ${done}/${total} trang`}
           </strong>
-          <progress value={done} max={Math.max(total, 1)} style={{ flex: 1, maxWidth: 360 }} />
-          {!ocrDone && <span>{remaining(p.startedAt, done, total)}</span>}
+          <div className="banner-sub">
+            Trong lúc chờ vẫn xem, lật trang và vẽ Vùng che được. Bôi đen chữ, tìm, Đề xuất và xuất dùng được khi OCR xong.
+          </div>
         </div>
-        <div style={{ fontSize: 12, marginTop: 2 }}>
-          Trong lúc chờ vẫn xem và lật trang được. Bôi đen chữ, tìm, Đề xuất và xuất Bản đã che sẽ dùng được khi OCR
-          xong.
-        </div>
+        {!ocrDone && <span className="banner-sub">{remaining(p.startedAt, done, total)}</span>}
+        <progress value={done} max={Math.max(total, 1)} />
       </div>
     );
   }
   if (p.ocr.state === "failed") {
     return (
-      <div style={{ ...bar, background: "#fef2f2", borderColor: "#fecaca", color: "#991b1b" }}>
-        <strong>OCR thất bại:</strong> {p.ocr.error}. Vẫn che tay và xuất được, nhưng Bản đã che sẽ không có lớp chữ.
+      <div className="banner banner-danger" role="alert">
+        <CircleX size={16} />
+        <div className="banner-body">
+          <strong>OCR thất bại:</strong> {p.ocr.error}
+          <div className="banner-sub">Vẫn vẽ Vùng che bằng tay và xuất được, nhưng Bản đã che sẽ không có lớp chữ.</div>
+        </div>
       </div>
     );
   }
   if (finished) {
     return (
-      <div style={{ ...bar, background: "#f0fdf4", borderColor: "#bbf7d0", color: "#166534", display: "flex", gap: 8 }}>
-        <span style={{ flex: 1 }}>
-          <strong>✓ Đã OCR xong {p.pages} trang.</strong>{" "}
+      <div className="banner banner-success" role="status">
+        <CircleCheck size={16} />
+        <span className="banner-body">
+          <strong>Đã OCR xong {p.pages} trang.</strong>{" "}
           {p.withSuggestions
             ? `Đề xuất đã thêm ${p.entities} Thực thể, hãy soát lại trong danh sách bên phải.`
             : "Bôi đen chữ hoặc tìm để che; bấm Đề xuất để nhận diện tự động."}
         </span>
-        <button onClick={() => setFinished(false)} title="Đóng" style={{ border: "none", background: "none" }}>
-          ×
+        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setFinished(false)} aria-label="Đóng thông báo">
+          <X size={14} />
         </button>
       </div>
     );
@@ -112,4 +118,3 @@ function remaining(startedAt: number, done: number, total: number): string {
   return minutes <= 1 ? "còn dưới 1 phút" : `còn khoảng ${minutes} phút`;
 }
 
-const bar: React.CSSProperties = { padding: "8px 12px", borderBottom: "1px solid", fontSize: 14 };
