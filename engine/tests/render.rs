@@ -2,6 +2,17 @@ mod common;
 
 use common::*;
 
+/// PDFium chỉ nạp được một lần mỗi tiến trình; Engine tạo sau (test chạy song
+/// song, CLI, app) vẫn phải dùng được.
+#[test]
+fn a_second_engine_in_the_same_process_still_works() {
+    let first = engine();
+    let second = engine();
+
+    assert_eq!(load(&second, &mrc_pdf(2)).pages().len(), 2);
+    assert_eq!(load(&first, &mrc_pdf(1)).pages().len(), 1);
+}
+
 #[test]
 fn page_info_reports_size_in_points_and_native_scan_resolution() {
     let engine = engine();

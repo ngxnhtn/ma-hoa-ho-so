@@ -106,11 +106,17 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Nạp thư viện PDFium từ thư mục `lib_dir`.
+    /// Nạp thư viện PDFium từ thư mục `lib_dir`. PDFium chỉ nạp được một lần
+    /// mỗi tiến trình: Engine tạo sau dùng lại bản đã nạp (bỏ qua `lib_dir`).
     pub fn new(lib_dir: &Path) -> Result<Self> {
-        let bindings =
-            Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(lib_dir))?;
-        Ok(Self { pdfium: Pdfium::new(bindings) })
+        let pdfium =
+            match Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(lib_dir)) {
+                Ok(bindings) => Pdfium::new(bindings),
+                // Đã nạp rồi thì `default()` không nạp lại mà dùng bản đã nạp.
+                Err(PdfiumError::PdfiumLibraryBindingsAlreadyInitialized) => Pdfium::default(),
+                Err(error) => return Err(error.into()),
+            };
+        Ok(Self { pdfium })
     }
 
     /// Nạp nội dung một file PDF; lỗi ngay nếu PDFium không đọc được.
