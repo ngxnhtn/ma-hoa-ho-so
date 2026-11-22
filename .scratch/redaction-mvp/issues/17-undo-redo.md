@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** done (chờ kiểm tra tay)
+**Status:** done
 
 - [x] Mỗi thao tác Duyệt kể trên Undo rồi Redo được, Nhãn và Vùng che trở lại đúng như trước
 - [x] Thao tác mới sau Undo xoá phần Redo phía sau
