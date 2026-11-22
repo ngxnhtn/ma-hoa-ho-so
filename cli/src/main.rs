@@ -8,13 +8,14 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use engine::{Engine, GroundTruth, LeakPlace, OcrEngine, RedactionPlan, RedactionRegion, Tesseract};
+use engine::{Bundled, Engine, GroundTruth, LeakPlace, OcrEngine, RedactionPlan, RedactionRegion, Tesseract, locate};
 
 #[derive(Parser)]
 #[command(name = "hoso", about = "Che thông tin cá nhân trên Tài liệu PDF scan")]
 struct Cli {
-    /// Thư mục chứa thư viện PDFium.
-    #[arg(long, env = "PDFIUM_LIB_DIR", global = true)]
+    /// Thư mục chứa thư viện PDFium (mặc định: biến PDFIUM_LIB_DIR, `pdfium/`
+    /// cạnh file chạy, rồi `vendor/` khi dev).
+    #[arg(long, global = true)]
     pdfium_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
@@ -25,11 +26,13 @@ struct OcrArgs {
     /// Engine OCR. Apple Vision chỉ có trên macOS.
     #[arg(long, value_enum, default_value_t = OcrChoice::Tesseract)]
     ocr_engine: OcrChoice,
-    /// File chạy Tesseract.
-    #[arg(long, env = "TESSERACT_PATH", default_value = "tesseract")]
-    tesseract: PathBuf,
-    /// Thư mục chứa `vie.traineddata` (mặc định: `tessdata/` cạnh file chạy).
-    #[arg(long, env = "TESSDATA_DIR")]
+    /// File chạy Tesseract (mặc định: biến TESSERACT_PATH, `tesseract/` cạnh
+    /// file chạy, rồi bản cài trên máy).
+    #[arg(long)]
+    tesseract: Option<PathBuf>,
+    /// Thư mục chứa `vie.traineddata` (mặc định: biến TESSDATA_DIR,
+    /// `tessdata/` cạnh file chạy, rồi `vendor/` khi dev).
+    #[arg(long)]
     tessdata_dir: Option<PathBuf>,
 }
 
@@ -59,9 +62,11 @@ impl ChosenOcr {
 
 impl OcrArgs {
     fn chosen(self) -> anyhow::Result<ChosenOcr> {
-        let tessdata = self.tessdata_dir.unwrap_or_else(|| exe_dir().join("tessdata"));
+        let found = |what| locate(what, Some(&exe_dir()));
+        let tessdata = self.tessdata_dir.unwrap_or_else(|| found(Bundled::TessData));
+        let program = self.tesseract.unwrap_or_else(|| found(Bundled::Tesseract));
         let (engine, cache_suffix): (Box<dyn OcrEngine>, _) = match self.ocr_engine {
-            OcrChoice::Tesseract => (Box::new(Tesseract::new(self.tesseract, tessdata)), ".ocr.json"),
+            OcrChoice::Tesseract => (Box::new(Tesseract::new(program, tessdata)), ".ocr.json"),
             OcrChoice::Vision => (Box::new(engine::AppleVision::new()?), ".vision.ocr.json"),
         };
         Ok(ChosenOcr { engine, cache_suffix })
@@ -129,7 +134,7 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
-    let engine = Engine::new(&cli.pdfium_dir.unwrap_or_else(exe_dir))
+    let engine = Engine::new(&cli.pdfium_dir.unwrap_or_else(|| locate(Bundled::Pdfium, Some(&exe_dir()))))
         .context("không nạp được PDFium (đặt PDFIUM_LIB_DIR hoặc --pdfium-dir)")?;
 
     match cli.command {
@@ -195,7 +200,7 @@ pub(crate) fn load(engine: &Engine, path: &Path) -> anyhow::Result<engine::Docum
     engine.load(read(path)?).with_context(|| format!("không đọc được PDF {}", path.display()))
 }
 
-/// Thư mục chứa file chạy: nơi đặt PDFium và tessdata khi đóng gói.
+/// Thư mục chứa file chạy: nơi đặt PDFium, Tesseract và tessdata đi kèm CLI.
 fn exe_dir() -> PathBuf {
     std::env::current_exe()
         .ok()

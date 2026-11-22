@@ -9,8 +9,6 @@ use engine::{Case, EntityType, GroundTruth, Mention, RedactionRegion, TruthEntit
 fn hoso(args: &[&Path]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hoso"))
         .args(args)
-        .env("PDFIUM_LIB_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/pdfium/lib"))
-        .env("TESSDATA_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/tessdata"))
         .output()
         .unwrap()
 }

@@ -20,7 +20,6 @@ fn cli_redact_writes_a_redacted_pdf_from_a_regions_file() {
         .arg(&regions)
         .arg("-o")
         .arg(&output)
-        .env("PDFIUM_LIB_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/pdfium/lib"))
         .status()
         .unwrap();
 

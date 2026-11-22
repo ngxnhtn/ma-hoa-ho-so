@@ -5,7 +5,6 @@
 
 #![allow(dead_code)]
 
-use std::path::PathBuf;
 
 use engine::{Engine, Rect, RedactionRegion};
 use image::{ImageEncoder, Rgb, RgbImage};
@@ -36,10 +35,7 @@ pub fn region(page: usize, (x, y, width, height): Area) -> RedactionRegion {
 pub const SOURCE_CREATOR: &str = "Canon iR-ADV SECRET-SCANNER";
 
 pub fn engine() -> Engine {
-    let dir = std::env::var("PDFIUM_LIB_DIR").map(PathBuf::from).unwrap_or_else(|_| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vendor/pdfium/lib")
-    });
-    Engine::new(&dir).expect("không nạp được PDFium; chạy scripts/fetch-pdfium.sh")
+    Engine::new(&engine::locate(engine::Bundled::Pdfium, None)).expect("không nạp được PDFium; chạy scripts/fetch-pdfium.sh")
 }
 
 /// Sinh PDF MRC giả lập với `pages` trang giống nhau.
@@ -265,11 +261,8 @@ pub fn text_pdf(pages: &[&[&str]]) -> Vec<u8> {
 }
 
 pub fn tesseract() -> engine::Tesseract {
-    let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
-    let tessdata = std::env::var("TESSDATA_DIR").map(PathBuf::from).unwrap_or_else(|_| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vendor/tessdata")
-    });
-    engine::Tesseract::new(program.into(), tessdata)
+    use engine::{Bundled, locate};
+    engine::Tesseract::new(locate(Bundled::Tesseract, None), locate(Bundled::TessData, None))
 }
 
 /// PDF chữ kèm "văn bản OCR" lấy thẳng từ vị trí đã vẽ (không cần Tesseract).

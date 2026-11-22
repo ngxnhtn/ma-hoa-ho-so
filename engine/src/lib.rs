@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use image::RgbImage;
 use pdfium_render::prelude::*;
 
+mod bundled;
 mod case;
 mod eval;
 mod font;
@@ -23,6 +24,7 @@ mod truth;
 mod verify;
 mod vision;
 
+pub use bundled::{Bundled, locate, locate_from};
 pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};

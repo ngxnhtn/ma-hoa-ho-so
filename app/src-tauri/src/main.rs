@@ -13,7 +13,7 @@ mod queue;
 use queue::OcrQueue;
 
 use engine::{
-    AppleVision, Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
+    AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
     OcrEngine, PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
@@ -687,17 +687,6 @@ fn write_redacted_output(doc: DocId, output: PathBuf, app: AppHandle) -> CmdResu
     std::fs::write(output, out).map_err(to_message)
 }
 
-/// Thứ tự tìm: biến môi trường, `vendor/` khi dev, thư mục resource khi đóng gói.
-fn vendored(app: &tauri::App, env: &str, dev: &str, bundled: &str) -> PathBuf {
-    if let Ok(dir) = std::env::var(env) {
-        return dir.into();
-    }
-    if cfg!(debug_assertions) {
-        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor").join(dev);
-    }
-    app.path().resource_dir().unwrap_or_default().join(bundled)
-}
-
 /// Id của mục "Thoát" trong menu macOS.
 #[cfg(target_os = "macos")]
 const QUIT_MENU_ID: &str = "thoat";
@@ -738,10 +727,12 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            app.manage(Engine::new(&vendored(app, "PDFIUM_LIB_DIR", "pdfium/lib", ""))?);
-            let program = std::env::var("TESSERACT_PATH").unwrap_or_else(|_| "tesseract".into());
+            // PDFium, Tesseract, vie.traineddata: đi kèm bản đã đóng gói, hoặc vendor/ khi dev.
+            let resources = app.path().resource_dir().ok();
+            let found = |what| engine::locate(what, resources.as_deref());
+            app.manage(Engine::new(&found(Bundled::Pdfium))?);
             app.manage(OcrEngines {
-                tesseract: Tesseract::new(program.into(), vendored(app, "TESSDATA_DIR", "tessdata", "tessdata")),
+                tesseract: Tesseract::new(found(Bundled::Tesseract), found(Bundled::TessData)),
                 vision: AppleVision::new().map_err(|e| e.to_string()),
             });
             app.manage(Session::default());

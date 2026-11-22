@@ -13,8 +13,6 @@ fn cli_ocr_prints_words_with_boxes_and_confidence_as_json() {
     let out = Command::new(env!("CARGO_BIN_EXE_hoso"))
         .arg("ocr")
         .arg(&input)
-        .env("PDFIUM_LIB_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/pdfium/lib"))
-        .env("TESSDATA_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/tessdata"))
         .output()
         .unwrap();
 
