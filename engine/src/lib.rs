@@ -21,7 +21,7 @@ mod text;
 mod truth;
 mod verify;
 
-pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
+pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, SearchResult, Target};
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};

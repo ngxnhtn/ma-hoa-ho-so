@@ -20,6 +20,7 @@ import {
   mergeEntities,
   splitEntity,
   markReviewed,
+  findEntities,
   pageWords,
   editEntity,
   setKept,
@@ -187,6 +188,9 @@ export function DocumentView(p: Props) {
       window.removeEventListener("blur", blur);
     };
   }, [p.active]);
+
+  /** Gợi ý Thực thể trong menu bôi đen (không đổi giữa các lần vẽ). */
+  const findInCase = useCallback((query: string) => findEntities(doc, query), [doc]);
 
   const goToPage = useCallback(
     (delta: number) => setPage((n) => Math.min(Math.max(n + delta, 0), pages.length - 1)),
@@ -440,6 +444,7 @@ export function DocumentView(p: Props) {
           entityTypes={p.types}
           entities={caseState.entities}
           recent={recent}
+          onFind={findInCase}
           onAdd={(target, details) => addAndRemember(target, [selectionMention(menu.selection, menu.page)], details)}
           onSearch={(text) => setSearchRequest({ text, nonce: Date.now() })}
           onClose={() => {

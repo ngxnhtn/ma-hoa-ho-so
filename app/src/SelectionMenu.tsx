@@ -1,8 +1,9 @@
-// Menu hiện ngay khi bôi đen chữ trên trang: thêm vào Thực thể có sẵn, tạo
-// Thực thể mới theo Loại, tuỳ chỉnh, hoặc tìm mọi chỗ giống thế này.
+// Menu hiện ngay khi bôi đen chữ trên trang: thêm vào Thực thể có sẵn (giống
+// chữ vừa bôi đen nhất đứng đầu), tạo Thực thể mới theo Loại, tuỳ chỉnh, hoặc
+// tìm mọi chỗ giống thế này.
 import { useEffect, useRef, useState } from "react";
 import { TargetPicker } from "./TargetPicker";
-import type { EntityId, EntityType, EntityTypeInfo, EntityView, NewEntityDetails, Target } from "./engine";
+import type { EntityId, EntityMatch, EntityType, EntityTypeInfo, EntityView, NewEntityDetails, Target } from "./engine";
 
 interface Props {
   /** Vị trí thả chuột (toạ độ cửa sổ). */
@@ -12,6 +13,8 @@ interface Props {
   entities: EntityView[];
   /** Thực thể vừa dùng, gần nhất trước. */
   recent: EntityId[];
+  /** Thực thể khớp gần đúng một đoạn chữ, giống nhất trước. */
+  onFind(query: string): Promise<EntityMatch[]>;
   /** Ném lỗi để hiện trong menu. */
   onAdd(target: Target, details?: NewEntityDetails): Promise<void>;
   onSearch(text: string): void;
@@ -26,6 +29,7 @@ export function SelectionMenu(p: Props) {
   const [custom, setCustom] = useState(false);
   const [otherName, setOtherName] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [matches, setMatches] = useState<EntityMatch[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
@@ -51,15 +55,35 @@ export function SelectionMenu(p: Props) {
   const createNew = (entity_type: EntityType, details?: NewEntityDetails) =>
     void add({ New: { entity_type, value } }, details);
 
-  const rank = (id: EntityId) => {
+  // Chưa gõ lọc: tìm Thực thể giống chữ vừa bôi đen.
+  const typed = filter.trim();
+  const query = typed || value;
+  const { onFind } = p;
+  useEffect(() => {
+    let cancelled = false;
+    onFind(query)
+      .then((m) => !cancelled && setMatches(m))
+      .catch(() => !cancelled && setMatches([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [onFind, query]);
+
+  const recency = (id: EntityId) => {
     const i = p.recent.indexOf(id);
     return i === -1 ? Number.MAX_SAFE_INTEGER : i;
   };
-  const q = filter.trim().toLowerCase();
-  const listed = [...p.entities]
-    .sort((a, b) => rank(a.id) - rank(b.id))
-    .filter((e) => !q || `${e.label ?? ""} ${e.value}`.toLowerCase().includes(q))
-    .slice(0, MAX_LISTED);
+  const byId = new Map(p.entities.map((e) => [e.id, e]));
+  const matched = matches
+    .filter((m) => byId.has(m.id))
+    .sort((a, b) => a.rank - b.rank || recency(a.id) - recency(b.id))
+    .map((m) => byId.get(m.id)!);
+  // Gõ lọc thì chỉ hiện Thực thể khớp; chưa gõ thì Thực thể giống chữ bôi
+  // đen trước, rồi các Thực thể vừa dùng.
+  const rest = typed
+    ? []
+    : p.entities.filter((e) => !matched.includes(e)).sort((a, b) => recency(a.id) - recency(b.id));
+  const listed = [...matched, ...rest].slice(0, MAX_LISTED);
 
   // Giữ menu trong cửa sổ.
   const left = Math.min(p.at.x, window.innerWidth - 300);
@@ -94,15 +118,16 @@ export function SelectionMenu(p: Props) {
       {p.entities.length > 0 && (
         <div>
           <div style={{ fontWeight: 600 }}>Thêm vào</div>
-          {p.entities.length > MAX_LISTED && (
-            <input
-              autoFocus
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Lọc Thực thể…"
-              style={{ width: "100%", boxSizing: "border-box" }}
-            />
-          )}
+          <input
+            autoFocus
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && listed[0] && void add({ Existing: listed[0].id })}
+            placeholder="Lọc Thực thể (không dấu, viết tắt được)…"
+            title="Khớp Nhãn hoặc Giá trị gốc: không dấu, sai một ký tự, đầu từ (ng v hung), chữ cái đầu (nvh). Enter: thêm vào Thực thể đầu tiên."
+            style={{ width: "100%", boxSizing: "border-box" }}
+          />
+          {typed && listed.length === 0 && <div style={{ color: "#777", padding: "3px 4px" }}>Không có Thực thể nào khớp</div>}
           {listed.map((e) => (
             <button key={e.id} onClick={() => void add({ Existing: e.id })} style={menuItem}>
               <b>{e.label ?? "Giữ lại"}</b> — {e.value}

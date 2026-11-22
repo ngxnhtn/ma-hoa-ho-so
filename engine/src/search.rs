@@ -179,6 +179,66 @@ fn matches(window: &[Token], needle: &[String], budget: usize) -> bool {
     true
 }
 
+/// Độ giống giữa chữ tìm `query` (gõ trong ô lọc, hay vừa bôi đen) và chữ
+/// `text` (Nhãn, Giá trị gốc của một Thực thể), để gợi ý Thực thể: `None` khi
+/// không khớp; số nhỏ hơn là giống hơn. Mỗi kiểu khớp xét đúng dấu trước, rồi
+/// bỏ dấu và coi các chữ OCR hay nhầm là như nhau.
+pub(crate) fn closeness(query: &str, text: &str) -> Option<u8> {
+    let kinds: [WordsMatch; 4] = [same_words, contains_words, word_starts, initials];
+    let mut rank = 0;
+    for matches in kinds {
+        for opts in [EXACT_FORM, LOOSE_FORM] {
+            let (q, t) = (words(query, opts), words(text, opts));
+            if !q.is_empty() && matches(&q, &t) {
+                return Some(rank);
+            }
+            rank += 1;
+        }
+    }
+    // Sai vài ký tự mỗi từ (lỗi gõ, lỗi OCR); từ một chữ phải khớp đúng.
+    let (q, t) = (words(query, LOOSE_FORM), words(text, LOOSE_FORM));
+    let near = |q: &str, t: &str| levenshtein(q, t) <= token_cap(q);
+    (!q.is_empty() && in_order(&q, &t, near)).then_some(rank)
+}
+
+/// Một kiểu khớp giữa các từ tìm và các từ của chữ được so.
+type WordsMatch = fn(&[String], &[String]) -> bool;
+
+const EXACT_FORM: SearchOptions = SearchOptions { ignore_diacritics: false, ocr_tolerant: false };
+const LOOSE_FORM: SearchOptions = SearchOptions { ignore_diacritics: true, ocr_tolerant: true };
+
+fn words(s: &str, opts: SearchOptions) -> Vec<String> {
+    tokens(s).map(|(_, t)| normalize(&t, opts)).collect()
+}
+
+/// Cùng các từ, cùng thứ tự.
+fn same_words(query: &[String], text: &[String]) -> bool {
+    query == text
+}
+
+/// Mỗi từ tìm là một từ của `text`, theo thứ tự ("Hùng" trong "Nguyễn Văn Hùng").
+fn contains_words(query: &[String], text: &[String]) -> bool {
+    in_order(query, text, |q, t| q == t)
+}
+
+/// Mỗi từ tìm là đầu một từ của `text`, theo thứ tự ("ng v hung").
+fn word_starts(query: &[String], text: &[String]) -> bool {
+    in_order(query, text, |q, t| t.starts_with(q))
+}
+
+/// Chữ cái đầu của các từ liền nhau trong `text` ("nvh" cho "Nguyễn Văn Hùng").
+fn initials(query: &[String], text: &[String]) -> bool {
+    let [q] = query else { return false };
+    let firsts: String = text.iter().filter_map(|t| t.chars().next()).collect();
+    q.chars().count() >= 2 && firsts.contains(q.as_str())
+}
+
+/// Mỗi từ tìm ứng với một từ khác nhau của `text`, theo thứ tự đọc.
+fn in_order(query: &[String], text: &[String], fits: impl Fn(&str, &str) -> bool) -> bool {
+    let mut rest = text.iter();
+    query.iter().all(|q| rest.any(|t| fits(q, t)))
+}
+
 pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
