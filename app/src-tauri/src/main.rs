@@ -261,7 +261,7 @@ struct CaseView {
     entities: Vec<EntityView>,
     regions: Vec<LabeledRegion>,
     kept_regions: Vec<LabeledRegion>,
-    manual: Vec<ManualRegion>,
+    manual_regions: Vec<ManualRegion>,
     can_undo: bool,
     can_redo: bool,
 }
@@ -276,7 +276,7 @@ fn view(review: &Review) -> CaseView {
         entities,
         regions,
         kept_regions,
-        manual: state.manual().to_vec(),
+        manual_regions: state.manual_regions().to_vec(),
         can_undo: review.can_undo(),
         can_redo: review.can_redo(),
     }
@@ -359,7 +359,7 @@ fn redo(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
 #[tauri::command]
 fn add_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
-        s.add_manual(region);
+        s.add_manual_region(region);
         Ok(())
     })
 }
@@ -368,7 +368,7 @@ fn add_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) 
 #[tauri::command]
 fn update_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
-        s.update_manual(region);
+        s.update_manual_region(region);
         Ok(())
     })
 }
@@ -376,20 +376,33 @@ fn update_manual_region(doc: DocId, region: ManualRegion, session: State<Session
 #[tauri::command]
 fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
-        s.remove_manual(&id);
+        s.remove_manual_region(&id);
         Ok(())
     })
 }
 
 /// Bấm Đề xuất: thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan
 /// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Loại trong Cài
-/// đặt). Chạy nền vì Lan truyền tìm khắp Tài liệu.
+/// đặt). Chạy nền vì Lan truyền tìm khắp Tài liệu, và chạy trên bản sao Hồ sơ
+/// để trong lúc đó các thao tác khác (chạy trên luồng của cửa sổ) không phải
+/// chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi đè, báo bấm lại.
 #[tauri::command]
 async fn suggest(doc: DocId, types: Vec<EntityType>, app: AppHandle) -> CmdResult<CaseView> {
     in_background(app, move |app| {
-        change_case(&app.state::<Session>(), doc, |c| {
-            c.suggest_and_propagate(&types);
-            Ok(())
+        let session = app.state::<Session>();
+        let before = with_case(&session, doc, Case::clone)?;
+        let mut suggested = before.clone();
+        suggested.suggest_and_propagate(&types);
+        with_review(&session, doc, |r| {
+            if r.state().case() != Some(&before) {
+                return Err("Hồ sơ vừa được sửa trong lúc Đề xuất; hãy bấm Đề xuất lại".into());
+            }
+            r.change(|s| {
+                *s.case_mut()? = suggested;
+                Ok(())
+            })
+            .map_err(to_message)?;
+            Ok(view(r))
         })
     })
     .await
@@ -443,7 +456,7 @@ fn attach_manual_region(
     session: State<Session>,
 ) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
-        let region = s.take_manual(&id)?;
+        let region = s.take_manual_region(&id)?;
         attach(s.case_mut()?, target, details, |c, t| c.add_region(t, region))
     })
 }

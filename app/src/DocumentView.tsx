@@ -47,7 +47,7 @@ import {
 /** Độ phân giải ảnh hiển thị; Bản đã che luôn xuất ở độ phân giải gốc. */
 const VIEW_DPI = 144;
 
-const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual: [], can_undo: false, can_redo: false };
+const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual_regions: [], can_undo: false, can_redo: false };
 
 interface Props {
   doc: DocId;
@@ -104,17 +104,20 @@ export function DocumentView(p: Props) {
   const [suggesting, setSuggesting] = useState(false);
   const { onChanged } = p;
   /** Vùng che vẽ tay chưa gắn Thực thể. */
-  const regions = caseState.manual;
+  const regions = caseState.manual_regions;
 
   /**
    * Hồ sơ vừa đổi: chỉ số Lần nhắc đang chọn có thể đã trỏ sang Lần nhắc khác,
-   * nên bỏ chọn; Vùng che vẽ tay đang chọn có thể đã mất (Hoàn tác).
+   * nên bỏ chọn; Vùng che vẽ tay và Thực thể đang chọn có thể đã mất (Hoàn tác).
    */
   const setCase = useCallback(
     (v: CaseView, changed = true) => {
       setCaseState(v);
       setSelectedMention(null);
-      setSelectedId((id) => (v.manual.some((r) => r.id === id) ? id : null));
+      setSelectedId((id) => (v.manual_regions.some((r) => r.id === id) ? id : null));
+      const exists = (id: EntityId) => v.entities.some((e) => e.id === id);
+      setFocused((id) => (id !== null && exists(id) ? id : null));
+      setRecent((r) => (r.every(exists) ? r : r.filter(exists)));
       if (changed) onChanged(doc);
     },
     [onChanged, doc],
@@ -208,26 +211,25 @@ export function DocumentView(p: Props) {
     if (selectedId) void apply(removeManualRegion(doc, selectedId));
   }, [selectedId, apply, doc]);
 
-  /** Đang Đề xuất thì chờ: Hồ sơ đang bận, Hoàn tác lúc này sẽ làm đứng cửa sổ. */
+  /** Lịch sử trống thì không làm gì (không đánh dấu tab là có thay đổi). */
   const onUndo = useCallback(() => {
-    if (!suggesting) void apply(undo(doc));
-  }, [suggesting, apply, doc]);
+    if (caseState.can_undo) void apply(undo(doc));
+  }, [caseState.can_undo, apply, doc]);
   const onRedo = useCallback(() => {
-    if (!suggesting) void apply(redo(doc));
-  }, [suggesting, apply, doc]);
+    if (caseState.can_redo) void apply(redo(doc));
+  }, [caseState.can_redo, apply, doc]);
 
   useEffect(() => {
     if (!p.active) return;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target;
-      // Trong ô chữ, phím tắt là của ô chữ (kể cả Hoàn tác chữ vừa gõ).
-      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      // Trong ô gõ chữ, Cmd/Ctrl+Z là Hoàn tác chữ vừa gõ của ô đó.
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
         e.preventDefault();
         if (e.shiftKey) onRedo();
         else onUndo();
         return;
       }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
       if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
       if (e.key === "PageUp" || e.key === "ArrowLeft") goToPage(-1);
@@ -345,10 +347,10 @@ export function DocumentView(p: Props) {
           <button onClick={() => setZoom((z) => Math.min(4, z + 0.25))}>+</button>
         </span>
         <span>
-          <button onClick={onUndo} disabled={!caseState.can_undo || suggesting} title="Hoàn tác (Cmd/Ctrl+Z)">
+          <button onClick={onUndo} disabled={!caseState.can_undo} title="Hoàn tác (Cmd/Ctrl+Z)">
             ↶ Hoàn tác
           </button>{" "}
-          <button onClick={onRedo} disabled={!caseState.can_redo || suggesting} title="Làm lại (Shift+Cmd/Ctrl+Z)">
+          <button onClick={onRedo} disabled={!caseState.can_redo} title="Làm lại (Shift+Cmd/Ctrl+Z)">
             ↷ Làm lại
           </button>
         </span>
@@ -491,3 +493,12 @@ export function DocumentView(p: Props) {
     </div>
   );
 }
+
+/** Ô gõ chữ (không phải ô tick, nút hay ô chọn): phím tắt sửa chữ thuộc về nó. */
+function typingIn(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLInputElement) return !NOT_TYPING.has(target.type);
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
+const NOT_TYPING = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"]);

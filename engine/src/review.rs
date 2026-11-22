@@ -19,7 +19,7 @@ pub struct ManualRegion {
 pub struct ReviewState {
     /// `None` khi OCR chưa xong hoặc thất bại: vẫn vẽ Vùng che tay được.
     case: Option<Case>,
-    manual: Vec<ManualRegion>,
+    manual_regions: Vec<ManualRegion>,
 }
 
 impl ReviewState {
@@ -31,29 +31,29 @@ impl ReviewState {
         self.case.as_mut().ok_or(Error::NoCase)
     }
 
-    pub fn manual(&self) -> &[ManualRegion] {
-        &self.manual
+    pub fn manual_regions(&self) -> &[ManualRegion] {
+        &self.manual_regions
     }
 
-    pub fn add_manual(&mut self, region: ManualRegion) {
-        self.manual.push(region);
+    pub fn add_manual_region(&mut self, region: ManualRegion) {
+        self.manual_regions.push(region);
     }
 
     /// Kéo, đổi cỡ Vùng che vẽ tay cùng `id`.
-    pub fn update_manual(&mut self, region: ManualRegion) {
-        if let Some(r) = self.manual.iter_mut().find(|r| r.id == region.id) {
+    pub fn update_manual_region(&mut self, region: ManualRegion) {
+        if let Some(r) = self.manual_regions.iter_mut().find(|r| r.id == region.id) {
             *r = region;
         }
     }
 
-    pub fn remove_manual(&mut self, id: &str) {
-        self.manual.retain(|r| r.id != id);
+    pub fn remove_manual_region(&mut self, id: &str) {
+        self.manual_regions.retain(|r| r.id != id);
     }
 
     /// Những gì Bản đã che tô đặc: Vùng che vẽ tay cộng các Thực thể. OCR chưa
     /// xong hay thất bại thì chỉ có Vùng che vẽ tay, không có lớp chữ.
     pub fn redaction_plan(&self) -> RedactionPlan {
-        let manual: Vec<RedactionRegion> = self.manual.iter().map(|r| r.region).collect();
+        let manual: Vec<RedactionRegion> = self.manual_regions.iter().map(|r| r.region).collect();
         match &self.case {
             Some(case) => case.redaction_plan(&manual),
             None => RedactionPlan::from_regions(&manual),
@@ -61,14 +61,14 @@ impl ReviewState {
     }
 
     /// Lấy Vùng che vẽ tay ra (để gắn vào Thực thể).
-    pub fn take_manual(&mut self, id: &str) -> Result<RedactionRegion> {
-        let i = self.manual.iter().position(|r| r.id == id).ok_or_else(|| Error::UnknownRegion(id.into()))?;
-        Ok(self.manual.remove(i).region)
+    pub fn take_manual_region(&mut self, id: &str) -> Result<RedactionRegion> {
+        let i = self.manual_regions.iter().position(|r| r.id == id).ok_or_else(|| Error::UnknownRegion(id.into()))?;
+        Ok(self.manual_regions.remove(i).region)
     }
 }
 
 /// Số bước Hoàn tác giữ lại cho mỗi Tài liệu; bước cũ hơn bị bỏ.
-pub const UNDO_STEPS: usize = 200;
+const UNDO_STEPS: usize = 200;
 
 /// Trạng thái Duyệt hiện tại của một Tài liệu kèm lịch sử Hoàn tác. Mỗi bước
 /// lưu nguyên trạng thái trước đó; bản sao Hồ sơ dùng chung văn bản OCR nên rẻ.

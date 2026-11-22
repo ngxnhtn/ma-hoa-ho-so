@@ -26,7 +26,7 @@ pub use case::{Case, EntityId, EntityType, LabeledEntity, MentionRef, SearchResu
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use plan::{LabeledRegion, RedactionPlan};
-pub use review::{ManualRegion, Review, ReviewState, UNDO_STEPS};
+pub use review::{ManualRegion, Review, ReviewState};
 pub use search::{Mention, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};

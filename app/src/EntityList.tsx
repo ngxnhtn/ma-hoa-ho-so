@@ -2,7 +2,7 @@
 // lên đầu); Giữ lại, sửa (Loại, Tên loại, Nhãn tuỳ chỉnh), xoá. Bấm vào một
 // Thực thể để mở các Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác nhận,
 // tách, gộp.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
 
 interface Props {
@@ -250,6 +250,8 @@ function EntityEditor({
 /** Các Lần nhắc của một Thực thể (Cần duyệt lên đầu) và các thao tác gộp, tách. */
 function EntityDetail({ entity: e, p, run }: { entity: EntityView; p: Props; run(a: () => Promise<void>): Promise<void> }) {
   const [chosen, setChosen] = useState<number[]>([]);
+  // Hồ sơ đổi (sửa, Hoàn tác…) thì chỉ số Lần nhắc có thể đã trỏ sang Lần nhắc khác.
+  useEffect(() => setChosen([]), [e.mentions]);
   const order = e.mentions.map((_, i) => i).sort((a, b) => Number(e.mentions[b].needs_review) - Number(e.mentions[a].needs_review));
   const others = p.entities.filter((o) => o.id !== e.id && o.entity_type === e.entity_type);
   const toggle = (i: number) => setChosen((c) => (c.includes(i) ? c.filter((x) => x !== i) : [...c, i]));

@@ -114,7 +114,7 @@ export interface CaseView {
   regions: LabeledRegion[];
   /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
   kept_regions: LabeledRegion[];
-  manual: ManualRegion[];
+  manual_regions: ManualRegion[];
   can_undo: boolean;
   can_redo: boolean;
 }
