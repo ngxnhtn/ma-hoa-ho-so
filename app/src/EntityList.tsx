@@ -287,7 +287,7 @@ function EntityEditor({
           onChange={(ev) => onChange({ ...edit, label: ev.target.value })}
           onKeyDown={keys}
           disabled={kept}
-          placeholder={kept ? "Giữ lại: không có Nhãn" : "Để trống: tự đánh số"}
+          placeholder={kept ? "Giữ lại: không có Nhãn" : "Để trống: Nhãn tự động"}
           title="Nhãn tuỳ chỉnh: chữ hiện nguyên văn trên Bản đã che"
         />
       </div>

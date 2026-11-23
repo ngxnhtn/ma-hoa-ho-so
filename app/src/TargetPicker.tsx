@@ -99,7 +99,7 @@ export function TargetPicker(p: Props) {
             className="field"
             value={customLabel}
             onChange={(e) => setCustomLabel(e.target.value)}
-            placeholder="Nhãn tuỳ chỉnh (để trống: tự đánh số)"
+            placeholder="Nhãn tuỳ chỉnh (để trống: Nhãn tự động)"
             aria-label="Nhãn tuỳ chỉnh"
             title="Chữ hiện nguyên văn trên Bản đã che"
           />

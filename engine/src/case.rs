@@ -206,6 +206,7 @@ pub struct Case {
     /// Hồ sơ đã nhận Đề xuất. Chưa nhận (đánh dấu tay, như Dữ liệu chuẩn) thì
     /// Thực thể mới không được Lan truyền.
     took_suggestions: bool,
+    /// Che cả họ tên hay Che Tên gọi cho mọi Người của Hồ sơ.
     person_redaction: PersonRedaction,
 }
 
@@ -496,6 +497,7 @@ impl Case {
         }
     }
 
+    /// Cách che Người của Hồ sơ.
     pub fn person_redaction(&self) -> PersonRedaction {
         self.person_redaction
     }
@@ -505,13 +507,19 @@ impl Case {
         self.person_redaction = style;
     }
 
-    /// Chữ cái làm Nhãn của Người khi Che Tên gọi; `None` khi Thực thể có Nhãn
-    /// khác (Che cả họ tên, Loại khác, Nhãn tuỳ chỉnh, Giữ lại).
+    /// Thực thể bị Che Tên gọi: Người trong Hồ sơ Che Tên gọi, không có Nhãn
+    /// tuỳ chỉnh (Nhãn tuỳ chỉnh luôn che cả họ tên). Dùng chung cho Nhãn và
+    /// Vùng che để hai bên không lệch nhau.
+    fn covers_given_name(&self, entity_type: EntityType, custom_label: Option<&str>) -> bool {
+        self.person_redaction == PersonRedaction::GivenName
+            && entity_type == EntityType::Person
+            && custom_label.is_none()
+    }
+
+    /// Chữ cái làm Nhãn của Người bị Che Tên gọi; `None` với Thực thể khác và
+    /// Người Giữ lại.
     fn given_name_initial(&self, e: &Entity) -> Option<String> {
-        let applies = self.person_redaction == PersonRedaction::GivenName
-            && e.entity_type == EntityType::Person
-            && !e.kept
-            && e.custom_label.is_none();
+        let applies = !e.kept && self.covers_given_name(e.entity_type, e.custom_label.as_deref());
         applies.then(|| given_name::initial(&e.value)).flatten()
     }
 
@@ -534,10 +542,11 @@ impl Case {
                 Some(custom.clone())
             } else {
                 let candidates: Box<dyn Iterator<Item = String>> = match self.given_name_initial(e) {
-                    Some(letter) if initials.iter().filter(|l| **l == letter).count() == 1 => {
-                        Box::new(std::iter::once(letter.clone()).chain((1..).map(move |n| format!("{letter}{n}"))))
+                    Some(letter) => {
+                        let alone = initials.iter().filter(|l| **l == letter).count() == 1;
+                        let plain = alone.then(|| letter.clone());
+                        Box::new(plain.into_iter().chain((1..).map(move |n| format!("{letter}{n}"))))
                     }
-                    Some(letter) => Box::new((1..).map(move |n| format!("{letter}{n}"))),
                     None => Box::new((1..).map(|n| automatic_label(e, n))),
                 };
                 let label = candidates
@@ -570,10 +579,8 @@ impl Case {
         let mut entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
         // Che Tên gọi: Lần nhắc của Người chỉ còn phần bị che, họ và tên đệm ở lại
         // trên ảnh và lớp chữ.
-        if self.person_redaction == PersonRedaction::GivenName {
-            for e in entities.iter_mut().filter(|e| e.entity_type == EntityType::Person && e.custom_label.is_none()) {
-                e.mentions = e.mentions.iter().map(|m| given_name::covered_part(&self.text, &e.value, m)).collect();
-            }
+        for e in entities.iter_mut().filter(|e| self.covers_given_name(e.entity_type, e.custom_label.as_deref())) {
+            e.mentions = e.mentions.iter().map(|m| given_name::covered_part(&self.text, &e.value, m)).collect();
         }
         let mut regions = Vec::new();
         for e in &entities {

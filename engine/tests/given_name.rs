@@ -4,7 +4,7 @@
 mod common;
 
 use common::{add_entity, lines_doc};
-use engine::{Case, EntityType, PersonRedaction, Rect};
+use engine::{Case, EntityType, PersonRedaction};
 
 fn case(lines: &[&str]) -> Case {
     Case::new(lines_doc(&[lines]))
@@ -24,11 +24,10 @@ fn text_layer(case: &Case) -> String {
 /// Các từ OCR mà Vùng che phủ lên (dù chỉ một phần).
 fn covered_words(case: &Case, doc: &engine::DocumentText) -> Vec<String> {
     let plan = case.redaction_plan(&[]);
-    let overlaps = |a: &Rect, b: &Rect| a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
     doc.pages[0]
         .words
         .iter()
-        .filter(|w| plan.regions.iter().any(|r| overlaps(&w.bbox, &r.region.rect)))
+        .filter(|w| plan.regions.iter().any(|r| w.bbox.intersects(&r.region.rect)))
         .map(|w| w.text.clone())
         .collect()
 }
@@ -121,18 +120,46 @@ fn the_redacted_output_shows_the_family_name_yet_leaks_nothing() {
     attach(&mut case, "Phạm Văn Bách", "Bách");
     case.set_person_redaction(PersonRedaction::GivenName);
 
-    let out = engine.redact(&common::load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
-    let redacted = common::load(&engine, &out);
-    let find = |values: &[&str]| {
-        let values: Vec<String> = values.iter().map(|v| v.to_string()).collect();
-        let mut places: Vec<_> =
-            engine.find_leaks(&redacted, &values, &common::tesseract()).unwrap().into_iter().map(|l| l.place).collect();
-        places.sort();
-        places
-    };
+    let find = leaks_after_export(&engine, &pdf, &case);
 
     // "Phạm Văn B" không bị nhận là gần giống "Phạm Văn Bách".
     assert_eq!(find(&["Phạm Văn Bách", "Bách"]), []);
     // Họ, tên đệm vẫn đọc được, trên ảnh lẫn lớp chữ.
     assert_eq!(find(&["Phạm Văn"]), [engine::LeakPlace::TextLayer, engine::LeakPlace::Image]);
+}
+
+#[test]
+fn a_short_given_name_reduced_to_its_letter_is_not_reported_as_a_leak() {
+    let engine = common::engine();
+    let (pdf, text) =
+        common::text_pdf_with_text(&[&["Bị cáo Nguyễn Văn An", "bị hại Trần Thị Ân", "người làm chứng Hồ Thị Hà"]]);
+    let mut case = Case::new(text);
+    for name in ["Nguyễn Văn An", "Trần Thị Ân", "Hồ Thị Hà"] {
+        add_entity(&mut case, name, EntityType::Person);
+    }
+    case.set_person_redaction(PersonRedaction::GivenName);
+    assert_eq!(labels(&case), ["A1", "A2", "H"]);
+
+    let find = leaks_after_export(&engine, &pdf, &case);
+
+    // "Nguyễn Văn A1" hay "Hồ Thị H" chỉ là Nhãn, không phải "Nguyễn Văn An", "Hồ Thị Hà".
+    assert_eq!(find(&["Nguyễn Văn An", "Trần Thị Ân", "Hồ Thị Hà"]), []);
+}
+
+/// Xuất Bản đã che của `case`, trả về hàm tìm Rò rỉ trên đó: các chỗ (lớp chữ,
+/// ảnh) còn thấy mỗi giá trị.
+fn leaks_after_export<'a>(
+    engine: &'a engine::Engine,
+    pdf: &[u8],
+    case: &Case,
+) -> impl Fn(&[&str]) -> Vec<engine::LeakPlace> + 'a {
+    let out = engine.redact(&common::load(engine, pdf), &case.redaction_plan(&[])).unwrap();
+    let redacted = common::load(engine, &out);
+    move |values: &[&str]| {
+        let values: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+        let leaks = engine.find_leaks(&redacted, &values, &common::tesseract()).unwrap();
+        let mut places: Vec<_> = leaks.into_iter().map(|l| l.place).collect();
+        places.sort();
+        places
+    }
 }

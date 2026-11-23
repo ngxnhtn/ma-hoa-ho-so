@@ -36,13 +36,14 @@ pub(super) fn covered_part(text: &DocumentText, value: &str, m: &Mention) -> Men
         let t = span_text(i);
         !t.is_empty() && same_word(&t, f)
     };
-    let kept = match (!m.spans.is_empty()).then(|| family.iter().position(|f| fits(0, f))).flatten() {
+    // Số đoạn đầu Lần nhắc là họ, tên đệm: để lại cho đọc được.
+    let visible = match (!m.spans.is_empty()).then(|| family.iter().position(|f| fits(0, f))).flatten() {
         Some(start) => (0..m.spans.len()).take_while(|&i| family.get(start + i).is_some_and(|f| fits(i, f))).count(),
         None => 0,
     };
     // Cả Lần nhắc khớp họ, tên đệm: không thấy Tên gọi đâu, che hết.
-    if kept == 0 || kept == m.spans.len() {
+    if visible == 0 || visible == m.spans.len() {
         return m.clone();
     }
-    mention_from_spans(text, m.spans[kept..].to_vec())
+    mention_from_spans(text, m.spans[visible..].to_vec())
 }
