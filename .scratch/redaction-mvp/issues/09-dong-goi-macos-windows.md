@@ -18,11 +18,11 @@
 - 2026-11-23, quyết định trước khi làm: build bằng GitHub Actions trên repo riêng tư (macOS và Windows); không làm bản Intel; kèm luôn chương trình Tesseract cùng thư viện của nó; chưa ký số (macOS ký ad-hoc) và có hướng dẫn tiếng Việt; test tự động ở chỗ tìm thứ đi kèm, còn lại kiểm tra bằng script và kiểm tra tay.
 - Cách làm:
   - `engine::locate` tìm PDFium, Tesseract, tessdata cho app, CLI và test theo thứ tự: biến môi trường, thư mục `bundled/` trong resource của app, rồi `vendor/` và PATH (chỉ khi dev; bản release không bao giờ tìm ngoài app).
-  - `scripts/stage-macos.py`, `scripts/stage-windows.ps1` gom thứ đi kèm vào `app/src-tauri/bundled/`: PDFium, `vie.traineddata`, Tesseract cùng đúng những thư viện nó nạp (macOS: sửa đường dẫn thư viện về cạnh chương trình rồi ký lại ad-hoc; Windows: đọc bảng import của file exe, dll). Kèm giấy phép của từng thứ và `THIRD-PARTY-NOTICES.txt` cho mọi thư viện Rust, JS (`scripts/third-party-notices.py`).
-  - PDFium (chromium/8165), tessdata (commit cố định) và Tesseract của choco đều chốt phiên bản; file tải về được kiểm tra mã băm SHA-256.
+  - `scripts/stage-macos.py`, `scripts/stage-windows.ps1` gom thứ đi kèm vào `app/src-tauri/bundled/`: PDFium, `vie.traineddata`, Tesseract cùng đúng những thư viện nó nạp (macOS: Tesseract của Homebrew, sửa đường dẫn thư viện về cạnh chương trình rồi ký lại ad-hoc; Windows: `scripts/build-tesseract-windows.ps1` build Tesseract 5.5.4 bằng vcpkg thành một file `tesseract.exe` liên kết tĩnh). Kèm giấy phép của từng thứ và `THIRD-PARTY-NOTICES.txt` cho mọi thư viện Rust, JS (`scripts/third-party-notices.py`).
+  - PDFium (chromium/8165), tessdata (commit cố định) và vcpkg (commit cố định) đều chốt phiên bản; file tải về được kiểm tra mã băm (SHA-256; vcpkg tự kiểm tra SHA-512 mã nguồn từng gói).
   - `tauri.bundle.conf.json` chỉ dùng khi đóng gói; bản dev không đổi.
   - Workflow `.github/workflows/dong-goi.yml` chạy khi bấm tay hoặc khi gắn tag `v*`: chạy hết test, gom, đóng gói, kiểm tra bộ cài, tải bộ cài lên làm artifact.
-  - Kiểm tra bộ cài: `scripts/check-bundle-macos.sh` (không còn tham chiếu tới Homebrew, chữ ký hợp lệ, dưới 500MB, OCR được 2 trang mẫu bằng chính thứ đi kèm, không có thư viện mạng; `--run` mở app 15 giây xem có sập không, có mở kết nối mạng không) và `scripts/check-bundle-windows.ps1` (gỡ Tesseract trên máy build, cài thật `.msi` không hỏi, OCR 2 trang mẫu bằng thứ đã cài).
+  - Kiểm tra bộ cài: `scripts/check-bundle-macos.sh` (không còn tham chiếu tới Homebrew, chữ ký hợp lệ, dưới 500MB, OCR được 2 trang mẫu bằng chính thứ đi kèm, không có thư viện mạng; `--run` mở app 15 giây xem có sập không, có mở kết nối mạng không) và `scripts/check-bundle-windows.ps1` (dọn PATH, cài thật `.msi` không hỏi, OCR 2 trang mẫu bằng thứ đã cài). Cả hai kiểm tra CSP cho phép kênh IPC của Tauri (xem dưới).
   - Hướng dẫn cài: `docs/huong-dan-cai-dat.md`.
 - Số đo (Apple M1, bản build trên máy):
   - App 47 MB, `.dmg` 24 MB; thứ đi kèm 29 MB.
@@ -31,12 +31,14 @@
   - App đóng gói sập ngay khi mở: hardened runtime không cho nạp PDFium vì PDFium mang chữ ký của nhóm khác. Tắt hardened runtime (chưa ký số thì không cần), ký lại PDFium ad-hoc khi gom; `check-bundle-macos.sh --run` giờ bắt được lỗi này.
   - Thư viện Homebrew trên máy dev đòi macOS 26, nên bộ cài phát hành phải build trên CI. Runner `macos-14` đã bị GitHub bỏ: build trên `macos-15`, app cần macOS 15 trở lên.
   - Test hỏng trên CI (lộ ra do máy ít nhân hơn): PDFium chỉ nạp được một lần mỗi tiến trình, Engine tạo sau hỏng với `PdfiumLibraryBindingsAlreadyInitialized`. Giờ Engine tạo sau dùng lại bản đã nạp; có test.
+  - Bản cài đặt không hiện trang PDF (người dùng kiểm tra tay): CSP thiếu `connect-src ipc: http://ipc.localhost`, Tauri chuyển sang kênh dự phòng và ảnh trang đến dưới dạng mảng số. Bản dev (máy chủ Vite) không áp CSP nên không lộ. Đã sửa; `check-bundle-macos.sh` kiểm tra CSP.
+  - Tesseract của UB Mannheim (gói choco) nạp `libjbig` (GPL, trái ADR-0002) qua libtiff, và cả libcurl, libssh2. Bước kiểm tra GPL khi gom đã chặn lại. Đổi sang build bằng vcpkg, bỏ curl, libarchive: chỉ còn leptonica, libtiff (không có JBIG), libjpeg-turbo, libpng, zlib, liblzma, cpu-features, đều giấy phép dễ dãi. Bản macOS (Homebrew) đã kiểm tra: không có thư viện GPL.
 - Sửa theo review:
-  - Windows chép đúng những DLL `tesseract.exe` nạp thay vì cả thư mục cài, dừng nếu có thư viện chỉ GPL (ADR-0002). Thư viện LGPL đi kèm dạng DLL riêng, kèm giấy phép.
+  - Windows chép đúng những DLL `tesseract.exe` nạp thay vì cả thư mục cài, dừng nếu có thư viện chỉ GPL (ADR-0002).
   - Giấy phép còn thiếu: leptonica (Homebrew không kèm văn bản), `vie.traineddata` (Apache-2.0), thư viện Rust, JS.
   - Trên Windows, Tesseract chạy không mở cửa sổ console (mỗi trang một tiến trình).
   - Test tìm thứ đi kèm dựng đúng thư mục PDFium khi dev trên Windows.
-  - Kiểm tra bộ cài Windows gỡ Tesseract đã cài và dọn PATH, để thiếu DLL thì lộ ra.
+  - Kiểm tra bộ cài Windows dọn PATH, để thiếu DLL thì lộ ra.
   - Hướng dẫn: các bước "Vẫn mở" theo macOS 15.
 - Còn kiểm tra tay:
   - Cài `.dmg`, `.msi` từ CI trên máy sạch, mở, OCR và xuất một Tài liệu.

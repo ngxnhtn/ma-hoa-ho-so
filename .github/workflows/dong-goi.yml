@@ -58,7 +58,8 @@ jobs:
   windows:
     runs-on: windows-latest
     env:
-      TESSERACT_PATH: C:\Program Files\Tesseract-OCR\tesseract.exe
+      # Tesseract build bằng vcpkg (scripts/build-tesseract-windows.ps1), cho test.
+      TESSERACT_PATH: ${{ github.workspace }}\vendor\tesseract\tesseract.exe
       # Python in tiếng Việt và đọc đầu ra của cargo theo UTF-8 (mặc định cp1252).
       PYTHONUTF8: 1
     steps:
@@ -79,16 +80,26 @@ jobs:
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/pnpm-lock.yaml }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Build Tesseract bằng vcpkg (không kèm thư viện GPL hay thư viện mạng);
+      # lưu các gói đã build để lần sau không build lại.
+      - name: Lấy các gói vcpkg đã build
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ hashFiles('scripts/build-tesseract-windows.ps1') }}
       - name: Tesseract
-        # Chốt phiên bản; Chocolatey kiểm tra mã băm bộ cài UB Mannheim của gói.
-        # Kho gói Chocolatey hay trả 503 cho máy của GitHub: thử lại vài lần.
+        env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}/vcpkg-cache,readwrite
         run: |
-          for ($i = 1; $i -le 4; $i++) {
-            choco install tesseract --version 5.5.3.20260724 -y --no-progress
-            if ($LASTEXITCODE -eq 0) { exit 0 }
-            Start-Sleep -Seconds (30 * $i)
-          }
-          exit 1
+          New-Item -ItemType Directory -Force "${{ runner.temp }}/vcpkg-cache" | Out-Null
+          pwsh scripts/build-tesseract-windows.ps1
+      - name: Lưu các gói vcpkg đã build
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ hashFiles('scripts/build-tesseract-windows.ps1') }}
       - name: PDFium, vie.traineddata
         shell: bash
         run: |

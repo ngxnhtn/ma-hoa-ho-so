@@ -11,8 +11,7 @@ if (-not $msi) { Fail "không có bộ cài .msi" }
 "== Kích thước: {0:N0} MB" -f ($msi.Length / 1MB)
 if ($msi.Length -ge 500MB) { Fail "bộ cài vượt 500MB" }
 
-"== Gỡ Tesseract đã cài trên máy build (để thiếu DLL nào trong app thì lộ ra)"
-choco uninstall tesseract -y --no-progress | Out-Null
+# Chỉ để lại thư mục của Windows và cargo trong PATH: thiếu DLL nào trong app thì lộ ra.
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:USERPROFILE\.cargo\bin"
 
 "== Cài bộ cài"

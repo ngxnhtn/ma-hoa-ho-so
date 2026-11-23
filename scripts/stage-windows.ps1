@@ -1,19 +1,18 @@
 # Gom thứ đi kèm app Windows vào app/src-tauri/bundled/ để đóng gói (ticket 09):
 #   pdfium/    pdfium.dll (từ vendor/, scripts/fetch-pdfium.sh)
 #   tessdata/  vie.traineddata (từ vendor/, scripts/fetch-tessdata.sh)
-#   tesseract/ tesseract.exe của UB Mannheim cùng đúng những DLL nó nạp (lần
-#              theo bảng import, không chép cả thư mục cài), kèm giấy phép.
+#   tesseract/ tesseract.exe (từ vendor\tesseract, scripts/build-tesseract-windows.ps1)
+#              cùng những DLL đi kèm mà nó nạp (lần theo bảng import; bản build
+#              tĩnh thì không có DLL nào), kèm giấy phép.
 # Dừng nếu tesseract.exe cần thư viện chỉ có giấy phép GPL (ADR-0002).
-# Cần Tesseract đã cài (choco install tesseract), mặc định ở C:\Program Files\Tesseract-OCR.
-param([string]$TesseractDir = "C:\Program Files\Tesseract-OCR")
+param([string]$TesseractDir)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "app\src-tauri\bundled"
+if (-not $TesseractDir) { $TesseractDir = Join-Path $root "vendor\tesseract" }
 
 # Thư viện chỉ có giấy phép GPL: không được đi kèm app (ADR-0002).
 $gplOnly = @("libjbig")
-# Thư viện LGPL: được đi kèm dạng DLL riêng, kèm giấy phép.
-$lgpl = @("libiconv", "libintl", "libidn2", "libunistring", "libgnutls", "libnettle", "libhogweed", "libgmp")
 
 # Tên các DLL mà file PE (.exe, .dll) nạp: bảng import và bảng nạp trễ.
 function Get-PeImports([string]$path) {
@@ -53,7 +52,8 @@ $pdfium = Join-Path $root "vendor\pdfium\bin\pdfium.dll"
 $tessdata = Join-Path $root "vendor\tessdata\vie.traineddata"
 if (-not (Test-Path $pdfium)) { throw "Thiếu ${pdfium}: chạy scripts/fetch-pdfium.sh" }
 if (-not (Test-Path $tessdata)) { throw "Thiếu ${tessdata}: chạy scripts/fetch-tessdata.sh" }
-if (-not (Test-Path (Join-Path $TesseractDir "tesseract.exe"))) { throw "Không có Tesseract ở $TesseractDir (choco install tesseract)" }
+if (-not (Test-Path (Join-Path $TesseractDir "tesseract.exe"))) { throw "Không có Tesseract ở ${TesseractDir}: chạy scripts/build-tesseract-windows.ps1" }
+if (-not (Test-Path (Join-Path $TesseractDir "licenses"))) { throw "Không có giấy phép của Tesseract ở $TesseractDir\licenses" }
 
 # Các DLL đi kèm Tesseract mà tesseract.exe nạp (trực tiếp hay gián tiếp);
 # DLL không có trong thư mục cài là của Windows.
@@ -69,12 +69,7 @@ while ($todo.Count -gt 0) {
     }
   }
 }
-"tesseract.exe nạp $($needed.Count) DLL đi kèm:"
-$needed.Values | Sort-Object | ForEach-Object {
-  $name = $_
-  $note = if ($lgpl | Where-Object { $name -like "$_*" }) { "  (LGPL)" } else { "" }
-  "  $name$note"
-}
+"tesseract.exe nạp $($needed.Count) DLL đi kèm" + $(if ($needed.Count) { ": $($needed.Values -join ', ')" } else { "" })
 $bad = @($needed.Values | Where-Object { $name = $_; $gplOnly | Where-Object { $name -like "$_*" } })
 if ($bad.Count -gt 0) { throw "tesseract.exe cần thư viện GPL ($($bad -join ', ')): trái ADR-0002, không đóng gói" }
 
@@ -88,12 +83,7 @@ Copy-Item (Join-Path $root "scripts\licenses\tessdata_best-LICENSE.txt") (Join-P
 
 Copy-Item (Join-Path $TesseractDir "tesseract.exe") (Join-Path $out "tesseract")
 $needed.Values | ForEach-Object { Copy-Item (Join-Path $TesseractDir $_) (Join-Path $out "tesseract") }
-foreach ($doc in @("doc", "licenses")) {
-  $dir = Join-Path $TesseractDir $doc
-  if (Test-Path $dir) { Copy-Item -Recurse "$dir\*" (Join-Path $out "tesseract\licenses") }
-}
-Get-ChildItem $TesseractDir -File | Where-Object { $_.Name -match '(LICEN|COPYING|NOTICE)' } |
-  Copy-Item -Destination (Join-Path $out "tesseract\licenses")
+Copy-Item -Recurse "$TesseractDir\licenses\*" (Join-Path $out "tesseract\licenses")
 
 # Thông báo về thư viện Rust, JS (cần `pnpm install` trong app\ trước).
 python (Join-Path $root "scripts\third-party-notices.py")

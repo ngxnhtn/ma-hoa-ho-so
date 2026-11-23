@@ -30,7 +30,7 @@ cd app && pnpm tauri build --bundles app,dmg --config src-tauri/tauri.bundle.con
 cd .. && scripts/check-bundle-macos.sh --run   # đủ thứ đi kèm, không trỏ ra Homebrew, OCR được, không mở kết nối mạng
 ```
 
-Windows: `scripts/stage-windows.ps1` (cần `choco install tesseract`), `pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json`, `scripts/check-bundle-windows.ps1`.
+Windows: `scripts/build-tesseract-windows.ps1` (build Tesseract bằng vcpkg, không kèm thư viện GPL hay thư viện mạng; cần Visual Studio), `scripts/stage-windows.ps1`, `pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json`, `scripts/check-bundle-windows.ps1`.
 
 Bản phát hành chỉ tìm PDFium, Tesseract trong app (hoặc theo biến `PDFIUM_LIB_DIR`, `TESSERACT_PATH`, `TESSDATA_DIR`); `vendor/` và Tesseract trên PATH chỉ dùng khi dev. CLI và `cargo test --release` cần đặt cả ba biến.
 
