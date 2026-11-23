@@ -25,7 +25,8 @@
   - Kiểm tra bộ cài: `scripts/check-bundle-macos.sh` (không còn tham chiếu tới Homebrew, chữ ký hợp lệ, dưới 500MB, OCR được 2 trang mẫu bằng chính thứ đi kèm, không có thư viện mạng; `--run` mở app 15 giây xem có sập không, có mở kết nối mạng không) và `scripts/check-bundle-windows.ps1` (dọn PATH, cài thật `setup.exe` không hỏi, OCR 2 trang mẫu bằng thứ đã cài). `check-bundle-macos.sh` còn kiểm tra CSP cho phép kênh IPC của Tauri (cấu hình dùng chung cho cả hai hệ điều hành; xem dưới).
   - Hướng dẫn cài: `docs/huong-dan-cai-dat.md`.
 - Số đo (Apple M1, bản build trên máy):
-  - App 47 MB, `.dmg` 24 MB; thứ đi kèm 29 MB.
+  - macOS: app 50 MB, `.dmg` 24 MB; thứ đi kèm 32 MB.
+  - Windows (CI): `setup.exe` 303 MB, phần lớn là bản cài WebView2 offline đi kèm; thứ đi kèm 28 MB.
   - Tài liệu giả 200 trang A4 300dpi (`cargo run --release -p engine --example sample_pdf`), CLI bản release dùng thứ đi kèm app: OCR 722 giây (3,6 giây/trang), bộ nhớ cao nhất 409 MB, đọc đủ 200 trang; xuất Bản đã che 35 giây, 307 MB, file ra 146 MB.
 - Vấn đề gặp khi làm:
   - App đóng gói sập ngay khi mở: hardened runtime không cho nạp PDFium vì PDFium mang chữ ký của nhóm khác. Tắt hardened runtime (chưa ký số thì không cần), ký lại PDFium ad-hoc khi gom; `check-bundle-macos.sh --run` giờ bắt được lỗi này.
@@ -34,6 +35,7 @@
   - Bản cài đặt không hiện trang PDF (người dùng kiểm tra tay): CSP thiếu `connect-src ipc: http://ipc.localhost`, Tauri chuyển sang kênh dự phòng và ảnh trang đến dưới dạng mảng số. Bản dev (máy chủ Vite) không áp CSP nên không lộ. Đã sửa; `check-bundle-macos.sh` kiểm tra CSP.
   - Tesseract của UB Mannheim (gói choco) nạp `libjbig` (GPL, trái ADR-0002) qua libtiff, và cả libcurl, libssh2. Bước kiểm tra GPL khi gom đã chặn lại. Đổi sang build bằng vcpkg (khoảng 7 phút, CI lưu lại cho lần sau), bỏ curl, libarchive: ra một `tesseract.exe` liên kết tĩnh, gồm leptonica, giflib, libjpeg-turbo, libpng, libwebp, openjpeg, tiff (không có JBIG), zlib, liblzma, đều giấy phép dễ dãi. Bản macOS (Homebrew) đã kiểm tra: không có thư viện GPL.
   - Bộ cài `.msi` không build được: WiX lưu chuỗi theo bảng mã 1252, không có "Ẩ", "ồ" của tên app (bảng mã tiếng Việt 1258 cũng không có dạng dựng sẵn). 2026-11-23, người dùng chọn đổi sang `setup.exe` (NSIS): Unicode đầy đủ, giao diện cài tiếng Việt, cài cho người dùng hiện tại nên không cần quyền quản trị; mất khả năng triển khai hàng loạt qua Group Policy.
+  - OCR hỏng khi app cài trong thư mục tên tiếng Việt (`%LOCALAPPDATA%\Ẩn danh hồ sơ`, hoặc tên người dùng có dấu): Tesseract trên Windows mở file theo bảng mã ANSI nên đường dẫn tessdata thành `?n danh h? so`. Kiểm tra cài thật trên CI bắt được. Giờ Tesseract chạy trong thư mục chứa tessdata và chỉ nhận tên thư mục đó; có test (chỉ đỏ được trên Windows).
 - Sửa theo review:
   - Windows chép đúng những DLL `tesseract.exe` nạp thay vì cả thư mục cài, dừng nếu có thư viện chỉ GPL (ADR-0002).
   - Giấy phép còn thiếu: leptonica (Homebrew không kèm văn bản), `vie.traineddata` (Apache-2.0), thư viện Rust, JS.
@@ -41,6 +43,7 @@
   - Test tìm thứ đi kèm dựng đúng thư mục PDFium khi dev trên Windows.
   - Kiểm tra bộ cài Windows dọn PATH, để thiếu DLL thì lộ ra.
   - Hướng dẫn: các bước "Vẫn mở" theo macOS 15.
+- 2026-11-23, CI xanh cả hai hệ điều hành (run 45137632231): `.dmg` 24 MB; `setup.exe` 303 MB, cài thật trên máy CI vào `%LOCALAPPDATA%\Ẩn danh hồ sơ` rồi OCR 2 trang mẫu bằng thứ đã cài đọc ra chữ; `tesseract.exe` không nạp DLL đi kèm nào.
 - Còn kiểm tra tay:
   - Cài `.dmg`, `setup.exe` từ CI trên máy sạch, mở, OCR và xuất một Tài liệu.
   - Theo dõi mạng suốt lúc dùng (nettop, Little Snitch trên macOS; Resource Monitor trên Windows): script chỉ xem tiến trình chính của app lúc để yên, không xem tiến trình mạng riêng của WebKit hay lúc OCR, xuất.
