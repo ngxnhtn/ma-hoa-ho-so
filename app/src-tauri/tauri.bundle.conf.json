@@ -7,7 +7,7 @@
     "macOS": { "signingIdentity": "-", "hardenedRuntime": false, "minimumSystemVersion": "15.0" },
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
-      "wix": { "language": "en-US" }
+      "nsis": { "installMode": "currentUser", "languages": ["Vietnamese"] }
     }
   }
 }

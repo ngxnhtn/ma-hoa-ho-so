@@ -49,7 +49,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Kiến trúc
 - Cargo workspace: `engine` (Rust thuần, không phụ thuộc Tauri), `cli` (chạy bộ đo, test), `app` (Tauri + **React**, chỉ gọi vào `engine`).
-- Đóng gói: macOS `.dmg` (Apple Silicon, macOS 15 trở lên; không làm bản Intel), Windows `.msi` (x64). Không làm Linux. Không tự cập nhật. MVP chưa ký số; kèm hướng dẫn mở app lần đầu.
+- Đóng gói: macOS `.dmg` (Apple Silicon, macOS 15 trở lên; không làm bản Intel), Windows `setup.exe` (x64, NSIS; MSI không lưu được tên app tiếng Việt). Không làm Linux. Không tự cập nhật. MVP chưa ký số; kèm hướng dẫn mở app lần đầu.
 
 ## Tiêu chí hoàn thành
 - Có dữ liệu chuẩn (đánh dấu tay, người dùng duyệt) cho 6 file trong `pdfs/`.

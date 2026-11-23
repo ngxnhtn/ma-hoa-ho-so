@@ -1,6 +1,6 @@
 # 09: Đóng gói macOS và Windows
 
-**What to build:** Tạo bộ cài `.dmg` cho macOS (Apple Silicon; bản Intel đã bỏ) và `.msi` cho Windows 10/11 x64, kèm sẵn Tesseract, `vie.traineddata` và PDFium; người dùng không phải cài thêm gì. App chạy **hoàn toàn offline**. Không làm Linux, không có tự cập nhật. MVP chưa ký số, nên kèm hướng dẫn tiếng Việt cách mở app lần đầu khi gặp cảnh báo Gatekeeper/SmartScreen.
+**What to build:** Tạo bộ cài `.dmg` cho macOS (Apple Silicon; bản Intel đã bỏ) và bộ cài cho Windows 10/11 x64 (`setup.exe` của NSIS thay cho `.msi`), kèm sẵn Tesseract, `vie.traineddata` và PDFium; người dùng không phải cài thêm gì. App chạy **hoàn toàn offline**. Không làm Linux, không có tự cập nhật. MVP chưa ký số, nên kèm hướng dẫn tiếng Việt cách mở app lần đầu khi gặp cảnh báo Gatekeeper/SmartScreen.
 
 **Blocked by:** 02
 
@@ -22,7 +22,7 @@
   - PDFium (chromium/8165), tessdata (commit cố định) và vcpkg (commit cố định) đều chốt phiên bản; file tải về được kiểm tra mã băm (SHA-256; vcpkg tự kiểm tra SHA-512 mã nguồn từng gói).
   - `tauri.bundle.conf.json` chỉ dùng khi đóng gói; bản dev không đổi.
   - Workflow `.github/workflows/dong-goi.yml` chạy khi bấm tay hoặc khi gắn tag `v*`: chạy hết test, gom, đóng gói, kiểm tra bộ cài, tải bộ cài lên làm artifact.
-  - Kiểm tra bộ cài: `scripts/check-bundle-macos.sh` (không còn tham chiếu tới Homebrew, chữ ký hợp lệ, dưới 500MB, OCR được 2 trang mẫu bằng chính thứ đi kèm, không có thư viện mạng; `--run` mở app 15 giây xem có sập không, có mở kết nối mạng không) và `scripts/check-bundle-windows.ps1` (dọn PATH, cài thật `.msi` không hỏi, OCR 2 trang mẫu bằng thứ đã cài). Cả hai kiểm tra CSP cho phép kênh IPC của Tauri (xem dưới).
+  - Kiểm tra bộ cài: `scripts/check-bundle-macos.sh` (không còn tham chiếu tới Homebrew, chữ ký hợp lệ, dưới 500MB, OCR được 2 trang mẫu bằng chính thứ đi kèm, không có thư viện mạng; `--run` mở app 15 giây xem có sập không, có mở kết nối mạng không) và `scripts/check-bundle-windows.ps1` (dọn PATH, cài thật `setup.exe` không hỏi, OCR 2 trang mẫu bằng thứ đã cài). `check-bundle-macos.sh` còn kiểm tra CSP cho phép kênh IPC của Tauri (cấu hình dùng chung cho cả hai hệ điều hành; xem dưới).
   - Hướng dẫn cài: `docs/huong-dan-cai-dat.md`.
 - Số đo (Apple M1, bản build trên máy):
   - App 47 MB, `.dmg` 24 MB; thứ đi kèm 29 MB.
@@ -32,7 +32,8 @@
   - Thư viện Homebrew trên máy dev đòi macOS 26, nên bộ cài phát hành phải build trên CI. Runner `macos-14` đã bị GitHub bỏ: build trên `macos-15`, app cần macOS 15 trở lên.
   - Test hỏng trên CI (lộ ra do máy ít nhân hơn): PDFium chỉ nạp được một lần mỗi tiến trình, Engine tạo sau hỏng với `PdfiumLibraryBindingsAlreadyInitialized`. Giờ Engine tạo sau dùng lại bản đã nạp; có test.
   - Bản cài đặt không hiện trang PDF (người dùng kiểm tra tay): CSP thiếu `connect-src ipc: http://ipc.localhost`, Tauri chuyển sang kênh dự phòng và ảnh trang đến dưới dạng mảng số. Bản dev (máy chủ Vite) không áp CSP nên không lộ. Đã sửa; `check-bundle-macos.sh` kiểm tra CSP.
-  - Tesseract của UB Mannheim (gói choco) nạp `libjbig` (GPL, trái ADR-0002) qua libtiff, và cả libcurl, libssh2. Bước kiểm tra GPL khi gom đã chặn lại. Đổi sang build bằng vcpkg, bỏ curl, libarchive: chỉ còn leptonica, libtiff (không có JBIG), libjpeg-turbo, libpng, zlib, liblzma, cpu-features, đều giấy phép dễ dãi. Bản macOS (Homebrew) đã kiểm tra: không có thư viện GPL.
+  - Tesseract của UB Mannheim (gói choco) nạp `libjbig` (GPL, trái ADR-0002) qua libtiff, và cả libcurl, libssh2. Bước kiểm tra GPL khi gom đã chặn lại. Đổi sang build bằng vcpkg (khoảng 7 phút, CI lưu lại cho lần sau), bỏ curl, libarchive: ra một `tesseract.exe` liên kết tĩnh, gồm leptonica, giflib, libjpeg-turbo, libpng, libwebp, openjpeg, tiff (không có JBIG), zlib, liblzma, đều giấy phép dễ dãi. Bản macOS (Homebrew) đã kiểm tra: không có thư viện GPL.
+  - Bộ cài `.msi` không build được: WiX lưu chuỗi theo bảng mã 1252, không có "Ẩ", "ồ" của tên app (bảng mã tiếng Việt 1258 cũng không có dạng dựng sẵn). 2026-11-23, người dùng chọn đổi sang `setup.exe` (NSIS): Unicode đầy đủ, giao diện cài tiếng Việt, cài cho người dùng hiện tại nên không cần quyền quản trị; mất khả năng triển khai hàng loạt qua Group Policy.
 - Sửa theo review:
   - Windows chép đúng những DLL `tesseract.exe` nạp thay vì cả thư mục cài, dừng nếu có thư viện chỉ GPL (ADR-0002).
   - Giấy phép còn thiếu: leptonica (Homebrew không kèm văn bản), `vie.traineddata` (Apache-2.0), thư viện Rust, JS.
@@ -41,7 +42,7 @@
   - Kiểm tra bộ cài Windows dọn PATH, để thiếu DLL thì lộ ra.
   - Hướng dẫn: các bước "Vẫn mở" theo macOS 15.
 - Còn kiểm tra tay:
-  - Cài `.dmg`, `.msi` từ CI trên máy sạch, mở, OCR và xuất một Tài liệu.
+  - Cài `.dmg`, `setup.exe` từ CI trên máy sạch, mở, OCR và xuất một Tài liệu.
   - Theo dõi mạng suốt lúc dùng (nettop, Little Snitch trên macOS; Resource Monitor trên Windows): script chỉ xem tiến trình chính của app lúc để yên, không xem tiến trình mạng riêng của WebKit hay lúc OCR, xuất.
   - Tài liệu 200 trang trên giao diện app (đã chạy được bằng CLI với cùng thứ đi kèm).
 - Cố ý giữ: Tài liệu giả 200 trang dùng ảnh JPEG thường, không phải MRC như bản scan thật (đường MRC đã có test riêng ở ticket 01).

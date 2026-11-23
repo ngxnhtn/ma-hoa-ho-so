@@ -22,7 +22,7 @@ Font Nhãn: Noto Sans Bold (SIL OFL 1.1, `engine/assets/fonts/OFL.txt`).
 
 ## Đóng gói
 
-Bộ cài macOS (Apple Silicon, `.dmg`) và Windows (x64, `.msi`) kèm sẵn PDFium, Tesseract và `vie.traineddata`. Bản phát hành build bằng GitHub Actions (`.github/workflows/dong-goi.yml`: chạy tay, hoặc gắn tag `v*`): build trên macOS 15 (runner cũ nhất GitHub còn hỗ trợ) để app chạy được từ macOS 15. Build thử trên máy:
+Bộ cài macOS (Apple Silicon, `.dmg`) và Windows (x64, `setup.exe` của NSIS: MSI không lưu được tên app tiếng Việt) kèm sẵn PDFium, Tesseract và `vie.traineddata`. Bản phát hành build bằng GitHub Actions (`.github/workflows/dong-goi.yml`: chạy tay, hoặc gắn tag `v*`): build trên macOS 15 (runner cũ nhất GitHub còn hỗ trợ) để app chạy được từ macOS 15. Build thử trên máy:
 
 ```sh
 python3 scripts/stage-macos.py   # gom PDFium, Tesseract (Homebrew) + thư viện, tessdata vào app/src-tauri/bundled/
@@ -30,7 +30,7 @@ cd app && pnpm tauri build --bundles app,dmg --config src-tauri/tauri.bundle.con
 cd .. && scripts/check-bundle-macos.sh --run   # đủ thứ đi kèm, không trỏ ra Homebrew, OCR được, không mở kết nối mạng
 ```
 
-Windows: `scripts/build-tesseract-windows.ps1` (build Tesseract bằng vcpkg, không kèm thư viện GPL hay thư viện mạng; cần Visual Studio), `scripts/stage-windows.ps1`, `pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json`, `scripts/check-bundle-windows.ps1`.
+Windows: `scripts/build-tesseract-windows.ps1` (build Tesseract bằng vcpkg, không kèm thư viện GPL hay thư viện mạng; cần Visual Studio), `scripts/stage-windows.ps1`, `pnpm tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json`, `scripts/check-bundle-windows.ps1`.
 
 Bản phát hành chỉ tìm PDFium, Tesseract trong app (hoặc theo biến `PDFIUM_LIB_DIR`, `TESSERACT_PATH`, `TESSDATA_DIR`); `vendor/` và Tesseract trên PATH chỉ dùng khi dev. CLI và `cargo test --release` cần đặt cả ba biến.
 

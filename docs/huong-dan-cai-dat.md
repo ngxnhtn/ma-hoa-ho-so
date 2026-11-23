@@ -23,9 +23,9 @@ Mở app lần đầu mất vài giây (app dựng sẵn hộp chọn file để
 
 Cần Windows 10 hoặc 11, 64-bit.
 
-1. Mở file `Ẩn danh hồ sơ_<phiên bản>_x64_en-US.msi`.
+1. Mở file `Ẩn danh hồ sơ_<phiên bản>_x64-setup.exe`.
 2. Windows báo *"Windows đã bảo vệ máy tính của bạn"* (SmartScreen): bấm **Thông tin thêm**, rồi **Vẫn chạy**.
-3. Làm theo trình cài đặt. Máy chưa có Microsoft WebView2 thì bộ cài tự cài kèm (bản có sẵn trong bộ cài, không tải về).
+3. Làm theo trình cài đặt. App được cài cho tài khoản Windows đang dùng, không cần quyền quản trị. Máy chưa có Microsoft WebView2 (Windows 11 và phần lớn máy Windows 10 đã có sẵn) thì bộ cài tự cài kèm từ bản có sẵn trong bộ cài, không tải về; bước này có thể hỏi quyền quản trị.
 4. Mở app từ menu Start: **Ẩn danh hồ sơ**.
 
 ## Gỡ cài đặt

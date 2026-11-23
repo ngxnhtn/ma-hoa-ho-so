@@ -25,9 +25,10 @@ git -C $vcpkg checkout -q --force FETCH_HEAD
 & (Join-Path $vcpkg "bootstrap-vcpkg.bat") -disableMetrics
 if ($LASTEXITCODE -ne 0) { throw "Không dựng được vcpkg" }
 
-# [core] bỏ các tính năng mặc định: curl (đọc ảnh từ URL) và libarchive (tessdata
-# nén) của Tesseract; gif, openjpeg, webp của leptonica. App gửi ảnh PGM qua stdin.
-& (Join-Path $vcpkg "vcpkg.exe") install "tesseract[core]:$triplet" "leptonica[core]:$triplet" --clean-after-build --disable-metrics
+# [core] bỏ các tính năng mặc định của Tesseract: curl (đọc ảnh từ URL) và
+# libarchive (tessdata nén); app gửi ảnh PGM qua stdin. Leptonica vẫn kèm gif,
+# openjpeg, webp vì Tesseract đòi leptonica với tính năng mặc định.
+& (Join-Path $vcpkg "vcpkg.exe") install "tesseract[core]:$triplet" --clean-after-build --disable-metrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg không build được Tesseract" }
 
 $installed = Join-Path $vcpkg "installed\$triplet"

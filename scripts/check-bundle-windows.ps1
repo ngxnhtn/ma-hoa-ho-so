@@ -1,24 +1,24 @@
 # Kiểm tra bộ cài Windows sau `pnpm tauri build` (ticket 09): cài thật bộ cài
-# .msi (không hỏi), rồi OCR một Tài liệu mẫu bằng PDFium, Tesseract và dữ liệu
+# setup .exe (NSIS, không hỏi), rồi OCR một Tài liệu mẫu bằng PDFium, Tesseract và dữ liệu
 # đã cài, không dùng bản Tesseract nào khác trên máy.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 function Fail($msg) { Write-Error "LỖI: $msg"; exit 1 }
 
-$msi = Get-ChildItem "target\release\bundle\msi\*.msi" | Select-Object -First 1
-if (-not $msi) { Fail "không có bộ cài .msi" }
-"== Kích thước: {0:N0} MB" -f ($msi.Length / 1MB)
-if ($msi.Length -ge 500MB) { Fail "bộ cài vượt 500MB" }
+$setup = Get-ChildItem "target\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
+if (-not $setup) { Fail "không có bộ cài setup .exe" }
+"== Kích thước: {0:N0} MB" -f ($setup.Length / 1MB)
+if ($setup.Length -ge 500MB) { Fail "bộ cài vượt 500MB" }
 
 # Chỉ để lại thư mục của Windows và cargo trong PATH: thiếu DLL nào trong app thì lộ ra.
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:USERPROFILE\.cargo\bin"
 
 "== Cài bộ cài"
-$log = Join-Path $env:TEMP "cai-dat.log"
-$p = Start-Process msiexec.exe -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$log`"" -Wait -PassThru
-if ($p.ExitCode -ne 0) { Get-Content $log -Tail 30; Fail "cài thất bại (mã $($p.ExitCode))" }
-$exe = Get-ChildItem -Recurse "$env:ProgramFiles", "$env:LOCALAPPDATA\Programs" -Filter "hoso-app.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+# Cài cho người dùng hiện tại (installMode currentUser): vào %LOCALAPPDATA%\<tên app>.
+$p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+if ($p.ExitCode -ne 0) { Fail "cài thất bại (mã $($p.ExitCode))" }
+$exe = Get-ChildItem "$env:LOCALAPPDATA", "$env:ProgramFiles" -Filter "hoso-app.exe" -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $exe) { Fail "không thấy hoso-app.exe sau khi cài" }
 $res = Join-Path $exe.DirectoryName "bundled"
 "đã cài vào $($exe.DirectoryName)"
