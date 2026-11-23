@@ -40,6 +40,10 @@ _Avoid_: occurrence, match
 Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Hồ sơ có đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc thuộc người được nhắc gần nhất phía trước và **Cần duyệt**.
 _Avoid_: tên ngắn, tên riêng
 
+**Che Tên gọi**:
+Cách che Người chọn theo Hồ sơ: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại, và là mặc định, là **Che cả họ tên** (`Người #1`). Người có Nhãn tuỳ chỉnh luôn được Che cả họ tên.
+_Avoid_: che một phần, mã hoá tên
+
 **Lan truyền** (`propagate`):
 Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
 
@@ -48,7 +52,7 @@ Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che
 _Avoid_: box, highlight
 
 **Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Công an xã A"). Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Công an xã A"). Người trong Hồ sơ Che Tên gọi có Nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
 
 **Nhãn tuỳ chỉnh** (`custom_label`):
