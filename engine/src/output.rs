@@ -1,22 +1,99 @@
-//! Ghi Bản đã che: PDF mới, mỗi trang đúng một ảnh JPEG phủ kín trang, cùng
-//! lớp chữ ẩn (chế độ vẽ 3: không hiển thị) để tìm kiếm và copy được.
+//! Ghi Bản đã che: PDF mới, mỗi trang đúng một ảnh phủ kín trang (JPEG màu hoặc
+//! xám, hoặc 1-bit nén Flate, theo [`ExportOptions`]), cùng lớp chữ ẩn (chế độ
+//! vẽ 3: không hiển thị) để tìm kiếm và copy được. Lớp chữ và font nén Flate.
 //!
 //! Lớp chữ dùng font Noto Sans nhúng dạng CID (Identity-H, mã = glyph id) kèm
 //! bảng ToUnicode, nên chữ tiếng Việt copy ra đúng.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use ab_glyph::Font;
-use image::{ImageEncoder, RgbImage};
+use image::{ExtendedColorType, ImageEncoder, RgbImage};
 use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, UnicodeCmap};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
 
 use crate::font::{FONT, FONT_BYTES, FONT_NAME, advance_milli_em};
 use crate::{PageInfo, Result, Word};
 
-const JPEG_QUALITY: u8 = 85;
 const CATALOG: Ref = Ref::new(1);
 const PAGE_TREE: Ref = Ref::new(2);
+
+/// Cách ghi ảnh trang của Bản đã che.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ExportOptions {
+    pub color: ColorMode,
+    /// Độ phân giải tối đa (dpi) của ảnh trang; `None`: độ phân giải gốc.
+    /// Không bao giờ phóng to quá ảnh scan.
+    pub max_dpi: Option<f32>,
+    /// Chất lượng JPEG (1–100) của ảnh Màu và Xám.
+    pub jpeg_quality: u8,
+}
+
+impl Default for ExportOptions {
+    /// Giữ nguyên: ảnh màu, độ phân giải gốc, JPEG 85.
+    fn default() -> Self {
+        Self { color: ColorMode::Color, max_dpi: None, jpeg_quality: 85 }
+    }
+}
+
+/// Kiểu màu của ảnh trang.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ColorMode {
+    Color,
+    Gray,
+    /// Ảnh 1-bit nén Flate: nhẹ nhất; dấu mộc, chữ ký nhạt có thể thành mảng đen hoặc mất.
+    BlackWhite,
+}
+
+/// Pixel xám tối hơn ngưỡng này là đen khi xuất Đen trắng.
+const BLACK_BELOW: u8 = 160;
+
+/// Nén Flate (zlib) cho stream của PDF.
+fn flate(data: &[u8]) -> Vec<u8> {
+    miniz_oxide::deflate::compress_to_vec_zlib(data, 9)
+}
+
+/// Font nhúng đã nén: nén một lần, dùng cho mọi Bản đã che.
+static FONT_FLATE: LazyLock<Vec<u8>> = LazyLock::new(|| flate(FONT_BYTES));
+
+/// Ảnh trang đã nén, sẵn để ghi vào PDF.
+struct Encoded {
+    data: Vec<u8>,
+    gray: bool,
+    bits: i32,
+    filter: Filter,
+}
+
+fn encode(img: &RgbImage, options: &ExportOptions) -> Result<Encoded> {
+    let jpeg = |raw: &[u8], color| -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, options.jpeg_quality)
+            .write_image(raw, img.width(), img.height(), color)?;
+        Ok(out)
+    };
+    Ok(match options.color {
+        ColorMode::Color => {
+            Encoded { data: jpeg(img.as_raw(), ExtendedColorType::Rgb8)?, gray: false, bits: 8, filter: Filter::DctDecode }
+        }
+        ColorMode::Gray => {
+            let gray = image::imageops::grayscale(img);
+            Encoded { data: jpeg(gray.as_raw(), ExtendedColorType::L8)?, gray: true, bits: 8, filter: Filter::DctDecode }
+        }
+        ColorMode::BlackWhite => {
+            let gray = image::imageops::grayscale(img);
+            // Mỗi dòng đủ byte; bit 1 là trắng (Decode mặc định của DeviceGray).
+            let row = img.width().div_ceil(8) as usize;
+            let mut bits = vec![0u8; row * img.height() as usize];
+            for (x, y, p) in gray.enumerate_pixels() {
+                if p.0[0] >= BLACK_BELOW {
+                    bits[y as usize * row + x as usize / 8] |= 0x80 >> (x % 8);
+                }
+            }
+            Encoded { data: flate(&bits), gray: true, bits: 1, filter: Filter::FlateDecode }
+        }
+    })
+}
 
 struct FontRefs {
     type0: Ref,
@@ -59,14 +136,8 @@ impl Writer {
         self.font.as_ref().unwrap().type0
     }
 
-    pub fn add_page(&mut self, info: &PageInfo, img: &RgbImage, words: &[Word]) -> Result<()> {
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).write_image(
-            img.as_raw(),
-            img.width(),
-            img.height(),
-            image::ExtendedColorType::Rgb8,
-        )?;
+    pub fn add_page(&mut self, info: &PageInfo, img: &RgbImage, words: &[Word], options: &ExportOptions) -> Result<()> {
+        let encoded = encode(img, options)?;
 
         let (page, content, image) = (self.alloc(), self.alloc(), self.alloc());
         self.pages.push(page);
@@ -92,14 +163,18 @@ impl Writer {
         res.finish();
         p.finish();
 
-        let mut x = self.pdf.image_xobject(image, &jpeg);
+        let mut x = self.pdf.image_xobject(image, &encoded.data);
         x.width(img.width() as i32).height(img.height() as i32);
-        x.color_space().device_rgb();
-        x.bits_per_component(8);
-        x.filter(Filter::DctDecode);
+        if encoded.gray {
+            x.color_space().device_gray();
+        } else {
+            x.color_space().device_rgb();
+        }
+        x.bits_per_component(encoded.bits);
+        x.filter(encoded.filter);
         x.finish();
 
-        self.pdf.stream(content, &c.finish());
+        self.pdf.stream(content, &flate(&c.finish())).filter(Filter::FlateDecode);
         Ok(())
     }
 
@@ -180,12 +255,15 @@ impl Writer {
             .stem_v(120.0)
             .font_file2(f.file);
 
-        self.pdf.stream(f.file, FONT_BYTES).pair(Name(b"Length1"), FONT_BYTES.len() as i32);
+        self.pdf
+            .stream(f.file, &FONT_FLATE)
+            .filter(Filter::FlateDecode)
+            .pair(Name(b"Length1"), FONT_BYTES.len() as i32);
 
         let mut cmap = UnicodeCmap::new(Name(b"Custom"), info);
         for (&gid, &ch) in &self.glyphs {
             cmap.pair(gid, ch);
         }
-        self.pdf.cmap(f.cmap, &cmap.finish());
+        self.pdf.cmap(f.cmap, &flate(&cmap.finish())).filter(Filter::FlateDecode);
     }
 }

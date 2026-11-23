@@ -116,6 +116,8 @@ interface Props {
   exporting: boolean;
   /** Tiến độ xuất Tài liệu này. */
   exportProgress: { done: number; total: number } | null;
+  /** Mẫu xuất đang chọn trong Cài đặt, cho chú thích nút Xuất. */
+  exportLabel: string;
   /** Hỏi chỗ lưu rồi xuất Bản đã che của Tài liệu `doc`; trả về thông báo (`null` khi huỷ). */
   onExport(doc: DocId): Promise<string | null>;
 }
@@ -552,7 +554,7 @@ function DocumentViewImpl(p: Props) {
           className="btn btn-primary"
           onClick={() => void onExport()}
           disabled={ocrPending || p.exporting}
-          title={ocrPending ? "Chờ OCR xong" : "Xuất Bản đã che của Tài liệu này"}
+          title={ocrPending ? "Chờ OCR xong" : `Xuất Bản đã che của Tài liệu này. Mẫu xuất: ${p.exportLabel} (đổi trong Cài đặt)`}
         >
           {p.exportProgress ? <LoaderCircle size={16} className="spin" /> : <FileDown size={16} />}
           {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}` : "Xuất Bản đã che"}

@@ -37,6 +37,7 @@ import {
   type PageInfo,
   type PersonRedaction,
 } from "./engine";
+import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
@@ -89,6 +90,9 @@ export function App() {
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
   /** Cách che Người cho Tài liệu mở sau (Cài đặt). */
   const [personRedaction, setPersonRedaction] = useState<PersonRedaction>(loadPersonRedaction);
+  /** Mẫu xuất cho mọi lần xuất (Cài đặt). */
+  const [exportChoice, setExportChoice] = useState<ExportChoice>(loadExportChoice);
+  const exportLabel = exportChoiceLabel(exportChoice);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setTabs = (update: (t: Tab[]) => Tab[]) => {
@@ -230,7 +234,7 @@ export function App() {
     const startedRevision = revisions.current[t.doc] ?? 0;
     setExporting({ doc: t.doc, done: 0, total: t.pages.length });
     try {
-      await exportRedacted(t.doc, output);
+      await exportRedacted(t.doc, output, exportOptions(exportChoice));
       // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
       if ((revisions.current[t.doc] ?? 0) === startedRevision) markSaved(t.doc);
     } finally {
@@ -346,7 +350,7 @@ export function App() {
             className="btn btn-ghost"
             onClick={() => void exportAll()}
             disabled={tabs.length === 0 || busy}
-            title="Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục"
+            title={`Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục. Mẫu xuất: ${exportLabel}`}
           >
             <FolderDown size={16} />
             <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
@@ -354,7 +358,7 @@ export function App() {
           <button
             className="btn btn-ghost btn-icon"
             onClick={() => setSettingsOpen(true)}
-            title="Cài đặt: Loại tự nhận diện, Tự đề xuất khi mở, engine OCR"
+            title="Cài đặt: Loại tự nhận diện, Tự đề xuất khi mở, cách che Người, Mẫu xuất, engine OCR"
             aria-label="Cài đặt"
           >
             <Settings size={18} />
@@ -375,6 +379,11 @@ export function App() {
           onPersonRedactionChange={(style) => {
             setPersonRedaction(style);
             savePersonRedaction(style);
+          }}
+          exportChoice={exportChoice}
+          onExportChoiceChange={(choice) => {
+            setExportChoice(choice);
+            saveExportChoice(choice);
           }}
           ocrEngines={ocrEngineList}
           ocrEngine={effectiveOcrEngine}
@@ -412,6 +421,7 @@ export function App() {
           onSaved={markSaved}
           exporting={busy}
           exportProgress={exporting?.doc === t.doc ? exporting : null}
+          exportLabel={exportLabel}
           onExport={exportDoc}
         />
       ))}

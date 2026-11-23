@@ -249,8 +249,21 @@ export const openGroundTruth = (doc: DocId, input: string) => invoke<CaseView>("
 
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 
-/** Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể của Tài liệu. */
-export const exportRedacted = (doc: DocId, output: string) => invoke<void>("export_redacted", { doc, output });
+/** Kiểu màu của ảnh trang trong Bản đã che. */
+export type ColorMode = "Color" | "Gray" | "BlackWhite";
+
+/** Cách ghi ảnh trang của Bản đã che (như `ExportOptions` của engine). */
+export interface ExportOptions {
+  color: ColorMode;
+  /** Độ phân giải tối đa (dpi); `null`: độ phân giải gốc. Không bao giờ phóng to quá ảnh scan. */
+  max_dpi: number | null;
+  /** Chất lượng JPEG (1–100) của ảnh Màu và Xám. */
+  jpeg_quality: number;
+}
+
+/** Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể của Tài liệu, ảnh trang theo `options`. */
+export const exportRedacted = (doc: DocId, output: string, options: ExportOptions) =>
+  invoke<void>("export_redacted", { doc, output, options });
 
 /** Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`; `exists`: đã có file trùng tên. */
 export const exportTarget = (dir: string, input: string) =>

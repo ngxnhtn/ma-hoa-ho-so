@@ -8,7 +8,10 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use engine::{Bundled, Engine, GroundTruth, LeakPlace, OcrEngine, RedactionPlan, RedactionRegion, Tesseract, locate};
+use engine::{
+    Bundled, ColorMode, Engine, ExportOptions, GroundTruth, LeakPlace, OcrEngine, RedactionPlan, RedactionRegion, Tesseract,
+    locate,
+};
 
 #[derive(Parser)]
 #[command(name = "hoso", about = "Che thông tin cá nhân trên Tài liệu PDF scan")]
@@ -73,6 +76,39 @@ impl OcrArgs {
     }
 }
 
+/// Cách ghi ảnh trang của Bản đã che.
+#[derive(Args)]
+struct ExportArgs {
+    /// Kiểu màu của ảnh trang.
+    #[arg(long, value_enum, default_value_t = ColorArg::Color)]
+    color: ColorArg,
+    /// Độ phân giải tối đa (dpi); mặc định độ phân giải gốc. Không phóng to quá ảnh scan.
+    #[arg(long, value_parser = clap::value_parser!(u16).range(50..=600))]
+    dpi: Option<u16>,
+    /// Chất lượng JPEG (1–100) của ảnh màu và xám.
+    #[arg(long, default_value_t = ExportOptions::default().jpeg_quality, value_parser = clap::value_parser!(u8).range(1..=100))]
+    quality: u8,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ColorArg {
+    Color,
+    Gray,
+    /// Đen trắng 1-bit: nhẹ nhất; dấu mộc, chữ ký nhạt có thể thành mảng đen hoặc mất.
+    Bw,
+}
+
+impl ExportArgs {
+    fn options(&self) -> ExportOptions {
+        let color = match self.color {
+            ColorArg::Color => ColorMode::Color,
+            ColorArg::Gray => ColorMode::Gray,
+            ColorArg::Bw => ColorMode::BlackWhite,
+        };
+        ExportOptions { color, max_dpi: self.dpi.map(f32::from), jpeg_quality: self.quality }
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Xuất Bản đã che từ một Tài liệu và danh sách Vùng che (JSON).
@@ -84,6 +120,8 @@ enum Command {
         /// Mặc định `<tên gốc>_da-che.pdf` cạnh Tài liệu.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        export: ExportArgs,
     },
     /// OCR mọi trang, in văn bản (từ, khung, độ tin cậy) dạng JSON.
     Ocr {
@@ -138,11 +176,12 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         .context("không nạp được PDFium (đặt PDFIUM_LIB_DIR hoặc --pdfium-dir)")?;
 
     match cli.command {
-        Command::Redact { input, regions, output } => {
+        Command::Redact { input, regions, output, export } => {
             let document = load(&engine, &input)?;
             let regions: Vec<RedactionRegion> =
                 serde_json::from_slice(&read(&regions)?).context("file Vùng che không hợp lệ")?;
-            let out = engine.redact(&document, &RedactionPlan::from_regions(&regions))?;
+            let plan = RedactionPlan::from_regions(&regions);
+            let out = engine.redact_with_progress(&document, &plan, &export.options(), &|_, _| {})?;
             let path = output.unwrap_or_else(|| engine::redacted_output_path(&input));
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());

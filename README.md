@@ -16,7 +16,7 @@ cd app && pnpm install && pnpm tauri dev
 CLI (bản dev tự tìm `vendor/`; bản `--release` cần đặt `PDFIUM_LIB_DIR=vendor/pdfium/lib`, `TESSDATA_DIR=vendor/tessdata`, `TESSERACT_PATH=$(which tesseract)`):
 
 - `cargo run -p hoso -- ocr <tai-lieu.pdf>`: văn bản OCR (từ, khung, độ tin cậy) dạng JSON.
-- `cargo run -p hoso -- redact <tai-lieu.pdf> --regions vung.json`: Vùng che là mảng `{page, x, y, width, height}`, điểm PDF, gốc trên-trái.
+- `cargo run -p hoso -- redact <tai-lieu.pdf> --regions vung.json`: Vùng che là mảng `{page, x, y, width, height}`, điểm PDF, gốc trên-trái. Mẫu xuất: `--color color|gray|bw`, `--dpi <50–600>` (tối đa, không phóng to quá bản scan), `--quality <1–100>` (JPEG); mặc định màu, độ phân giải gốc, JPEG 85.
 
 Font Nhãn: Noto Sans Bold (SIL OFL 1.1, `engine/assets/fonts/OFL.txt`).
 

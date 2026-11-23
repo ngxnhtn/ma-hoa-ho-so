@@ -55,3 +55,52 @@ fn a_page_rendered_for_display_is_a_jpeg_of_the_size_for_its_resolution() {
     let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).expect("là ảnh JPEG");
     assert_eq!((img.width(), img.height()), (400, 200), "trang 200×100pt ở 144 dpi");
 }
+
+/// PDF một trang `w`×`h` điểm; `image`: ảnh xám (rộng, cao) pixel đặt theo ma trận.
+fn single_page_pdf(w: f32, h: f32, image: Option<((u32, u32), [f32; 6])>) -> Vec<u8> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
+    let mut pdf = Pdf::new();
+    let (catalog, tree, page, content, img) = (Ref::new(1), Ref::new(2), Ref::new(3), Ref::new(4), Ref::new(5));
+    let mut p = pdf.page(page);
+    p.parent(tree).media_box(Rect::new(0.0, 0.0, w, h)).contents(content);
+    if image.is_some() {
+        p.resources().x_objects().pair(Name(b"Im"), img);
+    }
+    p.finish();
+    let mut c = Content::new();
+    if let Some(((pw, ph), m)) = image {
+        let pixels = vec![200u8; (pw * ph) as usize];
+        let mut x = pdf.image_xobject(img, &pixels);
+        x.width(pw as i32).height(ph as i32);
+        x.color_space().device_gray();
+        x.bits_per_component(8);
+        x.finish();
+        c.transform(m);
+        c.x_object(Name(b"Im"));
+    }
+    pdf.stream(content, &c.finish());
+    pdf.pages(tree).kids([page]).count(1);
+    pdf.catalog(catalog).pages(tree);
+    pdf.finish()
+}
+
+#[test]
+fn native_resolution_is_right_when_the_scan_is_placed_rotated_a_quarter_turn() {
+    let engine = engine();
+    // Trang dọc 100×200pt; ảnh scan ngang 834×417px xoay 90°: chiều rộng ảnh
+    // nằm dọc 200pt, chiều cao nằm ngang 100pt ⇒ 300dpi.
+    let pdf = single_page_pdf(100.0, 200.0, Some(((834, 417), [0.0, 200.0, -100.0, 0.0, 100.0, 0.0])));
+
+    let dpi = load(&engine, &pdf).pages()[0].native_dpi;
+
+    assert!((dpi - 300.0).abs() < 1.0, "{dpi}");
+}
+
+#[test]
+fn a_page_without_any_image_is_taken_as_300_dpi() {
+    let engine = engine();
+
+    let dpi = load(&engine, &single_page_pdf(100.0, 200.0, None)).pages()[0].native_dpi;
+
+    assert_eq!(dpi, 300.0);
+}

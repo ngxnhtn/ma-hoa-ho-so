@@ -1,9 +1,18 @@
 // Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
-// mở, cách che Người và engine OCR (chỉ trên macOS). Lưu trên máy
-// (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che Tên gọi, Tesseract.
+// mở, cách che Người, Mẫu xuất của Bản đã che và engine OCR (chỉ trên macOS).
+// Lưu trên máy (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che Tên
+// gọi, Giữ nguyên, Tesseract.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo, PersonRedaction } from "./engine";
+import type { ColorMode, EntityType, EntityTypeInfo, ExportOptions, OcrChoice, OcrEngineInfo, PersonRedaction } from "./engine";
+import {
+  COLOR_MODES,
+  DEFAULT_EXPORT_PRESET,
+  DPI_CHOICES,
+  EXPORT_PRESETS,
+  type ExportChoice,
+  JPEG_QUALITIES,
+} from "./exportPresets";
 import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
@@ -55,6 +64,9 @@ interface Props {
   /** Cách che Người cho Tài liệu mở sau (đổi riêng từng Tài liệu khi Duyệt). */
   personRedaction: PersonRedaction;
   onPersonRedactionChange(style: PersonRedaction): void;
+  /** Mẫu xuất cho mọi lần xuất sau (cả Xuất tất cả). */
+  exportChoice: ExportChoice;
+  onExportChoiceChange(choice: ExportChoice): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
   /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
@@ -94,6 +106,13 @@ export function SettingsDialog(p: Props) {
   }
 
   const choosable = p.entityTypes.filter((t) => !NEVER_SUGGESTED.includes(t.id));
+  const presets = [
+    ...EXPORT_PRESETS,
+    { id: "custom" as const, name: "Tuỳ chỉnh", hint: "tự chọn kiểu màu, độ phân giải, chất lượng" },
+  ];
+  const custom = p.exportChoice.custom;
+  const setCustom = (change: Partial<ExportOptions>) =>
+    p.onExportChoiceChange({ preset: "custom", custom: { ...custom, ...change } });
   const toggle = (id: EntityType, on: boolean) =>
     p.onChange(on ? [...p.suggestTypes, id] : p.suggestTypes.filter((x) => x !== id));
 
@@ -165,6 +184,73 @@ export function SettingsDialog(p: Props) {
               </label>
             ))}
           </div>
+        </section>
+
+        <section className="dialog-section">
+          <h3>Bản đã che</h3>
+          <p className="hint" style={{ marginBottom: 10 }}>
+            Cho mọi lần xuất sau khi đổi, cả Xuất tất cả. Vùng che luôn tô đặc; ảnh không bao giờ nét hơn bản scan.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {presets.map((o) => (
+              <label key={o.id} className="check">
+                <input
+                  type="radio"
+                  name="mau-xuat"
+                  checked={p.exportChoice.preset === o.id}
+                  onChange={() => p.onExportChoiceChange({ ...p.exportChoice, preset: o.id })}
+                />
+                <span style={{ whiteSpace: "nowrap" }}>{o.name}</span>
+                <span className="hint">{o.hint}</span>
+                {o.id === DEFAULT_EXPORT_PRESET && <span className="badge">Mặc định</span>}
+              </label>
+            ))}
+          </div>
+          {p.exportChoice.preset === "custom" && (
+            <div className="form-grid export-custom">
+              <label htmlFor="xuat-mau">Màu</label>
+              <select
+                id="xuat-mau"
+                className="field"
+                value={custom.color}
+                onChange={(e) => setCustom({ color: e.target.value as ColorMode })}
+              >
+                {COLOR_MODES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="xuat-dpi">Độ phân giải</label>
+              <select
+                id="xuat-dpi"
+                className="field"
+                value={custom.max_dpi ?? "goc"}
+                onChange={(e) => setCustom({ max_dpi: e.target.value === "goc" ? null : Number(e.target.value) })}
+              >
+                {DPI_CHOICES.map((d) => (
+                  <option key={d ?? "goc"} value={d ?? "goc"}>
+                    {d === null ? "Gốc (như bản scan)" : `${d} dpi`}
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="xuat-jpeg">Chất lượng</label>
+              <select
+                id="xuat-jpeg"
+                className="field"
+                value={custom.jpeg_quality}
+                disabled={custom.color === "BlackWhite"}
+                title={custom.color === "BlackWhite" ? "Đen trắng không dùng JPEG" : undefined}
+                onChange={(e) => setCustom({ jpeg_quality: Number(e.target.value) })}
+              >
+                {JPEG_QUALITIES.map((q) => (
+                  <option key={q} value={q}>
+                    JPEG {q}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </section>
 
         {p.ocrEngines.length > 1 && (

@@ -832,6 +832,11 @@ input[type="radio"] {
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
+/* Tuỳ chỉnh Mẫu xuất trong Cài đặt: lùi vào dưới nút chọn, nhãn dài hơn. */
+.export-custom {
+  grid-template-columns: 96px minmax(0, 220px);
+  margin: 10px 0 0 22px;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

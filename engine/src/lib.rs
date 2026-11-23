@@ -28,6 +28,7 @@ pub use bundled::{Bundled, locate, locate_from};
 pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, PersonRedaction, SearchResult, Target};
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
+pub use output::{ColorMode, ExportOptions};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use review::{ManualRegion, Review, ReviewState};
 pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
@@ -218,14 +219,16 @@ impl Engine {
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
     pub fn redact(&self, document: &Document, plan: &RedactionPlan) -> Result<Vec<u8>> {
-        self.redact_with_progress(document, plan, &|_, _| {})
+        self.redact_with_progress(document, plan, &ExportOptions::default(), &|_, _| {})
     }
 
-    /// Như [`Engine::redact`], gọi `progress(xong, tổng)` sau mỗi trang.
+    /// Như [`Engine::redact`], ghi ảnh trang theo `options` và gọi
+    /// `progress(xong, tổng)` sau mỗi trang.
     pub fn redact_with_progress(
         &self,
         document: &Document,
         plan: &RedactionPlan,
+        options: &ExportOptions,
         progress: &dyn Fn(usize, usize),
     ) -> Result<Vec<u8>> {
         let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
@@ -238,7 +241,7 @@ impl Engine {
         let mut out = output::Writer::new();
         for (index, page) in pages.iter().enumerate() {
             let info = page_info(&page)?;
-            let dpi = info.native_dpi.min(MAX_EXPORT_DPI);
+            let dpi = options.max_dpi.map_or(info.native_dpi, |m| m.min(info.native_dpi)).min(MAX_EXPORT_DPI);
             let mut img = render(&page, dpi)?;
             let px_per_pt = img.width() as f32 / info.width_pt;
             let on_page = plan.regions.iter().filter(|r| r.region.page == index);
@@ -251,7 +254,7 @@ impl Engine {
                 }
             }
             let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
-            out.add_page(&info, &img, words)?;
+            out.add_page(&info, &img, words, options)?;
             progress(index + 1, count);
         }
         Ok(out.finish())
@@ -294,7 +297,10 @@ fn page_info(page: &PdfPage) -> Result<PageInfo> {
         .filter_map(|o| {
             let img = o.as_image_object()?;
             let px = img.width().ok()? as f32;
-            let pt = o.bounds().ok()?.width().value;
+            // Chiều rộng ảnh trên trang, đo theo ma trận của ảnh (không theo khung
+            // bao), để đúng cả khi ảnh scan được đặt xoay.
+            let m = img.matrix().ok()?;
+            let pt = m.a().hypot(m.b());
             (pt > 0.0).then(|| px / pt * 72.0)
         })
         .fold(0.0f32, f32::max);

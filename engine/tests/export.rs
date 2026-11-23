@@ -29,6 +29,28 @@ fn text_layer_shows_labels_instead_of_redacted_values_and_keeps_the_other_words(
 }
 
 #[test]
+fn the_text_layer_and_its_font_are_stored_compressed() {
+    let engine = engine();
+    let (pdf, text) = text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành"]]);
+
+    let out = engine.redact(&load(&engine, &pdf), &Case::new(text).redaction_plan(&[])).unwrap();
+
+    // Font nhúng nặng 631 KB khi không nén, hơn cả ảnh trang ở kiểu Đen trắng.
+    let doc = lopdf::Document::load_mem(&out).unwrap();
+    let streams: Vec<_> = doc
+        .objects
+        .values()
+        .filter_map(|o| o.as_stream().ok())
+        .filter(|s| s.dict.get(b"Subtype").and_then(|v| v.as_name()).ok() != Some(b"Image"))
+        .collect();
+    assert!(streams.len() >= 3, "nội dung trang, font, ToUnicode");
+    for s in streams {
+        let filter = s.dict.get(b"Filter").and_then(|f| f.as_name()).ok();
+        assert_eq!(filter, Some(&b"FlateDecode"[..]), "{:?}", s.dict);
+    }
+}
+
+#[test]
 fn words_under_a_hand_drawn_region_are_removed_from_the_text_layer() {
     let engine = engine();
     let (pdf, text) = text_pdf_with_text(&[&["sinh năm 1986 tại Hà Nội"]]);

@@ -13,7 +13,8 @@ mod queue;
 use queue::OcrQueue;
 
 use engine::{
-    AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
+    AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, ExportOptions, GroundTruth, LabeledRegion, ManualRegion,
+    Mention, MentionRef,
     OcrEngine, PageInfo, PersonRedaction, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target,
     Tesseract,
 };
@@ -691,11 +692,12 @@ fn export_target(dir: PathBuf, input: PathBuf) -> ExportTarget {
     ExportTarget { exists: path.exists(), path }
 }
 
-/// Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể. Nếu OCR thất bại thì
-/// chỉ có Vùng che vẽ tay và không có lớp chữ.
+/// Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể, ảnh trang ghi theo
+/// `options` (Mẫu xuất trong Cài đặt). Nếu OCR thất bại thì chỉ có Vùng che vẽ
+/// tay và không có lớp chữ.
 #[tauri::command]
-async fn export_redacted(doc: DocId, output: PathBuf, app: AppHandle) -> CmdResult<()> {
-    in_background(app, move |app| write_redacted_output(doc, output, app)).await
+async fn export_redacted(doc: DocId, output: PathBuf, options: ExportOptions, app: AppHandle) -> CmdResult<()> {
+    in_background(app, move |app| write_redacted_output(doc, output, &options, app)).await
 }
 
 #[derive(Clone, Serialize)]
@@ -705,13 +707,13 @@ struct ExportProgress {
     total: usize,
 }
 
-fn write_redacted_output(doc: DocId, output: PathBuf, app: AppHandle) -> CmdResult<()> {
+fn write_redacted_output(doc: DocId, output: PathBuf, options: &ExportOptions, app: AppHandle) -> CmdResult<()> {
     let tab = tab(&app.state::<Session>(), doc)?;
     let plan = tab.review.lock().unwrap().state().redaction_plan();
     let progress = |done, total| {
         let _ = app.emit("export-progress", ExportProgress { doc, done, total });
     };
-    let out = app.state::<Engine>().redact_with_progress(&tab.document, &plan, &progress).map_err(to_message)?;
+    let out = app.state::<Engine>().redact_with_progress(&tab.document, &plan, options, &progress).map_err(to_message)?;
     std::fs::write(output, out).map_err(to_message)
 }
 

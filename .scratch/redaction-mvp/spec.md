@@ -44,7 +44,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Dựng mỗi trang thành **một ảnh**, tô đặc pixel tại Vùng che, ghi vào PDF **mới**; không sao chép object hay metadata nào từ file gốc.
 - Ô đen, chữ Nhãn màu trắng; ô quá ngắn thì nới rộng theo chiều ngang cho vừa Nhãn.
 - Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Nhãn.
-- Giữ độ phân giải gốc, giữ màu (JPEG); tuỳ chọn "nén mạnh" chuyển sang ảnh xám.
+- Ảnh trang ghi theo Mẫu xuất chọn trong Cài đặt: mặc định Giữ nguyên (màu JPEG, độ phân giải gốc); có Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng 1-bit, 300dpi) và Tuỳ chỉnh (kiểu màu, độ phân giải, chất lượng JPEG). Không bao giờ nét hơn bản scan.
 - Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi tab một lần.
 
 ## Kiến trúc
