@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use image::GrayImage;
@@ -30,7 +30,11 @@ const LANGUAGE: &str = "vie";
 
 impl Tesseract {
     pub fn new(program: PathBuf, tessdata_dir: PathBuf) -> Self {
-        Self { program, tessdata_dir }
+        // Tesseract chạy trong thư mục khác (xem `recognize`): đường dẫn tương đối
+        // tính từ thư mục hiện tại của app. Tên trần ("tesseract") vẫn tìm theo PATH.
+        let absolute = |path: PathBuf| std::path::absolute(&path).unwrap_or(path);
+        let program = if program.components().count() > 1 { absolute(program) } else { program };
+        Self { program, tessdata_dir: absolute(tessdata_dir) }
     }
 
     /// Lệnh chạy Tesseract. Trên Windows không mở cửa sổ console: app là ứng
@@ -50,11 +54,20 @@ impl Tesseract {
 
 impl OcrEngine for Tesseract {
     fn recognize(&self, image: &GrayImage, dpi: f32) -> Result<Vec<Word>> {
+        // Tesseract trên Windows mở file theo bảng mã ANSI: đường dẫn có chữ tiếng
+        // Việt (app cài trong "Ẩn danh hồ sơ", tên người dùng có dấu) thành "?" và
+        // không mở được. Nên chạy Tesseract ngay trong thư mục chứa tessdata và
+        // chỉ đưa tên thư mục đó; thư mục hiện tại thì Windows giữ đúng Unicode.
+        let (workdir, tessdata) = match (self.tessdata_dir.parent(), self.tessdata_dir.file_name()) {
+            (Some(parent), Some(name)) => (parent, name),
+            _ => (Path::new("."), self.tessdata_dir.as_os_str()),
+        };
         let mut child = self.command()
+            .current_dir(workdir)
             .args(["stdin", "stdout", "-l", LANGUAGE, "--dpi"])
             .arg(format!("{}", dpi.round()))
             .arg("--tessdata-dir")
-            .arg(&self.tessdata_dir)
+            .arg(tessdata)
             .args(["-c", "tessedit_create_tsv=1"])
             // Song song theo trang, không song song trong một trang.
             .env("OMP_THREAD_LIMIT", "1")

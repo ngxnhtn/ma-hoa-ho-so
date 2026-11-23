@@ -26,6 +26,25 @@ fn tesseract_reads_vietnamese_words_with_their_position_in_points() {
     }
 }
 
+/// App cài trong thư mục tên tiếng Việt (`%LOCALAPPDATA%\\Ẩn danh hồ sơ` trên
+/// Windows, hoặc tên người dùng có dấu): Tesseract vẫn đọc được dữ liệu ở đó.
+#[test]
+fn tesseract_reads_its_data_from_a_folder_with_a_vietnamese_name() {
+    let app_dir = std::env::temp_dir().join(format!("Ẩn danh hồ sơ {}", std::process::id()));
+    let tessdata = app_dir.join("tessdata");
+    std::fs::create_dir_all(&tessdata).unwrap();
+    let data = engine::locate(engine::Bundled::TessData, None).join("vie.traineddata");
+    std::fs::copy(data, tessdata.join("vie.traineddata")).unwrap();
+    let fx = text_image(&["Bị cáo Nguyễn Văn Thành"]);
+
+    let words = engine::Tesseract::new(engine::locate(engine::Bundled::Tesseract, None), tessdata)
+        .recognize(&fx.image, TEXT_DPI);
+    std::fs::remove_dir_all(&app_dir).ok();
+
+    let read: Vec<_> = words.unwrap().into_iter().map(|w| w.text).collect();
+    assert_eq!(read, ["Bị", "cáo", "Nguyễn", "Văn", "Thành"]);
+}
+
 #[test]
 fn ocr_document_returns_the_words_and_size_of_every_page() {
     let engine = engine();
