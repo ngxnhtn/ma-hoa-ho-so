@@ -9,10 +9,14 @@ export const PERSON_REDACTIONS: { id: PersonRedaction; name: string; title: stri
   { id: "GivenName", name: "Tên gọi", title: "Che Tên gọi", example: "Phạm Văn B" },
 ];
 
+/** Cách che khi Cài đặt chưa chọn gì. */
+export const DEFAULT_PERSON_REDACTION: PersonRedaction = "GivenName";
+
 const KEY = "cach-che-nguoi";
 
 export function loadPersonRedaction(): PersonRedaction {
-  return localStorage.getItem(KEY) === "GivenName" ? "GivenName" : "FullName";
+  const saved = localStorage.getItem(KEY);
+  return PERSON_REDACTIONS.find((o) => o.id === saved)?.id ?? DEFAULT_PERSON_REDACTION;
 }
 
 export function savePersonRedaction(style: PersonRedaction) {

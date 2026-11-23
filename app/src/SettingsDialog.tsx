@@ -1,10 +1,10 @@
 // Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
 // mở, cách che Người và engine OCR (chỉ trên macOS). Lưu trên máy
-// (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che cả họ tên, Tesseract.
+// (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che Tên gọi, Tesseract.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo, PersonRedaction } from "./engine";
-import { PERSON_REDACTIONS } from "./personRedaction";
+import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
@@ -161,7 +161,7 @@ export function SettingsDialog(p: Props) {
                 />
                 {o.title}
                 <span className="hint">{o.example}</span>
-                {o.id === "FullName" && <span className="badge">Mặc định</span>}
+                {o.id === DEFAULT_PERSON_REDACTION && <span className="badge">Mặc định</span>}
               </label>
             ))}
           </div>

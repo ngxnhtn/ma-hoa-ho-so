@@ -1,6 +1,6 @@
 # 20: Che Tên gọi của Người
 
-**What to build:** Người dùng chọn cách che Người cho từng Hồ sơ: **Che cả họ tên** (mặc định, như hiện nay: `Người #1`) hoặc **Che Tên gọi**, chỉ che Tên gọi và để họ, tên đệm đọc được, kiểu Công văn 144/TANDTC-PC hướng dẫn Nghị quyết 03/2017/NQ-HĐTP ("Nguyễn Văn An" → "Nguyễn Văn A"). Ví dụ "Phạm Văn Bách" → "Phạm Văn B", "bị cáo Bách" → "bị cáo B". Chọn được ngay lúc Duyệt, Vùng che trên trang cập nhật ngay; mặc định lấy từ Cài đặt. Chỉ làm cho Loại Người (Tổ chức, Địa chỉ kiểu Nghị quyết 03 để sau).
+**What to build:** Người dùng chọn cách che Người cho từng Hồ sơ: **Che cả họ tên** (như trước đây: `Người #1`) hoặc **Che Tên gọi** (mặc định), chỉ che Tên gọi và để họ, tên đệm đọc được, kiểu Công văn 144/TANDTC-PC hướng dẫn Nghị quyết 03/2017/NQ-HĐTP ("Nguyễn Văn An" → "Nguyễn Văn A"). Ví dụ "Phạm Văn Bách" → "Phạm Văn B", "bị cáo Bách" → "bị cáo B". Chọn được ngay lúc Duyệt, Vùng che trên trang cập nhật ngay; mặc định lấy từ Cài đặt. Chỉ làm cho Loại Người (Tổ chức, Địa chỉ kiểu Nghị quyết 03 để sau).
 
 **Blocked by:** None (can start immediately)
 
@@ -34,3 +34,4 @@
   - Dữ liệu chuẩn có Lần nhắc chỉ gồm họ, tên đệm ("Phạm Văn") thì `cli verify` vẫn tìm chữ đó và báo, vì ở Che Tên gọi họ, tên đệm cố ý để lộ; trường hợp hiếm.
   - `suggest`, `ocr_engine`, `person_redaction` (các lựa chọn lúc mở Tài liệu) chưa gom thành một kiểu.
   - Ngoại lệ Nhãn chữ cái của kiểm tra Rò rỉ không biết Hồ sơ có Che Tên gọi hay không (`cli verify` chỉ có Bản đã che và danh sách giá trị). Nếu ảnh để lộ cả họ tên mà OCR đọc Tên gọi thành đúng chữ cái đầu ("An" thành "A") thì ảnh không báo, nhưng lớp chữ (giữ nguyên chữ OCR gốc) vẫn báo.
+- 2026-11-23, người dùng đổi mặc định sang Che Tên gọi: Cài đặt chưa chọn gì thì Hồ sơ mới mở Che Tên gọi; ai đã chọn Che cả họ tên trong Cài đặt thì giữ nguyên. `Case::new` của engine vẫn Che cả họ tên, vì `cli eval`, `cli verify` và test engine dựa vào Nhãn `Người #1`, còn app luôn truyền cách che lấy từ Cài đặt.

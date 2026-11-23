@@ -41,7 +41,7 @@ Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong 
 _Avoid_: tên ngắn, tên riêng
 
 **Che Tên gọi**:
-Cách che Người chọn theo Hồ sơ: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại, và là mặc định, là **Che cả họ tên** (`Người #1`). Người có Nhãn tuỳ chỉnh luôn được Che cả họ tên.
+Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại là **Che cả họ tên** (`Người #1`). Người có Nhãn tuỳ chỉnh luôn được Che cả họ tên.
 _Avoid_: che một phần, mã hoá tên
 
 **Lan truyền** (`propagate`):

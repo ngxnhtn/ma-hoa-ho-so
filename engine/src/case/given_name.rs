@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::search::{Mention, mention_from_spans, same_word};
 use crate::{DocumentText, fold};
 
-/// Cách che Người của một Hồ sơ.
+/// Cách che Người của một Hồ sơ. `Case::new` Che cả họ tên (CLI, test); app
+/// mặc định Che Tên gọi, lấy từ Cài đặt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PersonRedaction {
     /// Che cả họ tên, Nhãn `Người #1`.

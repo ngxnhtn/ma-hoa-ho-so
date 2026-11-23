@@ -13,6 +13,7 @@ import type {
   Rect,
   WordView,
 } from "../engine";
+import { DEFAULT_PERSON_REDACTION } from "../personRedaction";
 
 const PAGE: PageInfo = { width_pt: 595, height_pt: 842, native_dpi: 300 };
 const FONT_PT = 11;
@@ -259,7 +260,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         redo: 0,
         removed: new Set(),
         kept: new Set(),
-        personRedaction: (args.personRedaction as PersonRedaction) ?? "FullName",
+        personRedaction: (args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION,
       });
       setTimeout(() => scheduleOcr(id), 50);
       return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
