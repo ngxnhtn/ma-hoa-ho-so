@@ -17,7 +17,7 @@ pub enum PersonRedaction {
 }
 
 /// Chữ cái đầu của Tên gọi, viết hoa không dấu ("Đức" → "D", "Ước" → "U").
-pub(super) fn initial(value: &str) -> Option<String> {
+pub(crate) fn initial(value: &str) -> Option<String> {
     let given = value.split_whitespace().last()?;
     fold(given).chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect())
 }

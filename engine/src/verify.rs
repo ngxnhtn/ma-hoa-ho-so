@@ -48,7 +48,7 @@ impl Engine {
                 for m in search(doc, value, opts) {
                     // Khớp đúng thì phân biệt cả hoa/thường: "An" không phải "an".
                     let leaked =
-                        if fuzzy { !letter_label_in_place_of_a_word(&m.text, value) } else { tokens(&m.text) == tokens(value) };
+                        if fuzzy { !given_name_became_its_label(&m.text, value) } else { tokens(&m.text) == tokens(value) };
                     if leaked {
                         leaks.push(Leak { value: value.clone(), page: m.first_page(), found: m.text, place });
                     }
@@ -59,15 +59,17 @@ impl Engine {
     }
 }
 
-/// Chỗ khớp gần đúng mà một từ chỉ là Nhãn chữ cái của Che Tên gọi ("A", "B1")
-/// trong khi giá trị ở đó là cả một tên ("An", "Bách"): "Nguyễn Văn A1" là Nhãn,
-/// không phải Rò rỉ của "Nguyễn Văn An".
-fn letter_label_in_place_of_a_word(found: &str, value: &str) -> bool {
-    let is_letter_label = |t: &str| {
-        let mut chars = t.chars();
-        chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_digit())
-    };
-    tokens(found).iter().zip(tokens(value)).any(|(f, v)| is_letter_label(f) && *f != v)
+/// Chỗ khớp gần đúng mà Tên gọi (từ cuối của giá trị) đã thành Nhãn chữ cái
+/// của Che Tên gọi: từ cuối là chữ cái đầu của chính Tên gọi đó, có thể kèm số
+/// ("Nguyễn Văn A1" với "Nguyễn Văn An"). Đó là Nhãn, không phải Rò rỉ. Chữ cái
+/// ở chỗ khác (OCR đọc "Lê" thành "L" trong "L Văn An") vẫn là Rò rỉ.
+fn given_name_became_its_label(found: &str, value: &str) -> bool {
+    let (found, value) = (tokens(found), tokens(value));
+    let (Some(label), Some(given)) = (found.last(), value.last()) else { return false };
+    let Some(letter) = crate::case::given_name::initial(given) else { return false };
+    found.len() == value.len()
+        && label != given
+        && label.strip_prefix(letter.as_str()).is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Có ít nhất hai từ chứa chữ cái (tên, địa chỉ), khác với một chữ hay số.

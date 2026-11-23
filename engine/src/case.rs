@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-mod given_name;
+pub(crate) mod given_name;
 mod propagate;
 mod review;
 

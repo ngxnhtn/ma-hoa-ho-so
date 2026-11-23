@@ -84,3 +84,15 @@ fn values_without_two_words_of_letters_must_match_exactly() {
         LeakPlace::Image
     ]);
 }
+
+/// Ngoại lệ cho Nhãn chữ cái của Che Tên gọi chỉ áp cho chữ cuối (Tên gọi) đúng
+/// chữ cái đầu của nó: OCR đọc "Lê" thành "L" thì "L Văn An" vẫn là Rò rỉ.
+#[test]
+fn a_letter_standing_anywhere_but_in_place_of_the_given_name_is_still_a_leak() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["bị cáo L Văn An khai"]]);
+
+    let leaks = engine.find_leaks(&load(&engine, &pdf), &values(&["Lê Văn An"]), &tesseract()).unwrap();
+
+    assert_eq!(places(&leaks, "Lê Văn An"), [LeakPlace::Image]);
+}
