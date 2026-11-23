@@ -7,8 +7,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+mod given_name;
 mod propagate;
 mod review;
+
+pub use given_name::PersonRedaction;
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::search::{mention_from_spans, similarity_rank};
@@ -203,6 +206,7 @@ pub struct Case {
     /// Hồ sơ đã nhận Đề xuất. Chưa nhận (đánh dấu tay, như Dữ liệu chuẩn) thì
     /// Thực thể mới không được Lan truyền.
     took_suggestions: bool,
+    person_redaction: PersonRedaction,
 }
 
 impl Case {
@@ -215,6 +219,7 @@ impl Case {
             confirmed: BTreeSet::new(),
             rejected: Vec::new(),
             took_suggestions: false,
+            person_redaction: PersonRedaction::default(),
         }
     }
 
@@ -491,6 +496,25 @@ impl Case {
         }
     }
 
+    pub fn person_redaction(&self) -> PersonRedaction {
+        self.person_redaction
+    }
+
+    /// Che cả họ tên hay Che Tên gọi cho mọi Người của Hồ sơ.
+    pub fn set_person_redaction(&mut self, style: PersonRedaction) {
+        self.person_redaction = style;
+    }
+
+    /// Chữ cái làm Nhãn của Người khi Che Tên gọi; `None` khi Thực thể có Nhãn
+    /// khác (Che cả họ tên, Loại khác, Nhãn tuỳ chỉnh, Giữ lại).
+    fn given_name_initial(&self, e: &Entity) -> Option<String> {
+        let applies = self.person_redaction == PersonRedaction::GivenName
+            && e.entity_type == EntityType::Person
+            && !e.kept
+            && e.custom_label.is_none();
+        applies.then(|| given_name::initial(&e.value)).flatten()
+    }
+
     /// Các Thực thể theo Loại, rồi theo số Nhãn. Nhãn đánh số theo thứ tự xuất
     /// hiện đầu tiên trong từng Loại.
     pub fn entities(&self) -> Vec<LabeledEntity> {
@@ -499,6 +523,8 @@ impl Case {
         // Nhãn tuỳ chỉnh đã chiếm chỗ: Nhãn tự động bỏ qua chúng.
         let taken: Vec<&str> =
             self.entities.iter().filter(|e| !e.kept).filter_map(|e| e.custom_label.as_deref()).collect();
+        // Che Tên gọi: chữ cái nhiều Người cùng mang thì đánh số (B1, B2).
+        let initials: Vec<String> = self.entities.iter().filter_map(|e| self.given_name_initial(e)).collect();
         let mut used: Vec<String> = Vec::new();
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
@@ -507,8 +533,15 @@ impl Case {
             } else if let Some(custom) = &e.custom_label {
                 Some(custom.clone())
             } else {
-                let label = (1..)
-                    .map(|n| automatic_label(e, n))
+                let candidates: Box<dyn Iterator<Item = String>> = match self.given_name_initial(e) {
+                    Some(letter) if initials.iter().filter(|l| **l == letter).count() == 1 => {
+                        Box::new(std::iter::once(letter.clone()).chain((1..).map(move |n| format!("{letter}{n}"))))
+                    }
+                    Some(letter) => Box::new((1..).map(move |n| format!("{letter}{n}"))),
+                    None => Box::new((1..).map(|n| automatic_label(e, n))),
+                };
+                let label = candidates
+                    .into_iter()
                     .find(|l| !taken.contains(&l.as_str()) && !used.contains(l))
                     .expect("luôn có số chưa dùng");
                 used.push(label.clone());
@@ -534,7 +567,14 @@ impl Case {
     /// Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
         // Thực thể Giữ lại: không che, chữ vẫn ở lớp chữ.
-        let entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
+        let mut entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
+        // Che Tên gọi: Lần nhắc của Người chỉ còn phần bị che, họ và tên đệm ở lại
+        // trên ảnh và lớp chữ.
+        if self.person_redaction == PersonRedaction::GivenName {
+            for e in entities.iter_mut().filter(|e| e.entity_type == EntityType::Person && e.custom_label.is_none()) {
+                e.mentions = e.mentions.iter().map(|m| given_name::covered_part(&self.text, &e.value, m)).collect();
+            }
+        }
         let mut regions = Vec::new();
         for e in &entities {
             let Some(text) = &e.label else { continue };

@@ -260,6 +260,13 @@ fn one_typo_at_most(q: &str, t: &str) -> bool {
     q == t || (q.chars().count() >= 4 && !q.chars().any(|c| c.is_ascii_digit()) && levenshtein(q, t) <= 1)
 }
 
+/// Hai từ là một khi bỏ dấu và chịu lỗi OCR: giống nhau sau khi chuẩn hoá như
+/// lúc tìm, hoặc từ dài từ 4 chữ cái sai một ký tự.
+pub(crate) fn same_word(a: &str, b: &str) -> bool {
+    let opts = SearchOptions { ignore_diacritics: true, ocr_tolerant: true };
+    one_typo_at_most(&normalize(a, opts), &normalize(b, opts))
+}
+
 /// Mỗi từ tìm ứng với một từ khác nhau của `text`, theo thứ tự đọc.
 fn in_order(query: &[String], text: &[String], fits: impl Fn(&str, &str) -> bool) -> bool {
     let mut rest = text.iter();

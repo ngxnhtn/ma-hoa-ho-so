@@ -565,6 +565,17 @@ input[type="radio"] {
   padding: 8px 12px 16px;
 }
 
+/* Cách che Người của Tài liệu, đầu cột Thực thể. */
+.person-redaction {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.person-redaction .segmented {
+  flex: 1;
+}
+
 .statusbar {
   display: flex;
   align-items: center;

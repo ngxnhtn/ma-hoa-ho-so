@@ -35,7 +35,9 @@ import {
   type OcrEngineInfo,
   type OcrQueue,
   type PageInfo,
+  type PersonRedaction,
 } from "./engine";
+import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
@@ -85,6 +87,8 @@ export function App() {
   const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
+  /** Cách che Người cho Tài liệu mở sau (Cài đặt). */
+  const [personRedaction, setPersonRedaction] = useState<PersonRedaction>(loadPersonRedaction);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setTabs = (update: (t: Tab[]) => Tab[]) => {
@@ -148,7 +152,7 @@ export function App() {
     let existing: DocId | null = null;
     for (const path of paths) {
       try {
-        const o = await openDocument(path, autoSuggest ? suggestTypes : null, effectiveOcrEngine);
+        const o = await openDocument(path, autoSuggest ? suggestTypes : null, effectiveOcrEngine, personRedaction);
         if (o.already_open) {
           existing ??= o.doc;
           continue;
@@ -367,6 +371,11 @@ export function App() {
           }}
           autoSuggest={autoSuggest}
           onAutoSuggestChange={setAutoSuggestSaved}
+          personRedaction={personRedaction}
+          onPersonRedactionChange={(style) => {
+            setPersonRedaction(style);
+            savePersonRedaction(style);
+          }}
           ocrEngines={ocrEngineList}
           ocrEngine={effectiveOcrEngine}
           onOcrEngineChange={(e) => {

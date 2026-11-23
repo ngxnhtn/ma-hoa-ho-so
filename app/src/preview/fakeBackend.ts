@@ -9,6 +9,7 @@ import type {
   LabeledRegion,
   ManualRegion,
   PageInfo,
+  PersonRedaction,
   Rect,
   WordView,
 } from "../engine";
@@ -141,13 +142,15 @@ interface Doc {
   redo: number;
   removed: Set<number>;
   kept: Set<number>;
+  personRedaction: PersonRedaction;
 }
 
 const docs = new Map<number, Doc>();
 let nextDoc = 0;
 
 function view(doc: Doc, ocrDone: boolean): CaseView {
-  if (!ocrDone) return { entities: [], regions: [], kept_regions: [], manual_regions: doc.manual, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
+  if (!ocrDone)
+    return { entities: [], regions: [], kept_regions: [], manual_regions: doc.manual, person_redaction: null, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
   const entities: EntityView[] = [];
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
@@ -178,7 +181,15 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       }),
     );
   }
-  return { entities, regions, kept_regions, manual_regions: doc.manual, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
+  return {
+    entities,
+    regions,
+    kept_regions,
+    manual_regions: doc.manual,
+    person_redaction: doc.personRedaction,
+    can_undo: doc.steps > 0,
+    can_redo: doc.redo > 0,
+  };
 }
 
 /** Ảnh JPEG của một trang giả, dựng bằng canvas ở `dpi`. */
@@ -242,7 +253,14 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       ];
     case "open_document": {
       const id = ++nextDoc;
-      docs.set(id, { manual: [], steps: 0, redo: 0, removed: new Set(), kept: new Set() });
+      docs.set(id, {
+        manual: [],
+        steps: 0,
+        redo: 0,
+        removed: new Set(),
+        kept: new Set(),
+        personRedaction: (args.personRedaction as PersonRedaction) ?? "FullName",
+      });
       setTimeout(() => scheduleOcr(id), 50);
       return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
     }
@@ -287,6 +305,9 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return step();
     case "remove_entity":
       doc!.removed.add(Number(args.id));
+      return step();
+    case "set_person_redaction":
+      doc!.personRedaction = args.style as PersonRedaction;
       return step();
     case "undo":
       if (doc!.steps > 0) {

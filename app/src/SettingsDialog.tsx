@@ -1,9 +1,10 @@
 // Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
-// mở, và engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định
-// Người và Khu vực, có Tự đề xuất, Tesseract.
+// mở, cách che Người và engine OCR (chỉ trên macOS). Lưu trên máy
+// (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che cả họ tên, Tesseract.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo } from "./engine";
+import type { EntityType, EntityTypeInfo, OcrChoice, OcrEngineInfo, PersonRedaction } from "./engine";
+import { PERSON_REDACTIONS } from "./personRedaction";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
@@ -51,6 +52,9 @@ interface Props {
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   autoSuggest: boolean;
   onAutoSuggestChange(on: boolean): void;
+  /** Cách che Người cho Tài liệu mở sau (đổi riêng từng Tài liệu khi Duyệt). */
+  personRedaction: PersonRedaction;
+  onPersonRedactionChange(style: PersonRedaction): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
   /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
@@ -139,6 +143,28 @@ export function SettingsDialog(p: Props) {
             </span>
             <input type="checkbox" checked={p.autoSuggest} onChange={(e) => p.onAutoSuggestChange(e.target.checked)} />
           </label>
+        </section>
+
+        <section className="dialog-section">
+          <h3>Cách che Người</h3>
+          <p className="hint" style={{ marginBottom: 10 }}>
+            Cho Tài liệu mở sau khi đổi; đổi riêng từng Tài liệu ở cột Thực thể.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {PERSON_REDACTIONS.map((o) => (
+              <label key={o.id} className="check">
+                <input
+                  type="radio"
+                  name="cach-che-nguoi"
+                  checked={p.personRedaction === o.id}
+                  onChange={() => p.onPersonRedactionChange(o.id)}
+                />
+                {o.title}
+                <span className="hint">{o.example}</span>
+                {o.id === "FullName" && <span className="badge">Mặc định</span>}
+              </label>
+            ))}
+          </div>
         </section>
 
         {p.ocrEngines.length > 1 && (

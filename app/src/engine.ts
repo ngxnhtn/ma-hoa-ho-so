@@ -115,6 +115,8 @@ export interface CaseView {
   /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
   kept_regions: LabeledRegion[];
   manual_regions: ManualRegion[];
+  /** `null` khi OCR chưa xong (chưa có Hồ sơ). */
+  person_redaction: PersonRedaction | null;
   can_undo: boolean;
   can_redo: boolean;
 }
@@ -134,8 +136,17 @@ export interface OpenedDocument {
  * thì trả về tab đó). `suggest`: các Loại cần Đề xuất khi OCR xong; `null`:
  * không Đề xuất.
  */
-export const openDocument = (path: string, suggest: EntityType[] | null, ocrEngine: OcrChoice) =>
-  invoke<OpenedDocument>("open_document", { path, suggest, ocrEngine });
+export const openDocument = (
+  path: string,
+  suggest: EntityType[] | null,
+  ocrEngine: OcrChoice,
+  personRedaction: PersonRedaction,
+) => invoke<OpenedDocument>("open_document", { path, suggest, ocrEngine, personRedaction });
+
+/** Cách che Người của một Hồ sơ: Che cả họ tên ("Người #1") hoặc Che Tên gọi ("Phạm Văn B"). */
+export type PersonRedaction = "FullName" | "GivenName";
+export const setPersonRedaction = (doc: DocId, style: PersonRedaction) =>
+  invoke<CaseView>("set_person_redaction", { doc, style });
 
 /** Engine OCR chọn trong Cài đặt; Apple Vision chỉ có trên macOS. */
 export type OcrChoice = "Tesseract" | "AppleVision";

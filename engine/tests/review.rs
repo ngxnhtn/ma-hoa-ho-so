@@ -120,6 +120,17 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
         let region = s.take_manual_region("a")?;
         s.case_mut()?.add_region(Target::New { entity_type: Person, value: "Hùng".into() }, region).map(drop)
     });
+    // Nhãn tự động của các Người (không kể Nhãn tuỳ chỉnh).
+    let people = |r: &Review| -> Vec<String> {
+        let people = case(r).entities().into_iter().filter(|e| e.entity_type == Person && e.custom_label.is_none());
+        people.filter_map(|e| e.label).collect()
+    };
+    assert!(!people(&review).is_empty() && people(&review).iter().all(|l| l.starts_with("Người #")), "{:?}", people(&review));
+    act(&mut review, "đổi cách che Người", |s| {
+        s.case_mut()?.set_person_redaction(engine::PersonRedaction::GivenName);
+        Ok(())
+    });
+    assert!(people(&review).iter().all(|l| !l.starts_with("Người")), "Che Tên gọi: Nhãn chữ cái {:?}", people(&review));
     act(&mut review, "mở dữ liệu chuẩn", |s| {
         let case = s.case_mut()?;
         *case = Case::from_ground_truth(case.text().clone(), &GroundTruth { document: "x".into(), entities: vec![] });
@@ -130,7 +141,7 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
     while review.undo() {
         steps += 1;
     }
-    assert_eq!(steps, 15, "mỗi thao tác là đúng một bước");
+    assert_eq!(steps, 16, "mỗi thao tác là đúng một bước");
     assert_eq!(review.state(), &start, "Hoàn tác hết thì về Hồ sơ lúc mới mở");
 }
 

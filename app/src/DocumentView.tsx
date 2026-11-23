@@ -27,6 +27,7 @@ import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems } from "./GroundTruthMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
+import { PERSON_REDACTIONS } from "./personRedaction";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, type Ocr } from "./OcrBanner";
 import {
@@ -47,6 +48,7 @@ import {
   updateManualRegion,
   editEntity,
   setKept,
+  setPersonRedaction,
   search,
   suggest,
   type CaseView,
@@ -82,7 +84,15 @@ const IS_MAC = /Mac/.test(navigator.userAgent);
 const MOD_KEY = IS_MAC ? "⌘" : "Ctrl+";
 const SHIFT_KEY = IS_MAC ? "⇧" : "Shift";
 
-const EMPTY_CASE: CaseView = { entities: [], regions: [], kept_regions: [], manual_regions: [], can_undo: false, can_redo: false };
+const EMPTY_CASE: CaseView = {
+  entities: [],
+  regions: [],
+  kept_regions: [],
+  manual_regions: [],
+  person_redaction: null,
+  can_undo: false,
+  can_redo: false,
+};
 
 interface Props {
   doc: DocId;
@@ -633,6 +643,24 @@ function DocumentViewImpl(p: Props) {
             aria-labelledby={`${sideId}-entities-tab`}
             hidden={sideTab !== "entities"}
           >
+            {caseState.person_redaction && (
+              <div className="person-redaction">
+                <span className="hint">Che Người</span>
+                <div className="segmented" role="radiogroup" aria-label="Cách che Người">
+                  {PERSON_REDACTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      role="radio"
+                      aria-checked={caseState.person_redaction === o.id}
+                      title={`${o.title}, ví dụ: ${o.example}`}
+                      onClick={async () => setCase(await setPersonRedaction(doc, o.id))}
+                    >
+                      {o.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <EntityList
               entityTypes={p.types}
               entities={caseState.entities}

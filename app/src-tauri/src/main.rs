@@ -14,7 +14,8 @@ use queue::OcrQueue;
 
 use engine::{
     AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, GroundTruth, LabeledRegion, ManualRegion, Mention, MentionRef,
-    OcrEngine, PageInfo, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target, Tesseract,
+    OcrEngine, PageInfo, PersonRedaction, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target,
+    Tesseract,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -54,6 +55,8 @@ struct Tab {
     suggest: Option<Vec<EntityType>>,
     /// Engine OCR chọn trong Cài đặt lúc mở.
     ocr_engine: OcrChoice,
+    /// Cách che Người chọn trong Cài đặt lúc mở, cho Hồ sơ khi OCR xong.
+    person_redaction: PersonRedaction,
     /// Đặt khi đóng tab, để dừng lượt OCR của Tài liệu này.
     cancel: AtomicBool,
 }
@@ -95,12 +98,14 @@ struct OpenReply {
 /// `ocr-finished`, hàng đợi qua `ocr-queue`. `suggest`: khi OCR xong, biến Đề
 /// xuất thuộc các Loại này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
 /// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo. `ocr_engine`:
-/// engine OCR chọn trong Cài đặt.
+/// engine OCR chọn trong Cài đặt. `person_redaction`: cách che Người mặc định
+/// trong Cài đặt (đổi được khi Duyệt).
 #[tauri::command]
 async fn open_document(
     path: PathBuf,
     suggest: Option<Vec<EntityType>>,
     ocr_engine: OcrChoice,
+    person_redaction: PersonRedaction,
     app: AppHandle,
 ) -> CmdResult<OpenReply> {
     in_background(app, move |app| {
@@ -126,7 +131,15 @@ async fn open_document(
         }
         s.next_id += 1;
         let doc = DocId(s.next_id);
-        let tab = Tab { path, document, review: Mutex::default(), suggest, ocr_engine, cancel: AtomicBool::new(false) };
+        let tab = Tab {
+            path,
+            document,
+            review: Mutex::default(),
+            suggest,
+            ocr_engine,
+            person_redaction,
+            cancel: AtomicBool::new(false),
+        };
         s.tabs.insert(doc, Arc::new(tab));
         let next = s.queue.push(doc);
         queue_changed(&app, s, next);
@@ -177,6 +190,7 @@ fn start_ocr(app: AppHandle, doc: DocId) {
             let text = ocr.and_then(|ocr| engine.ocr_document(&tab.document, ocr, &progress, &tab.cancel));
             let result = text.map(|text| {
                 let mut case = Case::new(text);
+                case.set_person_redaction(tab.person_redaction);
                 if let Some(types) = &tab.suggest {
                     case.suggest_and_propagate(types);
                 }
@@ -320,6 +334,8 @@ struct CaseView {
     regions: Vec<LabeledRegion>,
     kept_regions: Vec<LabeledRegion>,
     manual_regions: Vec<ManualRegion>,
+    /// `None` khi OCR chưa xong (chưa có Hồ sơ).
+    person_redaction: Option<PersonRedaction>,
     can_undo: bool,
     can_redo: bool,
 }
@@ -335,6 +351,7 @@ fn view(review: &Review) -> CaseView {
         regions,
         kept_regions,
         manual_regions: state.manual_regions().to_vec(),
+        person_redaction: state.case().map(Case::person_redaction),
         can_undo: review.can_undo(),
         can_redo: review.can_redo(),
     }
@@ -624,7 +641,18 @@ fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> Cmd
         return Err(format!("đây là dữ liệu chuẩn của {}, không phải của {current}", truth.document));
     }
     change_case(&session, doc, |c| {
+        let style = c.person_redaction();
         *c = Case::from_ground_truth(c.text().clone(), &truth);
+        c.set_person_redaction(style);
+        Ok(())
+    })
+}
+
+/// Che cả họ tên hay Che Tên gọi cho mọi Người của Tài liệu `doc`.
+#[tauri::command]
+fn set_person_redaction(doc: DocId, style: PersonRedaction, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| {
+        c.set_person_redaction(style);
         Ok(())
     })
 }
@@ -766,6 +794,7 @@ fn main() {
             remove_mention,
             remove_entity,
             set_kept,
+            set_person_redaction,
             merge_entities,
             split_entity,
             edit_entity,
