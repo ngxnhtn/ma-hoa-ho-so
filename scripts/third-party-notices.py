@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,6 +21,11 @@ LICENSE_WORDS = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT", "UNLICENSE")
 SPDX = ROOT / "scripts/licenses/spdx"
 
 
+def run(command: list[str], cwd: Path | None = None) -> str:
+    """Đầu ra của lệnh, đọc theo UTF-8 (trên Windows mặc định là cp1252)."""
+    return subprocess.run(command, cwd=cwd, capture_output=True, encoding="utf-8", check=True).stdout
+
+
 def license_texts(directory: Path) -> list[tuple[str, str]]:
     files = sorted(f for f in directory.iterdir() if f.is_file() and any(w in f.name.upper() for w in LICENSE_WORDS))
     return [(f.name, f.read_text(encoding="utf-8", errors="replace").strip()) for f in files]
@@ -27,10 +33,8 @@ def license_texts(directory: Path) -> list[tuple[str, str]]:
 
 def rust_crates() -> list[dict]:
     """Thư viện Rust mà hoso-app thực sự dùng khi chạy (không kể build, test)."""
-    host = next(l.split(": ")[1] for l in subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout.splitlines() if l.startswith("host: "))
-    meta = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", host],
-        cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    host = next(l.split(": ")[1] for l in run(["rustc", "-vV"]).splitlines() if l.startswith("host: "))
+    meta = json.loads(run(["cargo", "metadata", "--format-version", "1", "--filter-platform", host], cwd=ROOT))
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     workspace = set(meta["workspace_members"])
@@ -56,9 +60,8 @@ def rust_crates() -> list[dict]:
 
 def js_packages() -> list[dict]:
     """Gói JS được đóng vào giao diện (dependencies của app, không kể devDependencies)."""
-    pnpm = shutil.which("pnpm") or "pnpm"
-    out = subprocess.run([pnpm, "licenses", "list", "--prod", "--json"], cwd=ROOT / "app",
-                         capture_output=True, text=True, check=True).stdout
+    # Trên Windows pnpm là pnpm.cmd: cần đường dẫn đầy đủ.
+    out = run([shutil.which("pnpm") or "pnpm", "licenses", "list", "--prod", "--json"], cwd=ROOT / "app")
     packages = []
     for license, entries in json.loads(out).items():
         for e in entries:
@@ -70,6 +73,7 @@ def js_packages() -> list[dict]:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
     parts = [
         "Ẩn danh hồ sơ: thông báo về phần mềm bên thứ ba",
         "",

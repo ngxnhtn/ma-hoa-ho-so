@@ -50,6 +50,13 @@ http=$(cargo tree -p hoso-app -e normal --prefix none 2>/dev/null | grep -E "^(r
 [[ -z "$http" ]] || fail "app dùng thư viện HTTP: $http"
 echo "không có (Tesseract trong app có liên kết libcurl của hệ thống nhưng chỉ đọc ảnh từ stdin)"
 
+echo "== CSP cho giao diện nhận dữ liệu từ engine qua kênh IPC của Tauri"
+# Bản dev (máy chủ Vite) không áp CSP. Bản đóng gói thiếu `connect-src ipc:` thì
+# Tauri chuyển sang kênh dự phòng: ảnh trang đến dưới dạng mảng số, không hiện được.
+csp=$(python3 -c "import json; print(json.load(open('app/src-tauri/tauri.conf.json'))['app']['security']['csp'])")
+[[ "$csp" == *"connect-src "*"ipc:"*"http://ipc.localhost"* ]] || fail "CSP thiếu connect-src ipc: http://ipc.localhost: $csp"
+echo "có"
+
 if [[ "${1:-}" == "--run" ]]; then
   # Chỉ xem tiến trình chính của app lúc để yên; tiến trình mạng riêng của
   # WebKit và lúc OCR, xuất thì kiểm tra tay (nettop, Little Snitch).

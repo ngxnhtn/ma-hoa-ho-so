@@ -51,8 +51,8 @@ function Get-PeImports([string]$path) {
 
 $pdfium = Join-Path $root "vendor\pdfium\bin\pdfium.dll"
 $tessdata = Join-Path $root "vendor\tessdata\vie.traineddata"
-if (-not (Test-Path $pdfium)) { throw "Thiếu $pdfium: chạy scripts/fetch-pdfium.sh" }
-if (-not (Test-Path $tessdata)) { throw "Thiếu $tessdata: chạy scripts/fetch-tessdata.sh" }
+if (-not (Test-Path $pdfium)) { throw "Thiếu ${pdfium}: chạy scripts/fetch-pdfium.sh" }
+if (-not (Test-Path $tessdata)) { throw "Thiếu ${tessdata}: chạy scripts/fetch-tessdata.sh" }
 if (-not (Test-Path (Join-Path $TesseractDir "tesseract.exe"))) { throw "Không có Tesseract ở $TesseractDir (choco install tesseract)" }
 
 # Các DLL đi kèm Tesseract mà tesseract.exe nạp (trực tiếp hay gián tiếp);

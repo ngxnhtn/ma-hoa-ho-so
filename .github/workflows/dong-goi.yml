@@ -31,13 +31,13 @@ jobs:
           brew install tesseract
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
-      - name: Chạy test
-        run: cargo test --workspace --no-fail-fast
       - name: Cài gói JS
         working-directory: app
         run: pnpm install --frozen-lockfile
       - name: Gom thứ đi kèm app
         run: python3 scripts/stage-macos.py
+      - name: Chạy test
+        run: cargo test --workspace --no-fail-fast
       - name: Đóng gói
         working-directory: app
         # hdiutil trên máy của GitHub đôi khi báo "Resource busy" khi tạo .dmg:
@@ -59,8 +59,20 @@ jobs:
     runs-on: windows-latest
     env:
       TESSERACT_PATH: C:\Program Files\Tesseract-OCR\tesseract.exe
+      # Python in tiếng Việt và đọc đầu ra của cargo theo UTF-8 (mặc định cp1252).
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v4
+      - name: Kiểm tra cú pháp các script PowerShell
+        # Lỗi cú pháp lộ ra ngay, không phải chờ chạy hết test.
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem scripts\*.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+          }
+          if ($bad -gt 0) { exit 1 }
       - uses: pnpm/action-setup@v4
         with: { version: 12.21.0 }
       - uses: actions/setup-node@v4
@@ -82,13 +94,13 @@ jobs:
         run: |
           scripts/fetch-pdfium.sh
           scripts/fetch-tessdata.sh
-      - name: Chạy test
-        run: cargo test --workspace --no-fail-fast
       - name: Cài gói JS
         working-directory: app
         run: pnpm install --frozen-lockfile
       - name: Gom thứ đi kèm app
         run: pwsh scripts/stage-windows.ps1
+      - name: Chạy test
+        run: cargo test --workspace --no-fail-fast
       - name: Đóng gói
         working-directory: app
         run: pnpm tauri build --bundles msi --config src-tauri/tauri.bundle.conf.json
