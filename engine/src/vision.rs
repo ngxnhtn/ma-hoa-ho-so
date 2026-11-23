@@ -2,6 +2,9 @@
 //! Vision trả chữ theo dòng; khung từng từ lấy bằng cách hỏi khung của đoạn
 //! chữ ứng với từ đó trong dòng. Trên hệ điều hành khác không tạo được.
 
+// Phần xếp dòng, chia khung dưới đây chỉ dùng trên macOS.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 #[cfg(target_os = "macos")]
 pub use macos::AppleVision;
 #[cfg(not(target_os = "macos"))]

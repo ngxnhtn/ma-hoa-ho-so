@@ -36,8 +36,12 @@ cargo build -q --release -p hoso
 $env:PDFIUM_LIB_DIR = Join-Path $res "pdfium"
 $env:TESSERACT_PATH = Join-Path $res "tesseract\tesseract.exe"
 $env:TESSDATA_DIR = Join-Path $res "tessdata"
-$json = & target\release\hoso.exe ocr $sample 2>$null
+# CLI in JSON theo UTF-8; PowerShell mặc định đọc theo bảng mã của console.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$errors = Join-Path $env:TEMP "ocr-loi.txt"
+$json = & target\release\hoso.exe ocr $sample 2>$errors
+if ($LASTEXITCODE -ne 0) { Get-Content $errors -Tail 20; Fail "OCR bằng thứ đã cài thất bại (mã $LASTEXITCODE)" }
 $found = ($json | Select-String -Pattern '"text": "Bình' -AllMatches).Matches.Count
-if ($found -eq 0) { Fail "OCR bằng thứ đã cài không đọc ra chữ" }
+if ($found -eq 0) { $json | Select-Object -First 30; Fail "OCR bằng thứ đã cài không đọc ra chữ" }
 "đọc ra chữ ($found lần thấy `"Bình`" trên 2 trang mẫu)"
 "OK"
