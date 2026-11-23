@@ -39,6 +39,12 @@ export const EXPORT_PRESETS: Preset[] = [
   },
 ];
 
+/** Mọi lựa chọn trong Cài đặt: các mẫu có sẵn rồi Tuỳ chỉnh. */
+export const EXPORT_CHOICES: { id: ExportPresetId; name: string; hint: string }[] = [
+  ...EXPORT_PRESETS,
+  { id: "custom", name: "Tuỳ chỉnh", hint: "tự chọn kiểu màu, độ phân giải, chất lượng" },
+];
+
 export const DEFAULT_EXPORT_PRESET: ExportPresetId = "original";
 
 export const COLOR_MODES: { id: ColorMode; name: string }[] = [
@@ -59,16 +65,19 @@ export function exportOptions(choice: ExportChoice): ExportOptions {
   return EXPORT_PRESETS.find((p) => p.id === choice.preset)?.options ?? choice.custom;
 }
 
+/** Ảnh Đen trắng là 1-bit nén Flate, không dùng chất lượng JPEG. */
+export const usesJpeg = (color: ColorMode) => color !== "BlackWhite";
+
 /** "màu, độ phân giải gốc, JPEG 85"; Đen trắng không có JPEG. */
 export function describeExport(o: ExportOptions): string {
   const color = COLOR_MODES.find((c) => c.id === o.color)?.name.toLowerCase() ?? o.color;
   const dpi = o.max_dpi === null ? "độ phân giải gốc" : `${o.max_dpi} dpi`;
-  return o.color === "BlackWhite" ? `${color}, ${dpi}` : `${color}, ${dpi}, JPEG ${o.jpeg_quality}`;
+  return usesJpeg(o.color) ? `${color}, ${dpi}, JPEG ${o.jpeg_quality}` : `${color}, ${dpi}`;
 }
 
 /** Tên mẫu kèm mô tả, cho chú thích nút Xuất: "Cân bằng (xám, 200 dpi, JPEG 75)". */
 export function exportChoiceLabel(choice: ExportChoice): string {
-  const name = EXPORT_PRESETS.find((p) => p.id === choice.preset)?.name ?? "Tuỳ chỉnh";
+  const name = EXPORT_CHOICES.find((c) => c.id === choice.preset)?.name;
   return `${name} (${describeExport(exportOptions(choice))})`;
 }
 
@@ -85,15 +94,17 @@ function validOptions(o: unknown): o is ExportOptions {
   );
 }
 
+/** Mẫu đã lưu; phần nào hỏng (mẫu lạ, Tuỳ chỉnh sai giá trị) thì phần đó về mặc định. */
 export function loadExportChoice(): ExportChoice {
+  let saved: Partial<ExportChoice> | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<ExportChoice> | null;
-    const known = saved?.preset === "custom" || EXPORT_PRESETS.some((p) => p.id === saved?.preset);
-    if (saved && known && validOptions(saved.custom)) return { preset: saved.preset!, custom: saved.custom };
+    saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<ExportChoice> | null;
   } catch {
     // Giá trị hỏng: dùng mặc định.
   }
-  return DEFAULT_CHOICE;
+  const preset = EXPORT_CHOICES.find((c) => c.id === saved?.preset)?.id ?? DEFAULT_CHOICE.preset;
+  const custom = validOptions(saved?.custom) ? saved.custom : DEFAULT_CHOICE.custom;
+  return { preset, custom };
 }
 
 export function saveExportChoice(choice: ExportChoice) {

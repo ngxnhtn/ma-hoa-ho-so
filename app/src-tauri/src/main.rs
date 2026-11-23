@@ -713,7 +713,7 @@ fn write_redacted_output(doc: DocId, output: PathBuf, options: &ExportOptions, a
     let progress = |done, total| {
         let _ = app.emit("export-progress", ExportProgress { doc, done, total });
     };
-    let out = app.state::<Engine>().redact_with_progress(&tab.document, &plan, options, &progress).map_err(to_message)?;
+    let out = app.state::<Engine>().redact_with_options(&tab.document, &plan, options, &progress).map_err(to_message)?;
     std::fs::write(output, out).map_err(to_message)
 }
 

@@ -28,7 +28,7 @@
   | Bản gốc MRC | 3,3 MB | |
 - 2026-11-23, quyết định của người dùng: không chỉ một nút "nén mạnh" mà nhiều lựa chọn. Kiểu màu Màu / Xám / Đen trắng (1-bit), độ phân giải Gốc / 300 / 200 / 150 / 100 / 75dpi (không bao giờ phóng to quá gốc), chất lượng JPEG 95 / 85 / 75 / 60 / 50. Cài đặt có các mẫu xuất: **Giữ nguyên** (mặc định: màu, gốc, JPEG 85), **Cân bằng** (xám, 200dpi, JPEG 75), **Nhẹ nhất** (đen trắng, 300dpi), và **Tuỳ chỉnh** (chọn từng thứ, nhớ trên máy). Áp cho cả Xuất từng tab và Xuất tất cả (app không có màn hình xuất riêng, nút Xuất mở thẳng hộp lưu file). `cli redact` có cờ `--color`, `--dpi`, `--quality`.
 - Seam test đã thống nhất: `Engine` xuất với tuỳ chọn (kiểu ảnh, giới hạn độ phân giải, Vùng che tô đặc ở mọi kiểu, chất lượng thấp thì nhỏ hơn); độ phân giải gốc khi nạp (ảnh xoay 90°, trang không có ảnh); cờ của `hoso redact`. Giao diện kiểm tra tay.
-- Cách làm: `ExportOptions` (kiểu màu, độ phân giải tối đa, chất lượng JPEG) truyền vào `Engine::redact_with_progress`; `Engine::redact` giữ mặc định Giữ nguyên. Độ phân giải xuất = min(gốc, tối đa, 600). Ảnh được tô Vùng che và vẽ Nhãn ở độ phân giải xuất rồi mới đổi sang xám hoặc 1-bit (ngưỡng độ sáng 160), nên Vùng che không bao giờ sáng lên. Đen trắng là ảnh 1-bit `DeviceGray` nén Flate (`miniz_oxide`, MIT/Zlib/Apache). Độ phân giải gốc đo theo ma trận của ảnh (độ dài trục ngang), không theo khung bao, nên đúng khi ảnh đặt xoay. App: Mẫu xuất ở mục "Bản đã che" trong Cài đặt (`exportPresets.ts`, lưu localStorage); chú thích nút Xuất và Xuất tất cả ghi Mẫu đang dùng.
+- Cách làm: `ExportOptions` (kiểu màu, độ phân giải tối đa, chất lượng JPEG) truyền vào `Engine::redact_with_options`; `Engine::redact` giữ mặc định Giữ nguyên. Độ phân giải xuất = min(gốc, tối đa, 600). Ảnh được tô Vùng che và vẽ Nhãn ở độ phân giải xuất rồi mới đổi sang xám hoặc 1-bit (ngưỡng độ sáng 160), nên Vùng che không bao giờ sáng lên. Đen trắng là ảnh 1-bit `DeviceGray` nén Flate (`miniz_oxide`, MIT/Zlib/Apache). Độ phân giải gốc đo theo ma trận của ảnh (độ dài trục ngang), không theo khung bao, nên đúng khi ảnh đặt xoay. App: Mẫu xuất ở mục "Bản đã che" trong Cài đặt (`exportPresets.ts`, lưu localStorage); chú thích nút Xuất và Xuất tất cả ghi Mẫu đang dùng.
 - Thêm ngoài ticket: font Noto Sans (631 KB) và lớp chữ trước đây ghi không nén vào mọi Bản đã che; giờ nén Flate (font còn 321 KB). Bớt ~0,5 MB/Tài liệu ở mọi Mẫu xuất, riêng Nhẹ nhất là −31%.
 - Số đo cuối (6 file mẫu, 44 trang, có lớp chữ như app xuất, không Thực thể):
 
@@ -44,3 +44,13 @@
   - Đen trắng có thể nhẹ thêm nhiều lần với CCITT G4 thay Flate (như lớp mask của bản gốc); cần thư viện mã hoá G4.
   - Ngưỡng đen trắng cố định 160; chưa có ngưỡng tự động theo trang.
 - Kiểm tra tay còn lại: trong app thật, xuất một Tài liệu bằng mỗi Mẫu xuất, mở xem chữ, dấu mộc, Nhãn (nhất là Nhẹ nhất). Đã có: `cargo check -p hoso-app` qua; giao diện Cài đặt đã xem trên bản xem trước (dữ liệu giả).
+- Sửa theo review (Standards, Spec):
+  - `Engine::redact_with_progress` đổi tên thành `Engine::redact_with_options` (đường duy nhất để truyền Mẫu xuất).
+  - Mục Tuỳ chỉnh và quy tắc "Đen trắng không dùng JPEG" mỗi thứ chỉ còn một chỗ (`exportPresets.ts`).
+  - Cài đặt đã lưu: mẫu và giá trị Tuỳ chỉnh kiểm tra riêng; Tuỳ chỉnh hỏng không làm mất mẫu đang chọn.
+  - GLOSSARY: Mẫu xuất ứng với `ExportChoice` của app, engine nhận `ExportOptions`; ADR-0001 dùng "Tài liệu mẫu" thay "file mẫu".
+- Cố ý giữ:
+  - Nén lớp chữ và font là thêm ngoài ticket (đã ghi ở trên), có test.
+  - `hoso redact` nhận `--dpi` 50–600 và `--quality` 1–100 bất kỳ, rộng hơn các lựa chọn trong app (CLI dùng để đo); `--quality` không có tác dụng với `--color bw` (đã ghi trong trợ giúp).
+  - Engine không kiểm tra `max_dpi` bằng 0, âm: app và CLI đều đã giới hạn.
+  - Hàm dựng PDF trong test (`images()`, `single_page_pdf`) chưa gom vào `common/`.

@@ -85,7 +85,7 @@ struct ExportArgs {
     /// Độ phân giải tối đa (dpi); mặc định độ phân giải gốc. Không phóng to quá ảnh scan.
     #[arg(long, value_parser = clap::value_parser!(u16).range(50..=600))]
     dpi: Option<u16>,
-    /// Chất lượng JPEG (1–100) của ảnh màu và xám.
+    /// Chất lượng JPEG (1–100) của ảnh màu và xám; ảnh đen trắng không dùng JPEG.
     #[arg(long, default_value_t = ExportOptions::default().jpeg_quality, value_parser = clap::value_parser!(u8).range(1..=100))]
     quality: u8,
 }
@@ -181,7 +181,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let regions: Vec<RedactionRegion> =
                 serde_json::from_slice(&read(&regions)?).context("file Vùng che không hợp lệ")?;
             let plan = RedactionPlan::from_regions(&regions);
-            let out = engine.redact_with_progress(&document, &plan, &export.options(), &|_, _| {})?;
+            let out = engine.redact_with_options(&document, &plan, &export.options(), &|_, _| {})?;
             let path = output.unwrap_or_else(|| engine::redacted_output_path(&input));
             std::fs::write(&path, out).with_context(|| format!("ghi {}", path.display()))?;
             println!("{}", path.display());

@@ -219,12 +219,12 @@ impl Engine {
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
     pub fn redact(&self, document: &Document, plan: &RedactionPlan) -> Result<Vec<u8>> {
-        self.redact_with_progress(document, plan, &ExportOptions::default(), &|_, _| {})
+        self.redact_with_options(document, plan, &ExportOptions::default(), &|_, _| {})
     }
 
     /// Như [`Engine::redact`], ghi ảnh trang theo `options` và gọi
     /// `progress(xong, tổng)` sau mỗi trang.
-    pub fn redact_with_progress(
+    pub fn redact_with_options(
         &self,
         document: &Document,
         plan: &RedactionPlan,

@@ -5,4 +5,4 @@ File scan từ máy Canon iR-ADV là PDF dạng MRC: mỗi trang là một ảnh
 ## Consequences
 
 - Bản đã che thường nặng hơn bản gốc vì mất kiểu nén MRC, và metadata gốc (máy scan, thời điểm scan) bị bỏ, đây là điều cố ý.
-- Muốn nhẹ hơn thì chọn Mẫu xuất (ticket 10): ảnh trang vẫn là một ảnh duy nhất, tô đặc trước khi nén, nhưng có thể là ảnh xám, ảnh đen trắng 1-bit hoặc độ phân giải thấp hơn. Trên 6 file mẫu: màu ~8,2 MB/Tài liệu, xám 200dpi ~3,3 MB, đen trắng ~1,2 MB, bản gốc MRC ~0,55 MB. Không tự dựng lại MRC (tách lớp chữ 1-bit khỏi nền màu) vì phải tô Vùng che ở cả hai lớp và tách chữ khỏi dấu mộc cho đúng.
+- Muốn nhẹ hơn thì chọn Mẫu xuất (ticket 10): ảnh trang vẫn là một ảnh duy nhất, tô đặc trước khi nén, nhưng có thể là ảnh xám, ảnh đen trắng 1-bit hoặc độ phân giải thấp hơn. Trên 6 Tài liệu mẫu: màu ~8,2 MB/Tài liệu, xám 200dpi ~3,3 MB, đen trắng ~1,2 MB, bản gốc MRC ~0,55 MB. Chưa tự dựng lại MRC (lớp chữ 1-bit trên nền màu độ phân giải thấp, nhẹ gần như bản gốc mà giữ dấu đỏ): phải tô Vùng che ở cả hai lớp và tách chữ khỏi dấu mộc cho đúng.

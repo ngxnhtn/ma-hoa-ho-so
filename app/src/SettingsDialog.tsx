@@ -9,9 +9,10 @@ import {
   COLOR_MODES,
   DEFAULT_EXPORT_PRESET,
   DPI_CHOICES,
-  EXPORT_PRESETS,
+  EXPORT_CHOICES,
   type ExportChoice,
   JPEG_QUALITIES,
+  usesJpeg,
 } from "./exportPresets";
 import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
 
@@ -106,10 +107,6 @@ export function SettingsDialog(p: Props) {
   }
 
   const choosable = p.entityTypes.filter((t) => !NEVER_SUGGESTED.includes(t.id));
-  const presets = [
-    ...EXPORT_PRESETS,
-    { id: "custom" as const, name: "Tuỳ chỉnh", hint: "tự chọn kiểu màu, độ phân giải, chất lượng" },
-  ];
   const custom = p.exportChoice.custom;
   const setCustom = (change: Partial<ExportOptions>) =>
     p.onExportChoiceChange({ preset: "custom", custom: { ...custom, ...change } });
@@ -192,7 +189,7 @@ export function SettingsDialog(p: Props) {
             Cho mọi lần xuất sau khi đổi, cả Xuất tất cả. Vùng che luôn tô đặc; ảnh không bao giờ nét hơn bản scan.
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {presets.map((o) => (
+            {EXPORT_CHOICES.map((o) => (
               <label key={o.id} className="check">
                 <input
                   type="radio"
@@ -239,8 +236,8 @@ export function SettingsDialog(p: Props) {
                 id="xuat-jpeg"
                 className="field"
                 value={custom.jpeg_quality}
-                disabled={custom.color === "BlackWhite"}
-                title={custom.color === "BlackWhite" ? "Đen trắng không dùng JPEG" : undefined}
+                disabled={!usesJpeg(custom.color)}
+                title={usesJpeg(custom.color) ? undefined : "Đen trắng không dùng JPEG"}
                 onChange={(e) => setCustom({ jpeg_quality: Number(e.target.value) })}
               >
                 {JPEG_QUALITIES.map((q) => (

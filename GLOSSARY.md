@@ -73,7 +73,7 @@ Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, 
 PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Nhãn.
 _Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
 
-**Mẫu xuất** (`ExportOptions`):
+**Mẫu xuất** (`ExportChoice`; engine nhận `ExportOptions`):
 Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắng 1-bit), độ phân giải tối đa (không bao giờ nét hơn bản scan) và chất lượng JPEG. Có sẵn Giữ nguyên (mặc định: màu, độ phân giải gốc), Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng, 300dpi), hoặc Tuỳ chỉnh. Chọn trong Cài đặt, áp cho mọi lần xuất. Vùng che tô đặc ở mọi Mẫu xuất.
 _Avoid_: nén mạnh, chế độ nén
 

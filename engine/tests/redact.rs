@@ -78,7 +78,7 @@ fn export_reports_progress_after_each_page() {
     let seen = std::sync::Mutex::new(Vec::new());
 
     engine
-        .redact_with_progress(&load(&engine, &mrc_pdf(3)), &plan(&[]), &ExportOptions::default(), &|done, total| {
+        .redact_with_options(&load(&engine, &mrc_pdf(3)), &plan(&[]), &ExportOptions::default(), &|done, total| {
             seen.lock().unwrap().push((done, total))
         })
         .unwrap();
@@ -88,7 +88,7 @@ fn export_reports_progress_after_each_page() {
 
 fn export(pdf: &[u8], regions: &[RedactionRegion], options: ExportOptions) -> Vec<u8> {
     let engine = engine();
-    engine.redact_with_progress(&load(&engine, pdf), &plan(regions), &options, &|_, _| {}).unwrap()
+    engine.redact_with_options(&load(&engine, pdf), &plan(regions), &options, &|_, _| {}).unwrap()
 }
 
 /// Ảnh (XObject Image) trong một PDF.
