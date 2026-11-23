@@ -44,6 +44,7 @@
   - Kiểm tra bộ cài Windows dọn PATH, để thiếu DLL thì lộ ra.
   - Hướng dẫn: các bước "Vẫn mở" theo macOS 15.
 - 2026-11-23, CI xanh cả hai hệ điều hành (run 45137632231): `.dmg` 24 MB; `setup.exe` 303 MB, cài thật trên máy CI vào `%LOCALAPPDATA%\Ẩn danh hồ sơ` rồi OCR 2 trang mẫu bằng thứ đã cài đọc ra chữ; `tesseract.exe` không nạp DLL đi kèm nào.
+- 2026-11-23: chưa có máy Windows để kiểm tra tay; phần Windows để đó (pending).
 - Còn kiểm tra tay:
   - Cài `.dmg`, `setup.exe` từ CI trên máy sạch, mở, OCR và xuất một Tài liệu.
   - Theo dõi mạng suốt lúc dùng (nettop, Little Snitch trên macOS; Resource Monitor trên Windows): script chỉ xem tiến trình chính của app lúc để yên, không xem tiến trình mạng riêng của WebKit hay lúc OCR, xuất.
