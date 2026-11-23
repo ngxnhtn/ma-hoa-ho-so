@@ -57,12 +57,7 @@ pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<Mention> {
     let pages: Vec<Vec<Tok>> = (0..text.pages.len()).map(|p| tokens(text, p)).collect();
     // Chữ gặp ở dạng viết thường trong Tài liệu là từ thường ngày ("khi", "sau"):
     // viết hoa đầu câu thì không phải họ, chữ viết hoa sau nó vẫn có thể là tên gọi.
-    let lowercase: HashSet<&str> = pages
-        .iter()
-        .flatten()
-        .filter(|t| t.text.chars().any(char::is_alphabetic) && !t.text.chars().any(char::is_uppercase))
-        .map(|t| t.text.as_str())
-        .collect();
+    let seen_lowercase: HashSet<&str> = pages.iter().flatten().filter(|t| t.is_lowercase()).map(|t| t.text.as_str()).collect();
     let mut out = Vec::new();
     for (page, toks) in pages.iter().enumerate() {
         for (k, t) in toks.iter().enumerate() {
@@ -75,16 +70,25 @@ pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<Mention> {
                     || KINSHIP.contains(&lower.as_str())
                     || RELATIVES.contains(&lower.as_str());
                 let opener = (k == 1 || b.sep.contains(['.', '!', '?', ':', ';']))
-                    && lowercase.contains(lower.as_str())
-                    && !PLACE_WORDS.contains(&b.folded.as_str());
+                    && seen_lowercase.contains(lower.as_str())
+                    && !SURNAMES.contains(&lower.as_str());
                 attached(t) && b.is_capitalized() && !addresses_a_person && !opener
             });
+            // Sau từ địa danh là tên địa danh ("phố Huế", "Xã Phúc"), không phải tên gọi.
+            let place_before = before.is_some_and(|b| attached(t) && PLACE_NAME_WORDS.contains(&b.lower().as_str()));
             let next = toks.get(k + 1).filter(|n| attached(n));
             let capital_after = next.is_some_and(Tok::is_capitalized);
             let compound = next.is_some() && any_cue_at(toks, k, COMPOUNDS).is_some();
             let direction = before.is_some_and(|b| DIRECTION_WORDS.contains(&b.text.as_str()));
             let field_value = t.sep.contains(':') && cue_ends_at(toks, k, OTHER_FIELD_CUES);
-            if (t.is_capitalized() || t.is_all_caps()) && !capital_before && !capital_after && !compound && !field_value && !direction {
+            if (t.is_capitalized() || t.is_all_caps())
+                && !capital_before
+                && !capital_after
+                && !compound
+                && !field_value
+                && !direction
+                && !place_before
+            {
                 let spans = merge_spans(std::iter::once((page, t.word, t.chars.clone())));
                 out.push(mention_from_spans(text, spans));
             }
@@ -92,6 +96,22 @@ pub(crate) fn lone_capitalized_words(text: &DocumentText) -> Vec<Mention> {
     }
     out
 }
+
+/// Từ (chữ thường, nguyên dấu) đứng trước tên một địa danh. Nguyên dấu vì bỏ dấu
+/// thì trùng từ khác hay tên người ("ban"/"bạn", "quan"/Quân). Không có "tỉnh":
+/// cũng là động từ ("tỉnh dậy"), và tên tỉnh từ hai chữ đã không là tên gọi đứng
+/// riêng ("tỉnh Bà Rịa": "Rịa" không phải tên).
+const PLACE_NAME_WORDS: &[&str] = &[
+    "xã", "phường", "huyện", "quận", "phố", "trấn", "thôn", "xóm", "ấp", "ngõ", "ngách", "hẻm", "đường", "tp",
+    "tx", "tt",
+];
+
+/// Họ người Việt trùng một từ thường ngày ("hồ sơ", "lý do", "vũ khí", "thái độ"):
+/// viết hoa đầu câu thì có thể là họ, không coi là chữ đầu câu (so chữ thường, nguyên dấu).
+const SURNAMES: &[&str] = &[
+    "hồ", "lý", "vũ", "võ", "cao", "thái", "mai", "đào", "đỗ", "lê", "hà", "tô", "lâm", "giang", "chu", "châu",
+    "la", "từ", "thân", "đồng", "lương", "lưu", "kiều", "văn", "đoàn", "triệu", "khúc", "lục", "ninh", "hoàng",
+];
 
 /// Chữ (viết thường, nguyên dấu) đứng trước tên phương hướng, vùng ("miền Nam", "phía Bắc").
 const DIRECTION_WORDS: &[&str] = &["miền", "phía", "hướng", "vùng"];
@@ -127,6 +147,11 @@ struct Tok {
 impl Tok {
     fn is_capitalized(&self) -> bool {
         self.text.chars().next().is_some_and(char::is_uppercase) && self.text.chars().all(char::is_alphabetic)
+    }
+
+    /// Chữ viết thường hết ("khi", "đồng").
+    fn is_lowercase(&self) -> bool {
+        self.text.chars().any(char::is_alphabetic) && !self.text.chars().any(char::is_uppercase)
     }
 
     fn is_all_caps(&self) -> bool {
@@ -236,7 +261,7 @@ fn agency_at(toks: &[Tok], i: usize) -> Option<usize> {
         }
         let near = |cue: &&[&str]| {
             let cue = cue.concat();
-            cue.len() >= 5 && levenshtein(&joined, &cue) <= 1
+            cue.len() >= AGENCY_MIN_LEN_FOR_MISREAD && levenshtein(&joined, &cue) <= 1
         };
         if jurisdiction::CUES.iter().any(near) {
             return Some(k + 1);
@@ -247,6 +272,10 @@ fn agency_at(toks: &[Tok], i: usize) -> Option<usize> {
 
 /// Số mảnh tối đa của một tên cơ quan ("thi hành án dân sự" là 5).
 const AGENCY_MAX_TOKENS: usize = 6;
+
+/// Tên cơ quan (ghép, bỏ dấu) từ chừng này ký tự mới được sai một ký tự: "tand"
+/// sai một ký tự thì trùng quá nhiều chữ khác.
+const AGENCY_MIN_LEN_FOR_MISREAD: usize = 5;
 
 /// Dấu hiệu đầu tiên trong `cues` khớp ở `i` (dấu hiệu dài hơn nên đặt trước).
 fn any_cue_at(toks: &[Tok], i: usize, cues: &[&[&str]]) -> Option<usize> {
@@ -455,8 +484,13 @@ fn name_from(toks: &[Tok], i: usize, min: usize) -> Option<Range<usize>> {
     while j < toks.len() && j - i < 6 && continues_name(toks, i, j) {
         j += 1;
     }
-    let start = if j - i >= 3 && is_term_of_address(&toks[i]) { i + 1 } else { i };
-    (j - start >= min).then_some(start..j)
+    let r = without_term_of_address(toks, i..j);
+    (r.len() >= min).then_some(r)
+}
+
+/// Bỏ từ xưng hô mở đầu một họ tên từ ba chữ ("Anh Nguyễn Văn Trường").
+fn without_term_of_address(toks: &[Tok], r: Range<usize>) -> Range<usize> {
+    if r.len() >= 3 && is_term_of_address(&toks[r.start]) { r.start + 1..r.end } else { r }
 }
 
 /// Kính ngữ hoặc từ xưng hô, viết hoa hay thường ("Ông", "Anh", "chị").
@@ -482,13 +516,14 @@ fn name_after_kinship(toks: &[Tok], j: usize, new_line: bool) -> Option<Range<us
     (province_at(toks, j) != Some(r.len())).then_some(r)
 }
 
-/// Cơ quan khác Tòa án, Viện kiểm sát, Thi hành án (không mở đầu Khu vực), cũng
-/// không phải tên người khi đứng sau xưng hô ("anh Công an xã").
+/// Cơ quan khác Tòa án, Viện kiểm sát, Thi hành án (dạng bỏ dấu): không mở đầu Khu
+/// vực, cũng không phải tên người khi đứng sau xưng hô ("anh Công an xã").
 const OTHER_AGENCY_CUES: &[&[&str]] = &[&["uy", "ban", "nhan", "dan"], &["cong", "an"], &["ubnd"]];
 
 /// Chức danh, cấp bậc viết hoa (bỏ dấu) đứng sau xưng hô, không phải tên người.
 const TITLES: &[&[&str]] = &[
     &["chu", "tich"],
+    &["chanh", "an"],
     &["tham", "phan"],
     &["kiem", "sat"],
     &["thu", "ky"],
@@ -530,21 +565,30 @@ fn name_before(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     if start == i || (toks[start].sep.contains(':') && cue_ends_at(toks, start, OTHER_FIELD_CUES)) {
         return None;
     }
-    // Như [`name_from`]: từ xưng hô mở đầu họ tên từ ba chữ không thuộc tên.
-    if i - start >= 3 && is_term_of_address(&toks[start]) {
-        start += 1;
+    Some(without_term_of_address(toks, start..i))
+}
+
+/// Chức danh bắt đầu ở `k` (sau gạch ngang trong khối chữ ký). "Trưởng", "Phó" phải
+/// nguyên dấu: bỏ dấu thì trùng "Trường" (học), "Phố".
+fn title_at(toks: &[Tok], k: usize) -> bool {
+    match TITLES.iter().find(|c| cue_at(toks, k, c).is_some()) {
+        Some(&&[single]) if matches!(single, "truong" | "pho") => matches!(toks[k].lower().as_str(), "trưởng" | "phó"),
+        Some(_) => true,
+        None => false,
     }
-    Some(start..i)
 }
 
 /// Ngay trước token `i` (sau dấu hai chấm) là tên một cơ quan, cấp hành chính và địa
 /// danh ("công an xã Phú Minh:", "Viện kiểm sát nhân dân khu vực 10:").
 fn after_agency_and_place(toks: &[Tok], i: usize) -> bool {
-    (i.saturating_sub(8)..i).any(|k| {
+    (i.saturating_sub(AGENCY_AND_PLACE_MAX_TOKENS)..i).any(|k| {
         let agency = any_cue_at(toks, k, OTHER_AGENCY_CUES).or_else(|| agency_at(toks, k));
-        agency.is_some_and(|j| j < i && any_cue_at(toks, j, jurisdiction::DIVISIONS).is_some())
+        agency.is_some_and(|j| j < i && (any_cue_at(toks, j, jurisdiction::DIVISIONS).is_some() || khu_vuc_at(toks, j).is_some()))
     })
 }
+
+/// Số chữ tối đa của cụm "cơ quan + cấp + địa danh" trước dấu hai chấm.
+const AGENCY_AND_PLACE_MAX_TOKENS: usize = 8;
 
 /// "sinh" là đầu dấu hiệu ngày sinh, không phải một phần từ khác ("phát sinh",
 /// "học sinh"): đứng đầu dòng, sau dấu câu, hoặc ngay sau một tên.
@@ -574,9 +618,13 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
 
     // Người: "Ông/Bà", hay từ xưng hô viết hoa đầu câu ("Chị Lan"), + tên (cả tên
     // một chữ: "Ông Hùng").
-    // Không nhận "Anh" là tên đệm ("Nguyễn Anh Tuấn"): chữ viết hoa liền trước.
-    let inside_name = i > 0 && toks[i - 1].is_capitalized() && t.joined_by_space();
-    if (is_honorific(t) || (t.is_capitalized() && is_term_of_address(t) && !inside_name))
+    // Token `i` không nằm giữa một tên: không có chữ viết hoa liền trước ("Nguyễn
+    // Anh Tuấn": "Anh" là tên đệm).
+    let opens_name = !(i > 0 && toks[i - 1].is_capitalized() && t.joined_by_space());
+    // Sau chữ chỉ cấp, đường phố là địa danh, có khi mang tên người hay mở đầu bằng
+    // từ xưng hô ("phường Trần Phú", "huyện Anh Sơn", "xã Bà Điểm").
+    let after_place_word = i > 0 && PLACE_NAME_WORDS.contains(&toks[i - 1].lower().as_str());
+    if !after_place_word && (is_honorific(t) || (t.is_capitalized() && is_term_of_address(t) && opens_name))
         && let Some(r) = name_after_kinship(toks, i + 1, false)
     {
         found.push(Found::new(Person, r));
@@ -611,18 +659,14 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
     // ở đây, không phải chức danh, và ngay sau là gạch ngang + chức danh ("Lê Thị
     // Hoa -- giám định viên"), hoặc ngay trước là dấu hai chấm đóng cụm cơ quan + cấp
     // + địa danh ("của công an xã Phú Minh: Nguyễn Văn An;").
-    let starts_here = !(i > 0 && toks[i - 1].is_capitalized() && t.joined_by_space());
-    // Sau chữ chỉ cấp, đường phố là địa danh mang tên người ("phường Trần Phú").
-    let after_place_word = cue_ends_at(toks, i, jurisdiction::DIVISIONS)
-        || (i > 0 && STREET_WORDS.contains(&toks[i - 1].lower().as_str()));
-    if starts_here
+    if opens_name
         && !after_place_word
         && any_cue_at(toks, i, TITLES).is_none()
         && let Some(r) = name_at(toks, i)
+        && !toks[r.clone()].iter().all(Tok::is_all_caps)
+        && province_at(toks, i) != Some(r.len())
     {
-        let before_title = toks
-            .get(r.end)
-            .is_some_and(|n| n.sep.contains(['-', '–', '—']) && any_cue_at(toks, r.end, TITLES).is_some());
+        let before_title = toks.get(r.end).is_some_and(|n| n.sep.contains(['-', '–', '—'])) && title_at(toks, r.end);
         if before_title || (t.sep.contains(':') && after_agency_and_place(toks, i)) {
             found.push(Found::new(Person, r));
         }
@@ -747,10 +791,13 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         if let Some(end) = location_end(toks, j, false) {
             push_jurisdiction(toks, j..end, found);
         } else if toks[i].is_all_caps()
+            && (i == 0 || toks[i].new_line())
             && let Some(k) = (j..toks.len()).find(|&k| toks[k].new_line())
             && let Some(end) = location_end(toks, k, true)
         {
             // Tiêu đề hai cột: "TÒA ÁN NHÂN DÂN  CỘNG HÒA…" / "KHU VỰC 10- HÀ NỘI  Độc lập…".
+            // Tên cơ quan phải mở đầu dòng: viết tắt giữa câu ("của VKSND, Công an" /
+            // "huyện Gia Lâm") không với tới địa danh đầu dòng sau.
             push_jurisdiction(toks, k..end, found);
         }
     }

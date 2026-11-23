@@ -219,14 +219,30 @@ fn a_given_name_after_a_capitalised_sentence_opener_is_found() {
 }
 
 #[test]
+fn a_given_name_after_a_surname_or_place_word_opening_a_sentence_is_not_found() {
+    let mut case = case(&[
+        "Bị cáo: Lê Văn Hùng; hồ sơ vụ án; về phố cổ. Hồ Hùng là người làm chứng.",
+        "Bị hại: Nguyễn Thị Huế. Phố Huế đông người.",
+    ]);
+    let hung = add_first(&mut case, "Lê Văn Hùng", Person);
+    let hue = add_first(&mut case, "Nguyễn Thị Huế", Person);
+
+    case.propagate();
+
+    // "hồ", "phố" có viết thường trong Tài liệu, nhưng "Hồ" là họ, "Phố" là địa danh.
+    assert_eq!(mentions_of(&case, hung), ["Lê Văn Hùng"]);
+    assert_eq!(mentions_of(&case, hue), ["Nguyễn Thị Huế"]);
+}
+
+#[test]
 fn a_jurisdiction_is_not_propagated_to_its_place_named_elsewhere() {
     let mut case = case(&["Tòa án nhân dân huyện Gia Lâm xét xử; bị cáo về huyện Gia Lâm sinh sống."]);
-    let court = add_first(&mut case, "huyện Gia Lâm", Jurisdiction);
+    let jurisdiction = add_first(&mut case, "huyện Gia Lâm", Jurisdiction);
 
     case.propagate();
 
     // Chỉ địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án là Khu vực.
-    assert_eq!(mentions_of(&case, court), ["huyện Gia Lâm"]);
+    assert_eq!(mentions_of(&case, jurisdiction), ["huyện Gia Lâm"]);
 }
 
 #[test]

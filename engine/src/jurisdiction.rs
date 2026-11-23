@@ -1,4 +1,4 @@
-//! Khu vực: phần địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án dân sự
+//! Khu vực: phần địa danh trong tên Tòa án, Viện kiểm sát, cơ quan thi hành án
 //! ("Tòa án nhân dân [khu vực 10 - Hà Nội]"). Nhận ra các cách viết của cùng một
 //! khu vực, xác định cấp, và Nhãn chữ cái theo cấp ("khu vực A", "huyện A",
 //! "tỉnh A"). Tên cơ quan vẫn để nhìn thấy; các cơ quan cùng khu vực chung Nhãn.
@@ -6,16 +6,18 @@
 use crate::fold;
 use crate::search::levenshtein;
 
-/// Tên Tòa án, Viện kiểm sát, Thi hành án dân sự đứng trước địa danh (dạng bỏ
-/// dấu, dài trước). Địa danh sau cơ quan khác (Công an, Ủy ban nhân dân) không
-/// phải Khu vực.
+/// Tên Tòa án, Viện kiểm sát, cơ quan thi hành án (dân sự, hình sự) đứng trước địa
+/// danh (dạng bỏ dấu, dài trước). Địa danh sau cơ quan khác (Công an, Ủy ban nhân
+/// dân) không phải Khu vực.
 pub(crate) const CUES: &[&[&str]] = &[
     &["thi", "hanh", "an", "dan", "su"],
+    &["thi", "hanh", "an", "hinh", "su"],
     &["vien", "kiem", "sat", "nhan", "dan"],
     &["toa", "an", "nhan", "dan"],
     &["tand"],
     &["vksnd"],
     &["thads"],
+    &["thahs"],
 ];
 
 /// Chữ đầu tên cơ quan, bỏ đi khi lấy địa danh: giá trị cũ (dữ liệu chuẩn lưu

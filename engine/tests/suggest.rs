@@ -358,6 +358,10 @@ fn jurisdictions(f: &[(EntityType, String)]) -> Vec<&str> {
     f.iter().filter(|(t, _)| *t == Jurisdiction).map(|(_, s)| s.as_str()).collect()
 }
 
+fn people(f: &[(EntityType, String)]) -> Vec<&str> {
+    f.iter().filter(|(t, _)| *t == Person).map(|(_, s)| s.as_str()).collect()
+}
+
 #[test]
 fn only_the_location_after_a_court_or_procuracy_name_is_suggested() {
     let f = found(&[
@@ -450,6 +454,21 @@ fn agency_names_misread_by_ocr_still_mark_their_location() {
 fn a_province_name_ends_the_place_even_when_the_next_column_is_capitalized() {
     // Nơi nhận (cột trái) và chữ ký (cột phải) OCR đọc thành một dòng.
     let f = found(&["- TAND TP Hà Nội THẩm phán + Chủ toạ phiên toà", "- VKSND khu vực 10 - Hà Nội Chủ Toạ"]);
+
+    assert_eq!(jurisdictions(&f), ["khu vực 10 Hà Nội"]);
+}
+
+#[test]
+fn an_abbreviated_agency_in_the_text_does_not_reach_a_place_on_the_next_line() {
+    // Chỉ dòng tiêu đề mở đầu bằng tên cơ quan mới lấy địa danh ở đầu dòng sau.
+    let f = found(&["Kết luận của VKSND, Công an", "huyện Gia Lâm khởi tố."]);
+
+    assert!(jurisdictions(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn places_after_criminal_judgment_enforcement_offices_are_jurisdictions() {
+    let f = found(&["- Phòng THAHS khu vực 10 - Hà Nội;", "Cơ quan Thi hành án hình sự Công an huyện Gia Lâm;"]);
 
     assert_eq!(jurisdictions(&f), ["khu vực 10 Hà Nội"]);
 }
@@ -556,7 +575,7 @@ fn a_name_written_against_its_nickname_bracket_stops_before_the_bracket() {
         "Tuyên bố: Bị cáo Trần Thị Hoa(tên gọi khác: Hà) phạm tội.",
     ]);
 
-    let people: Vec<&str> = f.iter().filter(|(t, _)| *t == Person).map(|(_, s)| s.as_str()).collect();
+    let people = people(&f);
     assert!(people.contains(&"Phạm Văn Bách") && people.contains(&"Trần Thị Hoa"), "{people:?}");
     assert!(!people.iter().any(|p| p.contains("tên")), "{people:?}");
 }
@@ -565,12 +584,7 @@ fn a_name_written_against_its_nickname_bracket_stops_before_the_bracket() {
 fn a_capitalised_term_of_address_opening_a_full_name_is_not_part_of_it() {
     let f = found(&["Người làm chứng: Anh Nguyễn Văn Trường, sinh năm 1990; Chị Lê Thị Hoa đã khai."]);
 
-    let people: Vec<&str> = f.iter().filter(|(t, _)| *t == Person).map(|(_, s)| s.as_str()).collect();
-    assert_eq!(people, ["Nguyễn Văn Trường", "Lê Thị Hoa"]);
-}
-
-fn people(f: &[(EntityType, String)]) -> Vec<&str> {
-    f.iter().filter(|(t, _)| *t == Person).map(|(_, s)| s.as_str()).collect()
+    assert_eq!(people(&f), ["Nguyễn Văn Trường", "Lê Thị Hoa"]);
 }
 
 #[test]
@@ -594,14 +608,40 @@ fn a_name_before_a_dash_and_an_official_title_is_a_person() {
 }
 
 #[test]
+fn headings_provinces_and_place_names_before_a_dash_are_not_people() {
+    let f = found(&[
+        "KT. CHÁNH ÁN - PHÓ CHÁNH ÁN",
+        "Viện kiểm sát nhân dân Hà Nội - Kiểm sát viên",
+        "ngã tư giao nhau giữa Lê Lợi - Phố Huế",
+    ]);
+
+    assert!(people(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn a_term_of_address_inside_a_place_name_is_not_a_person() {
+    let f = found(&["sinh tại huyện Anh Sơn, tỉnh Nghệ An; trú tại xã Cô Tô; làm việc ở xã Bà Điểm."]);
+
+    assert!(people(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn anh_as_a_middle_name_does_not_start_a_new_name() {
+    let f = found(&["Lời khai của Nguyễn Anh Tuấn."]);
+
+    assert!(people(&f).is_empty(), "{f:?}");
+}
+
+#[test]
 fn a_name_after_a_colon_closing_an_agency_and_place_is_a_person() {
     let f = found(&[
         "có chữ ký của bị cáo và của công an xã Phú Minh: Nguyễn Văn An; 01 (một) điện thoại.",
+        "- Đại diện Viện kiểm sát nhân dân khu vực 10: Lê Thị Hoa;",
         // Đơn vị của cơ quan không phải tên người.
         "Nơi nhận: Công an thành phố Hà Nội: - Phòng Thi hành án dân sự khu vực 3; Cục Cảnh sát; Đội Điều tra.",
     ]);
 
-    assert_eq!(people(&f), ["Nguyễn Văn An"]);
+    assert_eq!(people(&f), ["Nguyễn Văn An", "Lê Thị Hoa"]);
 }
 
 #[test]
