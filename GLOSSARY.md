@@ -17,10 +17,10 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Số văn bản (số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh hành chính đứng riêng), và Khác (có Tên loại riêng, ví dụ "Trường học", "Số khung", dùng làm phần chữ của Nhãn).
+Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Số văn bản (số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án), và Khác (có Tên loại riêng, ví dụ "Trường học", "Số khung", dùng làm phần chữ của Nhãn).
 
 **Khu vực** (`Jurisdiction`):
-Địa danh hành chính đứng riêng, không nằm trong cả cụm **Địa chỉ**: phần địa danh trong tên một cơ quan nhà nước (Tòa án, Viện kiểm sát, Công an…: "Tòa án nhân dân khu vực 10 - Hà Nội", "Công an xã Gia Lâm") hoặc nơi được nhắc trong thân bài ("ở thị xã Sơn Tây"). Các cơ quan cùng khu vực là một Thực thể. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
+Phần địa danh trong tên Tòa án, Viện kiểm sát hoặc cơ quan Thi hành án dân sự ("Tòa án nhân dân khu vực 10 - Hà Nội", "Chi cục Thi hành án dân sự huyện Gia Lâm"); chỉ chỗ đứng ngay sau tên cơ quan đó mới là Lần nhắc, cùng địa danh nhắc ở chỗ khác thì không. Các cơ quan cùng khu vực là một Thực thể. Địa danh sau cơ quan khác (Công an, Ủy ban nhân dân) hay đứng riêng trong thân bài ("ở thị xã Sơn Tây") không phải Khu vực. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
 _Avoid_: tòa án (khi nói về Thực thể này), địa hạt
 
 **Số văn bản** (`DocumentNumber`):
@@ -45,14 +45,14 @@ Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nh�
 _Avoid_: che một phần, mã hoá tên
 
 **Lan truyền** (`propagate`):
-Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
+Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Khu vực không Lan truyền (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
 
 **Vùng che** (`RedactionRegion`):
 Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay thì có thể không gắn với Lần nhắc nào.
 _Avoid_: box, highlight
 
 **Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Công an xã A"). Người trong Hồ sơ Che Tên gọi có Nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Chi cục Thi hành án dân sự huyện A"). Người trong Hồ sơ Che Tên gọi có Nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
 _Avoid_: tag, bí danh
 
 **Nhãn tuỳ chỉnh** (`custom_label`):

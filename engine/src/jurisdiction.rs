@@ -1,22 +1,20 @@
-//! Khu vực: địa danh hành chính đứng riêng, như phần địa danh sau tên cơ quan
-//! ("khu vực 10 - Hà Nội", "xã Phú Minh") hay nơi nhắc trong thân bài. Nhận ra
-//! các cách viết của cùng một khu vực, xác định cấp, và Nhãn chữ cái theo cấp
-//! ("khu vực A", "xã A", "tỉnh A"). Tên cơ quan ("Tòa án nhân dân") vẫn để nhìn
-//! thấy; các cơ quan cùng khu vực chung Nhãn.
+//! Khu vực: phần địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án dân sự
+//! ("Tòa án nhân dân [khu vực 10 - Hà Nội]"). Nhận ra các cách viết của cùng một
+//! khu vực, xác định cấp, và Nhãn chữ cái theo cấp ("khu vực A", "huyện A",
+//! "tỉnh A"). Tên cơ quan vẫn để nhìn thấy; các cơ quan cùng khu vực chung Nhãn.
 
 use crate::fold;
 use crate::search::levenshtein;
 
-/// Dấu hiệu tên cơ quan đứng trước địa danh (dạng bỏ dấu, dài trước).
+/// Tên Tòa án, Viện kiểm sát, Thi hành án dân sự đứng trước địa danh (dạng bỏ
+/// dấu, dài trước). Địa danh sau cơ quan khác (Công an, Ủy ban nhân dân) không
+/// phải Khu vực.
 pub(crate) const CUES: &[&[&str]] = &[
     &["thi", "hanh", "an", "dan", "su"],
     &["vien", "kiem", "sat", "nhan", "dan"],
-    &["uy", "ban", "nhan", "dan"],
     &["toa", "an", "nhan", "dan"],
-    &["cong", "an"],
     &["tand"],
     &["vksnd"],
-    &["ubnd"],
     &["thads"],
 ];
 

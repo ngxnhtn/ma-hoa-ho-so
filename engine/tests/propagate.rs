@@ -194,13 +194,39 @@ fn short_values_and_matches_with_other_capitalisation_do_not_propagate() {
     ]);
     let number = add_first(&mut case, "15", DocumentNumber);
     let city = add_first(&mut case, "Hà Nội", Address);
-    let ward = add_first(&mut case, "xã Tân Lập", Jurisdiction);
+    let ward = add_first(&mut case, "xã Tân Lập", Address);
 
     case.propagate();
 
     assert_eq!(mentions_of(&case, number), ["15"]);
     assert_eq!(mentions_of(&case, city), ["Hà Nội"]);
     assert_eq!(mentions_of(&case, ward), ["xã Tân Lập", "xã Tân Lập"]);
+}
+
+#[test]
+fn a_given_name_after_a_capitalised_sentence_opener_is_found() {
+    let mut case = case(&[
+        "Bị cáo: Lê Văn Hùng; khi đến nơi thì bị bắt. Khi Hùng đến nơi, sau đó thấy công an.",
+        "Sau Hùng khai nhận. Nguyễn Hùng là người làm chứng.",
+    ]);
+    let hung = add_first(&mut case, "Lê Văn Hùng", Person);
+
+    case.propagate();
+
+    // "Khi", "Sau" viết thường ở chỗ khác: chữ đầu câu, không phải họ. "Nguyễn" thì là họ
+    // của một người khác.
+    assert_eq!(mentions_of(&case, hung), ["Lê Văn Hùng", "Hùng", "Hùng"]);
+}
+
+#[test]
+fn a_jurisdiction_is_not_propagated_to_its_place_named_elsewhere() {
+    let mut case = case(&["Tòa án nhân dân huyện Gia Lâm xét xử; bị cáo về huyện Gia Lâm sinh sống."]);
+    let court = add_first(&mut case, "huyện Gia Lâm", Jurisdiction);
+
+    case.propagate();
+
+    // Chỉ địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án là Khu vực.
+    assert_eq!(mentions_of(&case, court), ["huyện Gia Lâm"]);
 }
 
 #[test]

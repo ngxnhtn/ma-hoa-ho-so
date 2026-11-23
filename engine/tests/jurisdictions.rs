@@ -53,21 +53,21 @@ fn the_level_comes_from_the_place_and_cities_inside_provinces_are_jurisdictions(
 
 #[test]
 fn tp_is_thanh_pho() {
-    let l = labels(&["Công an thành phố Bắc Ninh khởi tố; TAND TP Bắc Ninh xét xử"]);
+    let l = labels(&["Viện kiểm sát nhân dân thành phố Bắc Ninh truy tố; TAND TP Bắc Ninh xét xử"]);
 
     assert_eq!(l, [("thành phố A".into(), 2)]);
 }
 
 #[test]
-fn each_level_has_its_own_letters_and_a_ward_with_its_district_is_the_ward() {
+fn each_level_has_its_own_letters() {
     let l = labels(&[
-        "Công an xã Phú Minh; Tòa án nhân dân khu vực 10 - Hà Nội; Công an huyện Gia Lâm; về xã Tân Lập;",
-        "VKSND khu vực 10; ở xã Phú Minh, huyện Gia Lâm.",
+        "Tòa án nhân dân huyện Gia Lâm; Tòa án nhân dân khu vực 10 - Hà Nội; Chi cục Thi hành án dân sự quận Ba Đình;",
+        "VKSND khu vực 10; Viện kiểm sát nhân dân huyện Ba Vì.",
     ]);
 
     assert_eq!(
         l,
-        [("xã A".into(), 2), ("khu vực A".into(), 2), ("huyện A".into(), 1), ("xã B".into(), 1)]
+        [("huyện A".into(), 1), ("khu vực A".into(), 2), ("quận A".into(), 1), ("huyện B".into(), 1)]
     );
 }
 

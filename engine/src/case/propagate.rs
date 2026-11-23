@@ -198,15 +198,17 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 /// Thực thể được tìm lại theo nguyên giá trị. Không lan truyền: Ngày sinh (hai
-/// người có thể trùng ngày); Người chỉ có một chữ (đi theo đường tên gọi, vì tìm
-/// chịu lỗi thì "Hiện" khớp cả "điện"); Địa chỉ dưới ba chữ ("Hà Nội" có ở khắp
-/// nơi); giá trị dưới bốn ký tự ("15").
+/// người có thể trùng ngày); Khu vực (chỉ địa danh trong tên Tòa án, Viện kiểm
+/// sát, Thi hành án là Khu vực, cùng địa danh ở chỗ khác thì không); Người chỉ có
+/// một chữ (đi theo đường tên gọi, vì tìm chịu lỗi thì "Hiện" khớp cả "điện"); Địa
+/// chỉ dưới ba chữ ("Hà Nội" có ở khắp nơi); giá trị dưới bốn ký tự ("15").
 fn propagates_by_value(e: &Entity) -> bool {
     let words = e.value.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
     let chars = e.value.chars().filter(|c| c.is_alphanumeric()).count();
     let enough_words = match e.entity_type {
         EntityType::Person => words >= 2,
         EntityType::Address => words >= 3,
+        EntityType::Jurisdiction => false,
         _ => true,
     };
     e.entity_type.groups_identical_values() && enough_words && chars >= 4
