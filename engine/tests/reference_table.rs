@@ -83,6 +83,21 @@ fn csv_cells_that_excel_would_run_as_formulas_are_kept_as_text() {
 }
 
 #[test]
+fn csv_formulas_are_kept_as_text_where_a_semicolon_or_new_line_starts_a_cell() {
+    // Excel đặt khu vực Việt Nam tách cột bằng ";", không biết ngoặc kép giữa ô: phần
+    // sau ";" hay sau xuống dòng cũng là đầu một ô.
+    let mut table = case().reference_table("ban-an.pdf");
+    table.rows[0].value = "thôn 1;=HYPERLINK(\"http://x\")".into();
+    table.rows[1].value = "xóm 2\n+1+1".into();
+
+    let text = String::from_utf8(table.to_csv()).unwrap();
+
+    assert!(text.contains("thôn 1;'=HYPERLINK("), "{text}");
+    assert!(text.contains("xóm 2\n'+1+1"), "{text}");
+    assert!(!text.contains(";="), "{text}");
+}
+
+#[test]
 fn xlsx_reads_back_with_the_vietnamese_text_intact_and_counts_as_numbers() {
     use calamine::{Data, Reader, Xlsx};
     let bytes = case().reference_table("ban-an.pdf").to_xlsx().unwrap();

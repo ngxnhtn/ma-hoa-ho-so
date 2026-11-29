@@ -162,9 +162,22 @@ impl ReferenceTable {
     }
 }
 
-/// Một ô CSV. Chữ OCR là dữ liệu từ bên ngoài: ô mở đầu bằng ký tự công thức
-/// ("=HYPERLINK(…)", "+", "-", "@", tab, CR) thêm dấu "'" để Excel coi là chữ.
+/// Ký tự mà Excel đọc là đầu một công thức khi đứng đầu ô.
+const FORMULA_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
+
+/// Một ô CSV. Chữ OCR là dữ liệu từ bên ngoài ("=HYPERLINK(…)"): ký tự công thức ở
+/// mọi chỗ có thể là đầu ô thì thêm dấu "'" trước để Excel coi là chữ. Đầu ô là đầu
+/// giá trị, và cả sau ";" hay xuống dòng: Excel đặt khu vực Việt Nam tách cột bằng
+/// ";" và không biết ngoặc kép giữa ô.
 fn csv_cell(cell: &str) -> String {
-    let cell = if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{cell}") } else { cell.to_string() };
-    if cell.contains([',', '"', '\n', '\r']) { format!("\"{}\"", cell.replace('"', "\"\"")) } else { cell }
+    let mut safe = String::with_capacity(cell.len() + 1);
+    let mut at_start = true;
+    for c in cell.chars() {
+        if at_start && FORMULA_STARTS.contains(&c) {
+            safe.push('\'');
+        }
+        safe.push(c);
+        at_start = matches!(c, ';' | '\n' | '\r');
+    }
+    if safe.contains([',', ';', '"', '\n', '\r']) { format!("\"{}\"", safe.replace('"', "\"\"")) } else { safe }
 }
