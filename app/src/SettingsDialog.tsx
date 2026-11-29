@@ -1,10 +1,19 @@
 // Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
-// mở, cách che Người, Mẫu xuất của Bản đã che và engine OCR (chỉ trên macOS).
-// Lưu trên máy (localStorage); mặc định Người và Khu vực, có Tự đề xuất, Che Tên
-// gọi, Giữ nguyên, Tesseract.
+// mở, cách che Người, Mẫu xuất của Bản đã che, Bảng đối chiếu khi Xuất tất cả và
+// engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Người và Khu
+// vực, có Tự đề xuất, Che Tên gọi, Giữ nguyên, không xuất kèm bảng, Tesseract.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type { ColorMode, EntityType, EntityTypeInfo, ExportOptions, OcrChoice, OcrEngineInfo, PersonRedaction } from "./engine";
+import type {
+  ColorMode,
+  EntityType,
+  EntityTypeInfo,
+  ExportOptions,
+  OcrChoice,
+  OcrEngineInfo,
+  PersonRedaction,
+  TableFormat,
+} from "./engine";
 import {
   COLOR_MODES,
   DEFAULT_EXPORT_PRESET,
@@ -15,6 +24,7 @@ import {
   usesJpeg,
 } from "./exportPresets";
 import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
+import { TABLE_WITH_EXPORT_ALL } from "./referenceTable";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
@@ -68,6 +78,9 @@ interface Props {
   /** Mẫu xuất cho mọi lần xuất sau (cả Xuất tất cả). */
   exportChoice: ExportChoice;
   onExportChoiceChange(choice: ExportChoice): void;
+  /** Định dạng Bảng đối chiếu xuất kèm khi Xuất tất cả; `null`: không kèm. */
+  tableWithExportAll: TableFormat | null;
+  onTableWithExportAllChange(format: TableFormat | null): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
   /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
@@ -248,6 +261,28 @@ export function SettingsDialog(p: Props) {
               </select>
             </div>
           )}
+        </section>
+
+        <section className="dialog-section">
+          <h3>Xuất tất cả kèm Bảng đối chiếu</h3>
+          <p className="hint" style={{ marginBottom: 10 }}>
+            Ghi thêm Bảng đối chiếu (Nhãn và Giá trị gốc) cạnh mỗi Bản đã che. File này chứa thông tin thật: chỉ bật khi
+            cần, và giữ kín như hồ sơ gốc. Xuất bảng của một Tài liệu thì dùng menu ⋯.
+          </p>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+            {TABLE_WITH_EXPORT_ALL.map((o) => (
+              <label key={o.id ?? "khong"} className="check">
+                <input
+                  type="radio"
+                  name="bang-doi-chieu"
+                  checked={p.tableWithExportAll === o.id}
+                  onChange={() => p.onTableWithExportAllChange(o.id)}
+                />
+                {o.name}
+                {o.id === null && <span className="badge">Mặc định</span>}
+              </label>
+            ))}
+          </div>
         </section>
 
         {p.ocrEngines.length > 1 && (

@@ -10,6 +10,7 @@ image = "0.25.10"
 miniz_oxide = "0.8.9"
 pdf-writer = "0.15.0"
 pdfium-render = "0.9.5"
+rust_xlsxwriter = "0.104"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
@@ -17,6 +18,7 @@ unicode-normalization = "0.1.26"
 
 [dev-dependencies]
 ab_glyph = "0.2.32"
+calamine = "0.38.0"
 image = "0.25.10"
 lopdf = "0.47.0"
 pdf-writer = "0.15.0"

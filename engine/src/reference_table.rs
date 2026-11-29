@@ -1,0 +1,171 @@
+//! Bảng đối chiếu: Nhãn và Giá trị gốc của mọi Thực thể trong Hồ sơ, để tra một
+//! Nhãn trên Bản đã che là ai. Chỉ xuất ra file riêng (XLSX, CSV, TXT), không bao
+//! giờ vào Bản đã che. Chứa Giá trị gốc dạng chữ: phải giữ kín như hồ sơ gốc.
+
+use std::path::{Path, PathBuf};
+
+use crate::{Case, EntityType, Result, document_sibling};
+
+/// Định dạng file của Bảng đối chiếu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TableFormat {
+    Xlsx,
+    Csv,
+    Txt,
+}
+
+impl TableFormat {
+    /// Định dạng theo đuôi file ("bang.XLSX"); `None` khi đuôi khác.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        match path.extension()?.to_string_lossy().to_lowercase().as_str() {
+            "xlsx" => Some(Self::Xlsx),
+            "csv" => Some(Self::Csv),
+            "txt" => Some(Self::Txt),
+            _ => None,
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Xlsx => "xlsx",
+            Self::Csv => "csv",
+            Self::Txt => "txt",
+        }
+    }
+}
+
+/// Đường dẫn mặc định của Bảng đối chiếu: `<tên gốc>_doi-chieu.<đuôi>`, cùng thư
+/// mục với Tài liệu (hay Bản đã che, khi `document` là đường dẫn trong thư mục xuất).
+pub fn reference_table_path(document: &Path, format: TableFormat) -> PathBuf {
+    document_sibling(document, &format!("_doi-chieu.{}", format.extension()))
+}
+
+/// Bảng đối chiếu của một Tài liệu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReferenceTable {
+    /// Tên file Tài liệu.
+    pub document: String,
+    /// Theo thứ tự danh sách Thực thể.
+    pub rows: Vec<ReferenceRow>,
+}
+
+/// Một Thực thể trong Bảng đối chiếu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReferenceRow {
+    /// `None` khi Giữ lại (không bị che, không có Nhãn).
+    pub label: Option<String>,
+    pub entity_type: EntityType,
+    /// Tên loại của Thực thể Loại Khác.
+    pub category: Option<String>,
+    /// Giá trị gốc.
+    pub value: String,
+    pub kept: bool,
+    /// Số Lần nhắc.
+    pub mentions: usize,
+}
+
+/// Tên các cột, theo thứ tự.
+const COLUMNS: [&str; 6] = ["Nhãn", "Loại", "Tên loại", "Giá trị gốc", "Giữ lại", "Số Lần nhắc"];
+
+impl ReferenceRow {
+    /// Các ô của dòng, theo [`COLUMNS`].
+    fn cells(&self) -> [String; 6] {
+        [
+            self.label.clone().unwrap_or_default(),
+            self.entity_type.label_prefix().to_string(),
+            self.category.clone().unwrap_or_default(),
+            self.value.clone(),
+            if self.kept { "Có".into() } else { String::new() },
+            self.mentions.to_string(),
+        ]
+    }
+}
+
+impl ReferenceTable {
+    /// Nội dung file theo `format`.
+    pub fn encode(&self, format: TableFormat) -> Result<Vec<u8>> {
+        match format {
+            TableFormat::Xlsx => self.to_xlsx(),
+            TableFormat::Csv => Ok(self.to_csv()),
+            TableFormat::Txt => Ok(self.to_txt()),
+        }
+    }
+
+    /// CSV có BOM UTF-8 (Excel mới đọc đúng tiếng Việt), xuống dòng CRLF, ô có
+    /// dấu phẩy, ngoặc kép hay xuống dòng thì nằm trong ngoặc kép.
+    pub fn to_csv(&self) -> Vec<u8> {
+        let line = |cells: &[String]| cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(",");
+        let mut out = String::from("\u{feff}");
+        out.push_str(&line(&COLUMNS.map(String::from)));
+        for row in &self.rows {
+            out.push_str("\r\n");
+            out.push_str(&line(&row.cells()));
+        }
+        out.push_str("\r\n");
+        out.into_bytes()
+    }
+
+    /// Bảng tính Excel: một trang "Bảng đối chiếu", dòng tiêu đề in đậm, cố định khi
+    /// cuộn; số Lần nhắc là số.
+    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+        use rust_xlsxwriter::{Format, Workbook};
+        let mut book = Workbook::new();
+        let sheet = book.add_worksheet().set_name("Bảng đối chiếu")?;
+        let bold = Format::new().set_bold();
+        for (c, name) in COLUMNS.iter().enumerate() {
+            sheet.write_string_with_format(0, c as u16, *name, &bold)?;
+        }
+        for (r, row) in self.rows.iter().enumerate() {
+            let r = r as u32 + 1;
+            let cells = row.cells();
+            for (c, cell) in cells.iter().enumerate().take(COLUMNS.len() - 1) {
+                if !cell.is_empty() {
+                    sheet.write_string(r, c as u16, cell)?;
+                }
+            }
+            sheet.write_number(r, COLUMNS.len() as u16 - 1, row.mentions as f64)?;
+        }
+        sheet.set_freeze_panes(1, 0)?;
+        sheet.autofit();
+        Ok(book.save_to_buffer()?)
+    }
+
+    /// Văn bản đọc được trong mọi trình soạn thảo: mỗi Thực thể một dòng
+    /// ("Người #1: Nguyễn Văn A (Người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …"),
+    /// xuống dòng CRLF.
+    pub fn to_txt(&self) -> Vec<u8> {
+        let mut out = format!("Bảng đối chiếu: {}\r\n\r\n", self.document);
+        for r in &self.rows {
+            let head = r.label.as_ref().map_or("(Giữ lại) ".to_string(), |l| format!("{l}: "));
+            let kind = match &r.category {
+                Some(c) => format!("{}: {c}", r.entity_type.label_prefix()),
+                None => r.entity_type.label_prefix().to_string(),
+            };
+            out.push_str(&format!("{head}{} ({kind}, {} Lần nhắc)\r\n", r.value, r.mentions));
+        }
+        out.into_bytes()
+    }
+}
+
+fn csv_cell(cell: &str) -> String {
+    if cell.contains([',', '"', '\n', '\r']) { format!("\"{}\"", cell.replace('"', "\"\"")) } else { cell.to_string() }
+}
+
+impl Case {
+    /// Bảng đối chiếu của Hồ sơ, cho Tài liệu tên `document`.
+    pub fn reference_table(&self, document: &str) -> ReferenceTable {
+        let rows = self
+            .entities()
+            .into_iter()
+            .map(|e| ReferenceRow {
+                label: e.label,
+                entity_type: e.entity_type,
+                category: e.category,
+                value: e.value,
+                kept: e.kept,
+                mentions: e.mentions.len(),
+            })
+            .collect();
+        ReferenceTable { document: document.to_string(), rows }
+    }
+}

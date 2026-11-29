@@ -21,6 +21,7 @@ import {
   defaultOutputPath,
   entityTypes as fetchEntityTypes,
   exportRedacted,
+  exportReferenceTable,
   exportTarget,
   onExportProgress,
   ocrEngines as fetchOcrEngines,
@@ -36,9 +37,11 @@ import {
   type OcrQueue,
   type PageInfo,
   type PersonRedaction,
+  type TableFormat,
 } from "./engine";
 import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
+import { loadTableWithExportAll, saveTableWithExportAll } from "./referenceTable";
 
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
@@ -93,6 +96,8 @@ export function App() {
   /** Mẫu xuất cho mọi lần xuất (Cài đặt). */
   const [exportChoice, setExportChoice] = useState<ExportChoice>(loadExportChoice);
   const exportLabel = exportChoiceLabel(exportChoice);
+  /** Bảng đối chiếu xuất kèm khi Xuất tất cả (Cài đặt); `null`: không kèm. */
+  const [tableWithExportAll, setTableWithExportAll] = useState<TableFormat | null>(loadTableWithExportAll);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setTabs = (update: (t: Tab[]) => Tab[]) => {
@@ -272,8 +277,11 @@ export function App() {
     const ready = all.filter((t) => ocrOfRef.current(t).state === "done");
     const skipped = all.filter((t) => ocrOfRef.current(t).state !== "done").map((t) => t.name);
     if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
-    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path)));
-    const clashes = targets.filter((x) => x.exists).map((x) => fileName(x.path));
+    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, tableWithExportAll)));
+    const clashes = targets
+      .flatMap((x) => [x, ...(x.table ? [x.table] : [])])
+      .filter((x) => x.exists)
+      .map((x) => fileName(x.path));
     if (clashes.length > 0) {
       const go = await ask(`Thư mục đã có ${clashes.length} file trùng tên (${clashes.join(", ")}). Ghi đè?`, {
         title: "Xuất tất cả",
@@ -283,6 +291,7 @@ export function App() {
     }
     setExportingAll(true);
     const done: string[] = [];
+    let tables = 0;
     const failed: string[] = [];
     try {
       for (const [i, t] of ready.entries()) {
@@ -298,6 +307,16 @@ export function App() {
           done.push(output);
         } catch (e) {
           failed.push(`${t.name}: ${e}`);
+          continue;
+        }
+        const table = targets[i].table;
+        if (table) {
+          try {
+            await exportReferenceTable(t.doc, table.path);
+            tables++;
+          } catch (e) {
+            failed.push(`${t.name} (Bảng đối chiếu): ${e}`);
+          }
         }
       }
     } finally {
@@ -306,6 +325,7 @@ export function App() {
     setNotice(
       [
         `Đã xuất ${done.length} Bản đã che vào ${dir}.`,
+        tables > 0 ? `Kèm ${tables} Bảng đối chiếu (chứa Giá trị gốc, cần giữ kín).` : "",
         skipped.length > 0 ? `Bỏ qua (OCR chưa xong hoặc thất bại): ${skipped.join(", ")}.` : "",
         failed.length > 0 ? `Lỗi: ${failed.join("; ")}.` : "",
       ]
@@ -384,6 +404,11 @@ export function App() {
           onExportChoiceChange={(choice) => {
             setExportChoice(choice);
             saveExportChoice(choice);
+          }}
+          tableWithExportAll={tableWithExportAll}
+          onTableWithExportAllChange={(format) => {
+            setTableWithExportAll(format);
+            saveTableWithExportAll(format);
           }}
           ocrEngines={ocrEngineList}
           ocrEngine={effectiveOcrEngine}

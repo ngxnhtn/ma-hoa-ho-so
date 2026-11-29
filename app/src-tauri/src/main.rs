@@ -15,8 +15,8 @@ use queue::OcrQueue;
 use engine::{
     AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, ExportOptions, GroundTruth, LabeledRegion, ManualRegion,
     Mention, MentionRef,
-    OcrEngine, PageInfo, PersonRedaction, QueryKind, Review, ReviewState, SearchOptions, SearchResult, Target,
-    Tesseract,
+    OcrEngine, PageInfo, PersonRedaction, QueryKind, Review, ReviewState, SearchOptions, SearchResult, TableFormat,
+    Target, Tesseract,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, ipc::Response};
@@ -677,19 +677,49 @@ fn default_output_path(input: PathBuf) -> PathBuf {
     engine::redacted_output_path(&input)
 }
 
-/// Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`.
+/// Một file sẽ ghi khi "Xuất tất cả".
 #[derive(Serialize)]
-struct ExportTarget {
+struct TargetFile {
     path: PathBuf,
     /// Đã có file trùng tên: hỏi trước khi ghi đè.
     exists: bool,
 }
 
+/// Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`, cùng Bảng đối chiếu
+/// định dạng `table` khi Cài đặt bật xuất kèm.
+#[derive(Serialize)]
+struct ExportTarget {
+    #[serde(flatten)]
+    pdf: TargetFile,
+    table: Option<TargetFile>,
+}
+
 #[tauri::command]
-fn export_target(dir: PathBuf, input: PathBuf) -> ExportTarget {
-    let name = engine::redacted_output_path(&input).file_name().map(PathBuf::from).unwrap_or_default();
-    let path = dir.join(name);
-    ExportTarget { exists: path.exists(), path }
+fn export_target(dir: PathBuf, input: PathBuf, table: Option<TableFormat>) -> ExportTarget {
+    let in_dir = |path: PathBuf| {
+        let path = dir.join(path.file_name().map(PathBuf::from).unwrap_or_default());
+        TargetFile { exists: path.exists(), path }
+    };
+    ExportTarget {
+        pdf: in_dir(engine::redacted_output_path(&input)),
+        table: table.map(|format| in_dir(engine::reference_table_path(&input, format))),
+    }
+}
+
+/// Bảng đối chiếu mặc định khi xuất từ menu: `<tên gốc>_doi-chieu.xlsx` cạnh Tài liệu.
+#[tauri::command]
+fn default_reference_table_path(input: PathBuf) -> PathBuf {
+    engine::reference_table_path(&input, TableFormat::Xlsx)
+}
+
+/// Xuất Bảng đối chiếu của Tài liệu `doc` ra `output`; định dạng theo đuôi file.
+#[tauri::command]
+fn export_reference_table(doc: DocId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
+    let format = TableFormat::from_path(&output)
+        .ok_or_else(|| "Bảng đối chiếu phải là file .xlsx, .csv hoặc .txt".to_string())?;
+    let tab = tab(&session, doc)?;
+    let table = with_case(&session, doc, |c| c.reference_table(&document_name(&tab.path)))?;
+    std::fs::write(output, table.encode(format).map_err(to_message)?).map_err(to_message)
 }
 
 /// Xuất Bản đã che: Vùng che vẽ tay cộng các Thực thể, ảnh trang ghi theo
@@ -806,7 +836,9 @@ fn main() {
             open_ground_truth,
             default_output_path,
             export_target,
-            export_redacted
+            export_redacted,
+            default_reference_table_path,
+            export_reference_table
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được ứng dụng");

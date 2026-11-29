@@ -334,8 +334,15 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
     case "default_ground_truth_path":
       return "/Users/luatsu/Tai-lieu/ban-an.truth.json";
-    case "export_target":
-      return { path: `${args.dir}/ban-an_da-che.pdf`, exists: false };
+    case "export_target": {
+      const ext = { Xlsx: "xlsx", Csv: "csv", Txt: "txt" }[args.table as string];
+      const table = ext ? { path: `${args.dir}/ban-an_doi-chieu.${ext}`, exists: false } : null;
+      return { path: `${args.dir}/ban-an_da-che.pdf`, exists: false, table };
+    }
+    case "default_reference_table_path":
+      return "/Users/luatsu/Tai-lieu/ban-an_doi-chieu.xlsx";
+    case "export_reference_table":
+      return null;
     case "save_ground_truth":
       return null;
     case "export_redacted":

@@ -16,6 +16,7 @@ mod label;
 mod ocr;
 mod output;
 mod plan;
+mod reference_table;
 mod review;
 mod search;
 mod suggest;
@@ -30,6 +31,7 @@ pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use output::{ColorMode, ExportOptions};
 pub use plan::{LabeledRegion, RedactionPlan};
+pub use reference_table::{ReferenceRow, ReferenceTable, TableFormat, reference_table_path};
 pub use review::{ManualRegion, Review, ReviewState};
 pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
@@ -46,6 +48,8 @@ pub enum Error {
     PageOutOfRange { page: usize, pages: usize },
     #[error("không nén được ảnh trang: {0}")]
     Image(#[from] image::ImageError),
+    #[error("không ghi được file Excel: {0}")]
+    Xlsx(#[from] rust_xlsxwriter::XlsxError),
     #[error("không có Thực thể {0:?}")]
     UnknownEntity(EntityId),
     #[error("Lần nhắc không khớp với văn bản OCR của Tài liệu")]

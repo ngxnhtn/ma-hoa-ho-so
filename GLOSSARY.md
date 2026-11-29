@@ -77,6 +77,10 @@ _Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
 Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắng 1-bit), độ phân giải tối đa (không bao giờ nét hơn bản scan) và chất lượng JPEG. Có sẵn Giữ nguyên (mặc định: màu, độ phân giải gốc), Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng, 300dpi), hoặc Tuỳ chỉnh. Chọn trong Cài đặt, áp cho mọi lần xuất. Vùng che tô đặc ở mọi Mẫu xuất.
 _Avoid_: nén mạnh, chế độ nén
 
+**Bảng đối chiếu** (`ReferenceTable`):
+Danh sách Nhãn và Giá trị gốc của mọi Thực thể trong một Hồ sơ (cả Thực thể Giữ lại, không có Nhãn), để người dùng tra một Nhãn trên Bản đã che là ai. Xuất riêng ra file XLSX, CSV hoặc TXT; không bao giờ nằm trong Bản đã che. Chứa Giá trị gốc dạng chữ, phải giữ kín như hồ sơ gốc.
+_Avoid_: bảng mã, khoá giải mã, bảng tra
+
 **Giá trị gốc** (`value`):
 Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên đầy đủ. Được ghi trong Dữ liệu chuẩn, không bao giờ xuất hiện trong Bản đã che.
 _Avoid_: giá trị thật, tên thật

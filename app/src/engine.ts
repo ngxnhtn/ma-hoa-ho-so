@@ -265,9 +265,28 @@ export interface ExportOptions {
 export const exportRedacted = (doc: DocId, output: string, options: ExportOptions) =>
   invoke<void>("export_redacted", { doc, output, options });
 
-/** Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`; `exists`: đã có file trùng tên. */
-export const exportTarget = (dir: string, input: string) =>
-  invoke<{ path: string; exists: boolean }>("export_target", { dir, input });
+/** Một file sẽ ghi khi "Xuất tất cả"; `exists`: đã có file trùng tên. */
+export interface TargetFile {
+  path: string;
+  exists: boolean;
+}
+
+/**
+ * Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`, cùng Bảng đối chiếu
+ * định dạng `table` (khi Cài đặt bật xuất kèm).
+ */
+export const exportTarget = (dir: string, input: string, table: TableFormat | null) =>
+  invoke<TargetFile & { table: TargetFile | null }>("export_target", { dir, input, table });
+
+/** Định dạng file của Bảng đối chiếu. */
+export type TableFormat = "Xlsx" | "Csv" | "Txt";
+
+/** Bảng đối chiếu mặc định: `<tên gốc>_doi-chieu.xlsx` cạnh Tài liệu. */
+export const defaultReferenceTablePath = (input: string) => invoke<string>("default_reference_table_path", { input });
+
+/** Xuất Bảng đối chiếu của Tài liệu `doc` (chứa Giá trị gốc); định dạng theo đuôi file. */
+export const exportReferenceTable = (doc: DocId, output: string) =>
+  invoke<void>("export_reference_table", { doc, output });
 
 export interface ExportProgress {
   doc: DocId;

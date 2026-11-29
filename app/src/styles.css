@@ -927,6 +927,11 @@ input[type="radio"] {
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
+.menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
 .menu-label {
   padding: 6px 10px 4px;
   font-size: var(--text-xs);
