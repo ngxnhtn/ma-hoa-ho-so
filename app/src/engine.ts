@@ -273,16 +273,17 @@ export interface TargetFile {
 
 /**
  * Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`, cùng Bảng đối chiếu
- * định dạng `table` (khi Cài đặt bật xuất kèm).
+ * định dạng `tableFormat` (khi Cài đặt bật xuất kèm).
  */
-export const exportTarget = (dir: string, input: string, table: TableFormat | null) =>
-  invoke<TargetFile & { table: TargetFile | null }>("export_target", { dir, input, table });
+export const exportTarget = (dir: string, input: string, tableFormat: TableFormat | null) =>
+  invoke<TargetFile & { table: TargetFile | null }>("export_target", { dir, input, tableFormat });
 
 /** Định dạng file của Bảng đối chiếu. */
 export type TableFormat = "Xlsx" | "Csv" | "Txt";
 
-/** Bảng đối chiếu mặc định: `<tên gốc>_doi-chieu.xlsx` cạnh Tài liệu. */
-export const defaultReferenceTablePath = (input: string) => invoke<string>("default_reference_table_path", { input });
+/** Bảng đối chiếu mặc định: `<tên gốc>_doi-chieu.<đuôi>` cạnh Tài liệu. */
+export const defaultReferenceTablePath = (input: string, format: TableFormat) =>
+  invoke<string>("default_reference_table_path", { input, format });
 
 /** Xuất Bảng đối chiếu của Tài liệu `doc` (chứa Giá trị gốc); định dạng theo đuôi file. */
 export const exportReferenceTable = (doc: DocId, output: string) =>

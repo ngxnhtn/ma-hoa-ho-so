@@ -24,7 +24,7 @@ import {
   usesJpeg,
 } from "./exportPresets";
 import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
-import { TABLE_WITH_EXPORT_ALL } from "./referenceTable";
+import { TABLE_FORMATS } from "./referenceTable";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
@@ -79,8 +79,8 @@ interface Props {
   exportChoice: ExportChoice;
   onExportChoiceChange(choice: ExportChoice): void;
   /** Định dạng Bảng đối chiếu xuất kèm khi Xuất tất cả; `null`: không kèm. */
-  tableWithExportAll: TableFormat | null;
-  onTableWithExportAllChange(format: TableFormat | null): void;
+  exportAllTableFormat: TableFormat | null;
+  onExportAllTableFormatChange(format: TableFormat | null): void;
   /** Các engine OCR của máy này; chỉ một engine thì không hiện lựa chọn. */
   ocrEngines: OcrEngineInfo[];
   /** Engine đang dùng (đã tính trường hợp engine đã chọn không dùng được). */
@@ -266,20 +266,29 @@ export function SettingsDialog(p: Props) {
         <section className="dialog-section">
           <h3>Xuất tất cả kèm Bảng đối chiếu</h3>
           <p className="hint" style={{ marginBottom: 10 }}>
-            Ghi thêm Bảng đối chiếu (Nhãn và Giá trị gốc) cạnh mỗi Bản đã che. File này chứa thông tin thật: chỉ bật khi
+            Ghi thêm Bảng đối chiếu (Nhãn và Giá trị gốc) cạnh mỗi Bản đã che. File này chứa Giá trị gốc: chỉ bật khi
             cần, và giữ kín như hồ sơ gốc. Xuất bảng của một Tài liệu thì dùng menu ⋯.
           </p>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-            {TABLE_WITH_EXPORT_ALL.map((o) => (
-              <label key={o.id ?? "khong"} className="check">
+            <label className="check">
+              <input
+                type="radio"
+                name="bang-doi-chieu"
+                checked={p.exportAllTableFormat === null}
+                onChange={() => p.onExportAllTableFormatChange(null)}
+              />
+              Không
+              <span className="badge">Mặc định</span>
+            </label>
+            {TABLE_FORMATS.map((f) => (
+              <label key={f.id} className="check" title={f.hint}>
                 <input
                   type="radio"
                   name="bang-doi-chieu"
-                  checked={p.tableWithExportAll === o.id}
-                  onChange={() => p.onTableWithExportAllChange(o.id)}
+                  checked={p.exportAllTableFormat === f.id}
+                  onChange={() => p.onExportAllTableFormatChange(f.id)}
                 />
-                {o.name}
-                {o.id === null && <span className="badge">Mặc định</span>}
+                {f.name}
               </label>
             ))}
           </div>

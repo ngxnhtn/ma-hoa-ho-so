@@ -1,28 +1,32 @@
-// Mục "Xuất bảng đối chiếu…" trong menu ⋯ của thanh công cụ: Nhãn và Giá trị gốc
-// của mọi Thực thể ra XLSX, CSV hay TXT (theo đuôi file chọn trong hộp lưu).
+// Các mục "Bảng đối chiếu" trong menu ⋯ của thanh công cụ: Nhãn và Giá trị gốc của
+// mọi Thực thể ra Excel, CSV hay TXT. Mỗi định dạng một mục, để chọn rõ trên mọi
+// hệ điều hành (hộp lưu của macOS không có chỗ chọn loại file).
 import { save } from "@tauri-apps/plugin-dialog";
-import { Table } from "lucide-react";
-import { defaultReferenceTablePath, exportReferenceTable, type DocId } from "./engine";
-import { TABLE_FILTERS } from "./referenceTable";
+import { FileSpreadsheet, FileText, Table } from "lucide-react";
+import { defaultReferenceTablePath, exportReferenceTable, type DocId, type TableFormat } from "./engine";
+import { TABLE_FORMATS } from "./referenceTable";
 
 interface Props {
   doc: DocId;
   documentPath: string;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
-  /** Đóng menu chứa mục này. */
+  /** Đóng menu chứa các mục này. */
   close(): void;
   /** Báo kết quả (thanh trạng thái). */
   onMessage(message: string): void;
 }
 
-export function ReferenceTableMenuItem(p: Props) {
-  async function onExport() {
+const ICONS = { Xlsx: FileSpreadsheet, Csv: Table, Txt: FileText };
+
+export function ReferenceTableMenuItems(p: Props) {
+  async function onExport(format: TableFormat) {
     p.close();
+    const f = TABLE_FORMATS.find((x) => x.id === format)!;
     const output = await save({
-      title: "Xuất Bảng đối chiếu",
-      defaultPath: await defaultReferenceTablePath(p.documentPath),
-      filters: TABLE_FILTERS,
+      title: `Xuất Bảng đối chiếu ra ${f.name}`,
+      defaultPath: await defaultReferenceTablePath(p.documentPath, format),
+      filters: [{ name: f.name, extensions: [f.extension] }],
     });
     if (!output) return;
     try {
@@ -34,15 +38,24 @@ export function ReferenceTableMenuItem(p: Props) {
   }
 
   return (
-    <button
-      className="menu-item"
-      role="menuitem"
-      onClick={() => void onExport()}
-      disabled={!p.caseReady}
-      title="Nhãn và Giá trị gốc của mọi Thực thể, ra Excel, CSV hay TXT. File chứa thông tin thật: giữ kín."
-    >
-      <Table size={16} />
-      Xuất bảng đối chiếu…
-    </button>
+    <>
+      <div className="menu-label">Bảng đối chiếu</div>
+      {TABLE_FORMATS.map((f) => {
+        const Icon = ICONS[f.id];
+        return (
+          <button
+            key={f.id}
+            className="menu-item"
+            role="menuitem"
+            onClick={() => void onExport(f.id)}
+            disabled={!p.caseReady}
+            title={`Nhãn và Giá trị gốc của mọi Thực thể (giữ kín). ${f.hint}`}
+          >
+            <Icon size={16} />
+            Xuất Bảng đối chiếu ra {f.name}…
+          </button>
+        );
+      })}
+    </>
   );
 }

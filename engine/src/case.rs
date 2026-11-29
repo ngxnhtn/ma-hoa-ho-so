@@ -14,6 +14,7 @@ mod review;
 pub use given_name::PersonRedaction;
 
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
+use crate::reference_table::ReferenceTable;
 use crate::search::{mention_from_spans, similarity_rank};
 use crate::jurisdiction;
 use crate::{
@@ -257,6 +258,12 @@ impl Case {
     }
 
     /// Dữ liệu chuẩn của Hồ sơ: các Thực thể cần che (trừ Giữ lại) theo thứ tự Nhãn.
+    /// Bảng đối chiếu của Hồ sơ, cho Tài liệu tên `document`: mọi Thực thể, theo
+    /// thứ tự danh sách Thực thể.
+    pub fn reference_table(&self, document: &str) -> ReferenceTable {
+        ReferenceTable { document: document.to_string(), rows: self.entities().into_iter().map(Into::into).collect() }
+    }
+
     pub fn ground_truth(&self, document: &str) -> GroundTruth {
         GroundTruth {
             document: document.to_string(),

@@ -14,6 +14,7 @@ import type {
   WordView,
 } from "../engine";
 import { DEFAULT_PERSON_REDACTION } from "../personRedaction";
+import { TABLE_FORMATS } from "../referenceTable";
 
 const PAGE: PageInfo = { width_pt: 595, height_pt: 842, native_dpi: 300 };
 const FONT_PT = 11;
@@ -335,12 +336,12 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "default_ground_truth_path":
       return "/Users/luatsu/Tai-lieu/ban-an.truth.json";
     case "export_target": {
-      const ext = { Xlsx: "xlsx", Csv: "csv", Txt: "txt" }[args.table as string];
-      const table = ext ? { path: `${args.dir}/ban-an_doi-chieu.${ext}`, exists: false } : null;
+      const format = TABLE_FORMATS.find((f) => f.id === args.tableFormat);
+      const table = format ? { path: `${args.dir}/ban-an_doi-chieu.${format.extension}`, exists: false } : null;
       return { path: `${args.dir}/ban-an_da-che.pdf`, exists: false, table };
     }
     case "default_reference_table_path":
-      return "/Users/luatsu/Tai-lieu/ban-an_doi-chieu.xlsx";
+      return `/Users/luatsu/Tai-lieu/ban-an_doi-chieu.${TABLE_FORMATS.find((f) => f.id === args.format)?.extension}`;
     case "export_reference_table":
       return null;
     case "save_ground_truth":

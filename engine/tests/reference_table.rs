@@ -68,6 +68,21 @@ fn csv_starts_with_a_utf8_bom_for_excel_and_quotes_values_with_commas_or_quotes(
 }
 
 #[test]
+fn csv_cells_that_excel_would_run_as_formulas_are_kept_as_text() {
+    // Chữ OCR là dữ liệu từ bên ngoài: không để Excel chạy nó như công thức.
+    let mut table = case().reference_table("ban-an.pdf");
+    table.rows[0].value = "=HYPERLINK(\"http://x\")".into();
+    table.rows[1].value = "-Hà Nội".into();
+    table.rows[2].value = "@SUM(A1)".into();
+
+    let text = String::from_utf8(table.to_csv()).unwrap();
+
+    assert!(text.contains(",\"'=HYPERLINK(\"\"http://x\"\")\","), "{text}");
+    assert!(text.contains(",'-Hà Nội,"), "{text}");
+    assert!(text.contains(",'@SUM(A1),"), "{text}");
+}
+
+#[test]
 fn xlsx_reads_back_with_the_vietnamese_text_intact_and_counts_as_numbers() {
     use calamine::{Data, Reader, Xlsx};
     let bytes = case().reference_table("ban-an.pdf").to_xlsx().unwrap();
@@ -107,24 +122,35 @@ fn the_format_comes_from_the_file_extension_and_the_default_name_sits_beside_the
 
 #[test]
 fn the_redacted_output_of_the_same_case_leaks_none_of_the_redacted_values_in_the_table() {
+    use engine::PersonRedaction;
     let engine = engine();
     let (pdf, text) = text_pdf_with_text(&[&["Bị cáo Nguyễn Văn An trú tại thôn Đông xã Phúc Hòa", "Thẩm phán Lê Minh Công"]]);
-    let mut case = Case::new(text);
-    add_entity(&mut case, "Nguyễn Văn An", Person);
-    add_entity(&mut case, "thôn Đông xã Phúc Hòa", Address);
-    let judge = add_entity(&mut case, "Lê Minh Công", Person);
-    case.set_kept(judge, true).unwrap();
+    // Cả hai cách che Người; mặc định của app là Che Tên gọi (họ, tên đệm cố ý để lại).
+    for style in [PersonRedaction::FullName, PersonRedaction::GivenName] {
+        let mut case = Case::new(text.clone());
+        case.set_person_redaction(style);
+        add_entity(&mut case, "Nguyễn Văn An", Person);
+        add_entity(&mut case, "thôn Đông xã Phúc Hòa", Address);
+        let judge = add_entity(&mut case, "Lê Minh Công", Person);
+        case.set_kept(judge, true).unwrap();
 
-    let table = case.reference_table("ban-an.pdf");
-    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
+        let table = case.reference_table("ban-an.pdf");
+        let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
 
-    let copied = engine.page_text(&load(&engine, &out), 0).unwrap();
-    for row in table.rows.iter().filter(|r| !r.kept) {
-        for word in row.value.split_whitespace().filter(|w| w.chars().next().is_some_and(char::is_uppercase)) {
-            assert!(!copied.contains(word), "lộ {word:?} của {:?} trong {copied:?}", row.label);
+        let copied = engine.page_text(&load(&engine, &out), 0).unwrap();
+        let redacted: Vec<_> = table.rows.iter().filter(|r| !r.kept).collect();
+        assert_eq!(redacted.len(), 2, "{style:?}");
+        for row in redacted {
+            assert!(!copied.contains(&row.value), "{style:?}: lộ {:?} trong {copied:?}", row.value);
         }
+        // Tên gọi luôn bị che; Che cả họ tên thì cả họ, tên đệm cũng vậy.
+        let hidden: &[&str] =
+            if style == PersonRedaction::FullName { &["Nguyễn", "Văn", "An", "Đông", "Phúc", "Hòa"] } else { &["An", "Đông", "Phúc", "Hòa"] };
+        for word in hidden {
+            assert!(!copied.split_whitespace().any(|w| w == *word), "{style:?}: lộ {word:?} trong {copied:?}");
+        }
+        assert!(copied.contains("Lê Minh Công"), "Giữ lại thì vẫn đọc được: {copied:?}");
     }
-    assert!(copied.contains("Lê Minh Công"), "Giữ lại thì vẫn đọc được: {copied:?}");
 }
 
 #[test]

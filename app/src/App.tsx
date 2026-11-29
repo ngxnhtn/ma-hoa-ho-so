@@ -41,7 +41,7 @@ import {
 } from "./engine";
 import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
-import { loadTableWithExportAll, saveTableWithExportAll } from "./referenceTable";
+import { loadExportAllTableFormat, saveExportAllTableFormat } from "./referenceTable";
 
 const SUGGEST_KEY = "tu-de-xuat-khi-mo";
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
@@ -97,7 +97,7 @@ export function App() {
   const [exportChoice, setExportChoice] = useState<ExportChoice>(loadExportChoice);
   const exportLabel = exportChoiceLabel(exportChoice);
   /** Bảng đối chiếu xuất kèm khi Xuất tất cả (Cài đặt); `null`: không kèm. */
-  const [tableWithExportAll, setTableWithExportAll] = useState<TableFormat | null>(loadTableWithExportAll);
+  const [exportAllTableFormat, setExportAllTableFormat] = useState<TableFormat | null>(loadExportAllTableFormat);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setTabs = (update: (t: Tab[]) => Tab[]) => {
@@ -277,7 +277,7 @@ export function App() {
     const ready = all.filter((t) => ocrOfRef.current(t).state === "done");
     const skipped = all.filter((t) => ocrOfRef.current(t).state !== "done").map((t) => t.name);
     if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
-    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, tableWithExportAll)));
+    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, exportAllTableFormat)));
     const clashes = targets
       .flatMap((x) => [x, ...(x.table ? [x.table] : [])])
       .filter((x) => x.exists)
@@ -405,10 +405,10 @@ export function App() {
             setExportChoice(choice);
             saveExportChoice(choice);
           }}
-          tableWithExportAll={tableWithExportAll}
-          onTableWithExportAllChange={(format) => {
-            setTableWithExportAll(format);
-            saveTableWithExportAll(format);
+          exportAllTableFormat={exportAllTableFormat}
+          onExportAllTableFormatChange={(format) => {
+            setExportAllTableFormat(format);
+            saveExportAllTableFormat(format);
           }}
           ocrEngines={ocrEngineList}
           ocrEngine={effectiveOcrEngine}

@@ -25,7 +25,7 @@ import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems } from "./GroundTruthMenu";
-import { ReferenceTableMenuItem } from "./ReferenceTableMenu";
+import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { PERSON_REDACTIONS } from "./personRedaction";
@@ -536,7 +536,7 @@ function DocumentViewImpl(p: Props) {
         <Menu trigger={<Ellipsis size={18} />} label="Thêm thao tác">
           {(close) => (
             <>
-              <ReferenceTableMenuItem
+              <ReferenceTableMenuItems
                 doc={doc}
                 documentPath={p.path}
                 caseReady={ocrDone}

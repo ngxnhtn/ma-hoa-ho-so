@@ -686,7 +686,7 @@ struct TargetFile {
 }
 
 /// Bản đã che của `input` khi "Xuất tất cả" vào thư mục `dir`, cùng Bảng đối chiếu
-/// định dạng `table` khi Cài đặt bật xuất kèm.
+/// định dạng `table_format` khi Cài đặt bật xuất kèm.
 #[derive(Serialize)]
 struct ExportTarget {
     #[serde(flatten)]
@@ -695,28 +695,30 @@ struct ExportTarget {
 }
 
 #[tauri::command]
-fn export_target(dir: PathBuf, input: PathBuf, table: Option<TableFormat>) -> ExportTarget {
+fn export_target(dir: PathBuf, input: PathBuf, table_format: Option<TableFormat>) -> ExportTarget {
     let in_dir = |path: PathBuf| {
         let path = dir.join(path.file_name().map(PathBuf::from).unwrap_or_default());
         TargetFile { exists: path.exists(), path }
     };
     ExportTarget {
         pdf: in_dir(engine::redacted_output_path(&input)),
-        table: table.map(|format| in_dir(engine::reference_table_path(&input, format))),
+        table: table_format.map(|format| in_dir(engine::reference_table_path(&input, format))),
     }
 }
 
-/// Bảng đối chiếu mặc định khi xuất từ menu: `<tên gốc>_doi-chieu.xlsx` cạnh Tài liệu.
+/// Bảng đối chiếu mặc định khi xuất từ menu: `<tên gốc>_doi-chieu.<đuôi>` cạnh Tài liệu.
 #[tauri::command]
-fn default_reference_table_path(input: PathBuf) -> PathBuf {
-    engine::reference_table_path(&input, TableFormat::Xlsx)
+fn default_reference_table_path(input: PathBuf, format: TableFormat) -> PathBuf {
+    engine::reference_table_path(&input, format)
 }
 
 /// Xuất Bảng đối chiếu của Tài liệu `doc` ra `output`; định dạng theo đuôi file.
 #[tauri::command]
 fn export_reference_table(doc: DocId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
-    let format = TableFormat::from_path(&output)
-        .ok_or_else(|| "Bảng đối chiếu phải là file .xlsx, .csv hoặc .txt".to_string())?;
+    let format = TableFormat::from_path(&output).ok_or_else(|| {
+        let names: Vec<String> = TableFormat::ALL.iter().map(|f| format!(".{}", f.extension())).collect();
+        format!("Bảng đối chiếu phải là file {}", names.join(", "))
+    })?;
     let tab = tab(&session, doc)?;
     let table = with_case(&session, doc, |c| c.reference_table(&document_name(&tab.path)))?;
     std::fs::write(output, table.encode(format).map_err(to_message)?).map_err(to_message)

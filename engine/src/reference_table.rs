@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Case, EntityType, Result, document_sibling};
+use crate::{EntityType, LabeledEntity, Result, document_sibling};
 
 /// Định dạng file của Bảng đối chiếu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -15,14 +15,12 @@ pub enum TableFormat {
 }
 
 impl TableFormat {
+    pub const ALL: [TableFormat; 3] = [Self::Xlsx, Self::Csv, Self::Txt];
+
     /// Định dạng theo đuôi file ("bang.XLSX"); `None` khi đuôi khác.
     pub fn from_path(path: &Path) -> Option<Self> {
-        match path.extension()?.to_string_lossy().to_lowercase().as_str() {
-            "xlsx" => Some(Self::Xlsx),
-            "csv" => Some(Self::Csv),
-            "txt" => Some(Self::Txt),
-            _ => None,
-        }
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        Self::ALL.into_iter().find(|f| f.extension() == ext)
     }
 
     pub fn extension(self) -> &'static str {
@@ -64,19 +62,32 @@ pub struct ReferenceRow {
     pub mentions: usize,
 }
 
-/// Tên các cột, theo thứ tự.
-const COLUMNS: [&str; 6] = ["Nhãn", "Loại", "Tên loại", "Giá trị gốc", "Giữ lại", "Số Lần nhắc"];
+impl From<LabeledEntity> for ReferenceRow {
+    fn from(e: LabeledEntity) -> Self {
+        Self {
+            label: e.label,
+            entity_type: e.entity_type,
+            category: e.category,
+            value: e.value,
+            kept: e.kept,
+            mentions: e.mentions.len(),
+        }
+    }
+}
+
+/// Các cột chữ, theo thứ tự; cột cuối là [`MENTIONS_COLUMN`] (số).
+const TEXT_COLUMNS: [&str; 5] = ["Nhãn", "Loại", "Tên loại", "Giá trị gốc", "Giữ lại"];
+const MENTIONS_COLUMN: &str = "Số Lần nhắc";
 
 impl ReferenceRow {
-    /// Các ô của dòng, theo [`COLUMNS`].
-    fn cells(&self) -> [String; 6] {
+    /// Các ô chữ của dòng, theo [`TEXT_COLUMNS`].
+    fn text_cells(&self) -> [String; 5] {
         [
             self.label.clone().unwrap_or_default(),
             self.entity_type.label_prefix().to_string(),
             self.category.clone().unwrap_or_default(),
             self.value.clone(),
             if self.kept { "Có".into() } else { String::new() },
-            self.mentions.to_string(),
         ]
     }
 }
@@ -94,12 +105,14 @@ impl ReferenceTable {
     /// CSV có BOM UTF-8 (Excel mới đọc đúng tiếng Việt), xuống dòng CRLF, ô có
     /// dấu phẩy, ngoặc kép hay xuống dòng thì nằm trong ngoặc kép.
     pub fn to_csv(&self) -> Vec<u8> {
-        let line = |cells: &[String]| cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(",");
+        let line = |text: [String; 5], mentions: String| {
+            text.iter().map(|c| csv_cell(c)).chain([csv_cell(&mentions)]).collect::<Vec<_>>().join(",")
+        };
         let mut out = String::from("\u{feff}");
-        out.push_str(&line(&COLUMNS.map(String::from)));
+        out.push_str(&line(TEXT_COLUMNS.map(String::from), MENTIONS_COLUMN.to_string()));
         for row in &self.rows {
             out.push_str("\r\n");
-            out.push_str(&line(&row.cells()));
+            out.push_str(&line(row.text_cells(), row.mentions.to_string()));
         }
         out.push_str("\r\n");
         out.into_bytes()
@@ -112,18 +125,20 @@ impl ReferenceTable {
         let mut book = Workbook::new();
         let sheet = book.add_worksheet().set_name("Bảng đối chiếu")?;
         let bold = Format::new().set_bold();
-        for (c, name) in COLUMNS.iter().enumerate() {
+        let mentions_col = TEXT_COLUMNS.len() as u16;
+        for (c, name) in TEXT_COLUMNS.iter().enumerate() {
             sheet.write_string_with_format(0, c as u16, *name, &bold)?;
         }
+        sheet.write_string_with_format(0, mentions_col, MENTIONS_COLUMN, &bold)?;
         for (r, row) in self.rows.iter().enumerate() {
             let r = r as u32 + 1;
-            let cells = row.cells();
-            for (c, cell) in cells.iter().enumerate().take(COLUMNS.len() - 1) {
+            for (c, cell) in row.text_cells().iter().enumerate() {
+                // Ghi kiểu chữ: chữ OCR mở đầu bằng "=" không thành công thức.
                 if !cell.is_empty() {
                     sheet.write_string(r, c as u16, cell)?;
                 }
             }
-            sheet.write_number(r, COLUMNS.len() as u16 - 1, row.mentions as f64)?;
+            sheet.write_number(r, mentions_col, row.mentions as f64)?;
         }
         sheet.set_freeze_panes(1, 0)?;
         sheet.autofit();
@@ -147,25 +162,9 @@ impl ReferenceTable {
     }
 }
 
+/// Một ô CSV. Chữ OCR là dữ liệu từ bên ngoài: ô mở đầu bằng ký tự công thức
+/// ("=HYPERLINK(…)", "+", "-", "@", tab, CR) thêm dấu "'" để Excel coi là chữ.
 fn csv_cell(cell: &str) -> String {
-    if cell.contains([',', '"', '\n', '\r']) { format!("\"{}\"", cell.replace('"', "\"\"")) } else { cell.to_string() }
-}
-
-impl Case {
-    /// Bảng đối chiếu của Hồ sơ, cho Tài liệu tên `document`.
-    pub fn reference_table(&self, document: &str) -> ReferenceTable {
-        let rows = self
-            .entities()
-            .into_iter()
-            .map(|e| ReferenceRow {
-                label: e.label,
-                entity_type: e.entity_type,
-                category: e.category,
-                value: e.value,
-                kept: e.kept,
-                mentions: e.mentions.len(),
-            })
-            .collect();
-        ReferenceTable { document: document.to_string(), rows }
-    }
+    let cell = if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{cell}") } else { cell.to_string() };
+    if cell.contains([',', '"', '\n', '\r']) { format!("\"{}\"", cell.replace('"', "\"\"")) } else { cell }
 }
