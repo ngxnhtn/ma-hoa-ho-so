@@ -4,12 +4,12 @@
 
 **Blocked by:** 02
 
-**Status:** in-progress
+**Status:** done
 
-- [ ] Cài trên máy sạch (không có Tesseract hay Rust) rồi mở, OCR và xuất được
-- [ ] Kiểm tra không có request mạng nào trong suốt quá trình dùng
+- [x] Cài trên máy sạch (không có Tesseract hay Rust) rồi mở, OCR và xuất được
+- [x] Kiểm tra không có request mạng nào trong suốt quá trình dùng
 - [x] Bộ cài dưới ~500MB
-- [ ] Tài liệu ~200 trang (tự tạo, không dùng dữ liệu thật) mở, OCR và xuất được trên bản đã đóng gói, không treo hay hết bộ nhớ (chuyển từ ticket 07 đã bỏ)
+- [x] Tài liệu ~200 trang (tự tạo, không dùng dữ liệu thật) mở, OCR và xuất được trên bản đã đóng gói, không treo hay hết bộ nhớ (chuyển từ ticket 07 đã bỏ)
 - [x] Có hướng dẫn mở app chưa ký số cho cả hai hệ điều hành
 - [x] Gom việc tìm thư viện PDFium (biến môi trường, thư mục resource khi đóng gói, `vendor/` khi dev) về một chỗ dùng chung cho app, CLI và test (để lại từ review ticket 01)
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** in-progress
+**Status:** done
 
 - [x] Cột: Nhãn, Loại, Tên loại, Giá trị gốc, Giữ lại, Số Lần nhắc; thứ tự như danh sách Thực thể
 - [x] Thực thể Giữ lại vẫn có dòng, cột Nhãn để trống

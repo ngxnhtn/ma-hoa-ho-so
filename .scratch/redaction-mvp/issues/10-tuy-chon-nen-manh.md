@@ -4,7 +4,7 @@
 
 **Blocked by:** 09. Theo quyết định của người dùng, làm sau cùng; về kỹ thuật chỉ cần 01.
 
-**Status:** in-progress
+**Status:** done
 
 - [x] Có tuỳ chọn "nén mạnh" khi xuất trong app và cờ tương ứng trong `cli redact` (thành Mẫu xuất trong Cài đặt; `--color`, `--dpi`, `--quality`)
 - [x] Bản đã che nén mạnh nhẹ hơn rõ rệt so với bản màu trên 6 file mẫu; ghi lại số đo vào ticket

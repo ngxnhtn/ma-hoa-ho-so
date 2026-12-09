@@ -4,14 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** in-progress
+**Status:** done
 
 - [x] Mỗi Lần nhắc của Người: giữ những chữ đầu khớp với họ và tên đệm của Giá trị gốc (chịu lỗi OCR như khi tìm kiếm), che phần còn lại; không khớp được chữ nào thì che cả Lần nhắc. OCR tách Tên gọi ("Bá ch") thì che cả hai mảnh
 - [x] Nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (Ánh, Ân → `A`; Đức → `D`; Ước → `U`); nhiều Người trùng chữ cái thì đánh số theo thứ tự xuất hiện (`B1`, `B2`); Người Giữ lại hoặc có Nhãn tuỳ chỉnh không chiếm chữ cái
 - [x] Người có Nhãn tuỳ chỉnh luôn được Che cả họ tên
 - [x] Lớp chữ của Bản đã che đọc ra "Phạm Văn B"; kiểm tra Rò rỉ giữ nguyên (vẫn tìm Giá trị gốc đầy đủ và chữ của từng Lần nhắc), có test bảo đảm "Phạm Văn B" không bị nhận là gần giống "Phạm Văn Bách"
 - [x] Đổi cách che khi Duyệt Undo/Redo được; Cài đặt có cách che mặc định cho Hồ sơ mới mở
-- [ ] Test ở engine (Vùng che, Nhãn, lớp chữ, Rò rỉ); phần giao diện kiểm tra tay
+- [x] Test ở engine (Vùng che, Nhãn, lớp chữ, Rò rỉ); phần giao diện kiểm tra tay
 
 ## Comments
 
