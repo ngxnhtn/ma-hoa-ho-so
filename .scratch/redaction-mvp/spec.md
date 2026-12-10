@@ -17,11 +17,11 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - OCR: Tesseract `vie` (best) mặc định, đóng gói sẵn; Apple Vision là tuỳ chọn trên macOS. Engine OCR thay được qua một interface. Đã so hai engine trên `pdfs/` (`docs/research/so-sanh-tesseract-va-apple-vision.md`): giữ Tesseract mặc định.
 
 ## Nhận diện Thực thể
-- Nhãn che (xem `GLOSSARY.md`), theo thứ tự: `Tên người` (Tên nhãn `Người #1`), `Địa chỉ`, `Số văn bản`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam, tài khoản, biển số, điện thoại, email, số khung, số máy, IMEI), `Khu vực`, `Tổ chức`, `Con dấu, chữ ký` (chỉ Vùng che vẽ tay), `Khác` (Nhãn che tự đặt). Ngày sinh mặc định không che (ticket 21).
+- Nhãn che (xem `GLOSSARY.md`), theo thứ tự: `Tên người` (Tên nhãn `Người #1`), `Địa chỉ`, `Số văn bản`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam, tài khoản, biển số, điện thoại, email, số khung, số máy, IMEI), `Khu vực`, `Tổ chức`, `Con dấu, chữ ký` (Vùng che vẽ tay hoặc Đề xuất con dấu, ticket 23), `Khác` (Nhãn che tự đặt). Ngày sinh mặc định không che (ticket 21).
 - Không che: số bản án/thụ lý/quyết định, ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
 - Địa chỉ: che **toàn bộ cụm** kể cả tỉnh/thành.
 - **Mặc định che mọi Thực thể**, kể cả người tiến hành tố tụng; người dùng bật Giữ lại khi Duyệt.
-- MVP: (1) luật/mẫu câu theo cấu trúc bản án, cáo trạng ("sinh năm", "Nơi cư trú:", "Bố đẻ:", "Số giam:", "CCCD số", "Thẩm phán…: Ông …"…); (2) lan truyền: tìm mọi Lần nhắc khác của Thực thể đã biết, so khớp mờ chịu lỗi OCR. Giai đoạn 2: NER (PhoBERT-base MIT hoặc XLM-R, ONNX).
+- MVP: (1) luật/mẫu câu theo cấu trúc bản án, cáo trạng ("sinh năm", "Nơi cư trú:", "Bố đẻ:", "Số giam:", "CCCD số", "Thẩm phán…: Ông …"…); (2) Che đồng loạt: tìm mọi Lần nhắc khác của Thực thể đã biết, so khớp mờ chịu lỗi OCR. Giai đoạn 2: NER (PhoBERT-base MIT hoặc XLM-R, ONNX).
 
 ## Gom Thực thể
 - Họ tên đầy đủ giống nhau sau chuẩn hoá (khớp mờ) → cùng Thực thể.
@@ -34,9 +34,11 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
-- Nút chia ba cấp, mỗi cấp một chỗ: việc của cả app (mở, xuất tất cả, Cài đặt) trên thanh tab; việc của Tài liệu đang xem trên thanh công cụ (Hoàn tác/Làm lại, công cụ Bôi chữ/Vẽ Vùng che, Đề xuất; lật trang, zoom; menu ⋯ cho Dữ liệu chuẩn; nút chính Xuất Bản đã che); việc trên thứ đang chọn (gắn Vùng che vẽ tay vào Thực thể, xoá nó, bỏ một Lần nhắc) trong thẻ "Đang chọn" ở đầu cột phải.
+- Nút chia ba cấp, mỗi cấp một chỗ: việc của cả app (mở, xuất tất cả, Cài đặt) trên thanh tab; việc của Tài liệu đang xem trên thanh công cụ (Hoàn tác/Làm lại, công cụ Bôi chữ/Vẽ Vùng che, Đề xuất che; lật trang, zoom; menu ⋯ cho Dữ liệu chuẩn; nút chính Xuất Bản đã che); việc trên thứ đang chọn (gắn Vùng che vẽ tay vào Thực thể, xoá nó, bỏ một Lần nhắc) trong thẻ "Đang chọn" ở đầu cột phải.
 - Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Tên nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Nhãn che, Cần duyệt lên đầu; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
 - Bấm vào một Thực thể thì tô sáng mọi Lần nhắc của nó.
+- Mở Tài liệu chỉ OCR, không tự Đề xuất. Nút Đề xuất che (bấm được khi OCR đã xong) mở popup chọn Nhãn che rồi mới nhận diện; OCR thất bại thì chỉ chọn được Con dấu, chữ ký (ticket 24).
+- Thực thể mới luôn được Che đồng loạt, trừ khi Tài liệu đang ở chế độ Đánh dấu Dữ liệu chuẩn (menu ⋯ Dữ liệu chuẩn): khi đó không Đề xuất, không Che đồng loạt.
 - Tìm để che hàng loạt: mặc định khớp chính xác, không phân biệt hoa/thường; tuỳ chọn "bỏ qua dấu" và "chịu lỗi OCR"; người dùng chọn từng kết quả rồi gắn vào một Thực thể có sẵn hoặc mới.
 - Undo/Redo. Giao diện tiếng Việt.
 

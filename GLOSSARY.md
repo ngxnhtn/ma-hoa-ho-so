@@ -52,8 +52,9 @@ _Avoid_: tên ngắn, tên riêng
 Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại là **Che cả họ tên** (`Người #1`). Người có Tên nhãn tuỳ chỉnh luôn được Che cả họ tên.
 _Avoid_: che một phần, mã hoá tên
 
-**Lan truyền** (`propagate`):
-Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Khu vực không Lan truyền (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
+**Che đồng loạt** (`propagate`):
+Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu rồi che luôn: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Chạy mỗi khi có Thực thể mới, trừ khi đang đánh dấu Dữ liệu chuẩn. Khu vực không Che đồng loạt (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không bị Che đồng loạt gắn lại.
+_Avoid_: Lan truyền
 
 **Vùng che** (`RedactionRegion`):
 Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay và Vùng che con dấu do Đề xuất đặt thì không gắn với Lần nhắc nào. Vùng che vẽ tay mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
@@ -94,11 +95,11 @@ Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên 
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
-Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn che dự đoán, hoặc một Vùng che Con dấu, chữ ký đặt lên con dấu đỏ trên ảnh trang (Đề xuất con dấu). Mặc định Đề xuất bị che ngay (Lần nhắc thành Thực thể; Vùng che con dấu dùng như Vùng che vẽ tay); khi Duyệt, người dùng Giữ lại, sửa hoặc xoá những gì không cần che. Chỗ người dùng đã xoá thì Đề xuất lại không đặt lại.
+Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn che dự đoán, hoặc một Vùng che Con dấu, chữ ký đặt lên con dấu đỏ trên ảnh trang (Đề xuất con dấu). Phần mềm chỉ nhận diện khi người dùng yêu cầu, cho các Nhãn che người dùng chọn; Đề xuất bị che ngay (Lần nhắc thành Thực thể; Vùng che con dấu dùng như Vùng che vẽ tay); khi Duyệt, người dùng Giữ lại, sửa hoặc xoá những gì không cần che. Chỗ người dùng đã xoá thì Đề xuất lại không đặt lại.
 _Avoid_: dự đoán, prediction
 
 **Dữ liệu chuẩn** (`GroundTruth`):
-Danh sách đầy đủ mọi Thực thể và Lần nhắc cần che của một Tài liệu, do người dùng tự đánh dấu, dùng làm thước đo cho Đề xuất.
+Danh sách đầy đủ mọi Thực thể và Lần nhắc cần che của một Tài liệu, do người dùng tự đánh dấu, dùng làm thước đo cho Đề xuất. Khi đánh dấu Dữ liệu chuẩn, phần mềm không Đề xuất và không Che đồng loạt, để mọi Lần nhắc đều do người đánh dấu chọn.
 _Avoid_: ground truth, đáp án
 
 **Rò rỉ** (`Leak`):
