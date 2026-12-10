@@ -552,7 +552,9 @@ struct NewEntityDetails {
 }
 
 /// Gắn vào Thực thể; với Thực thể mới thì kiểm tra Tên nhãn tuỳ chỉnh trước khi tạo
-/// (không tạo rồi mới xoá), rồi đặt Nhãn che tự đặt và Tên nhãn.
+/// (không tạo rồi mới xoá), rồi đặt Nhãn che tự đặt và Tên nhãn. Khu vực mới ở
+/// cùng nơi với một Khu vực đã có thì engine gắn vào Khu vực đó: chỉ đổi Tên
+/// nhãn tuỳ chỉnh của nó khi người dùng có gõ.
 fn attach(
     c: &mut Case,
     target: Target,
@@ -562,14 +564,18 @@ fn attach(
     let new_entity = matches!(target, Target::New { .. });
     let details = details.filter(|_| new_entity).unwrap_or_default();
     let custom = details.custom_label.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    let before: Vec<EntityId> = c.entities().iter().map(|e| e.id).collect();
     if let Some(label) = custom {
         c.check_label_free(None, label)?;
     }
     let id = add(c, target)?;
-    if let Some(category) = &details.category {
+    let created = new_entity && !before.contains(&id);
+    if created && let Some(category) = &details.category {
         c.set_category(id, category)?;
     }
-    c.set_custom_label(id, custom)?;
+    if created || custom.is_some() {
+        c.set_custom_label(id, custom)?;
+    }
     // Thực thể mới: tìm luôn các Lần nhắc khác của nó (và tên gọi, với Người),
     // trừ khi đang đánh dấu tay.
     if new_entity {

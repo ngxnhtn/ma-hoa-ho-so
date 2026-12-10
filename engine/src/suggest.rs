@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::jurisdiction;
+use crate::{jurisdiction, organization};
 use crate::search::{levenshtein, mention_from_spans, merge_spans};
 use crate::{DocumentText, EntityType, Mention, fold};
 
@@ -237,10 +237,11 @@ fn near_cue_at(toks: &[Tok], i: usize, cue: &[&str]) -> Option<usize> {
     (near && words[1..].iter().all(Tok::joined_by_space)).then_some(end)
 }
 
-/// Tên Tòa án, Viện kiểm sát, Thi hành án bắt đầu ở `i` (đứng trước một Khu vực);
-/// trả về vị trí ngay sau nó. Chịu lỗi OCR: các mảnh liền nhau ghép lại sai một ký
-/// tự so với tên từ 5 ký tự ("VK&ND", "THAHS", "ÒA ÁN NHÂN DẦN"); "THA", "T.H.A"
-/// viết hoa là Thi hành án ("tha" viết thường là chữ thường ngày).
+/// Tên cơ quan đứng trước một Khu vực (Tòa án, Viện kiểm sát, Thi hành án, Công
+/// an, Ủy ban nhân dân) bắt đầu ở `i`; trả về vị trí ngay sau nó. Chịu lỗi OCR:
+/// các mảnh liền nhau ghép lại sai một ký tự so với tên từ 5 ký tự ("VK&ND",
+/// "THAHS", "ÒA ÁN NHÂN DẦN"); "THA", "T.H.A" viết hoa là Thi hành án ("tha"
+/// viết thường là chữ thường ngày).
 fn agency_at(toks: &[Tok], i: usize) -> Option<usize> {
     if let Some(end) = any_cue_at(toks, i, jurisdiction::CUES) {
         return Some(end);
@@ -257,7 +258,7 @@ fn agency_at(toks: &[Tok], i: usize) -> Option<usize> {
         }
         let near = |cue: &&[&str]| {
             let cue = cue.concat();
-            cue.len() >= AGENCY_MIN_LEN_FOR_MISREAD && levenshtein(&joined, &cue) <= 1
+            cue.len() >= AGENCY_MIN_LEN_FOR_MISREAD && cue != "congan" && levenshtein(&joined, &cue) <= 1
         };
         if jurisdiction::CUES.iter().any(near) {
             return Some(k + 1);
@@ -270,7 +271,8 @@ fn agency_at(toks: &[Tok], i: usize) -> Option<usize> {
 const AGENCY_MAX_TOKENS: usize = 6;
 
 /// Tên cơ quan (ghép, bỏ dấu) từ chừng này ký tự mới được sai một ký tự: "tand"
-/// sai một ký tự thì trùng quá nhiều chữ khác.
+/// sai một ký tự thì trùng quá nhiều chữ khác. "Công an" không bao giờ được sai:
+/// sai một ký tự là "Long An" (tên tỉnh).
 const AGENCY_MIN_LEN_FOR_MISREAD: usize = 5;
 
 /// Dấu hiệu đầu tiên trong `cues` khớp ở `i` (dấu hiệu dài hơn nên đặt trước).
@@ -410,13 +412,14 @@ const NOT_PHONE_CUES: &[&[&str]] = &[&["ma", "so", "thue"], &["ma", "so", "doanh
 /// Đơn vị tiền: số đứng trước không phải số điện thoại.
 const CURRENCY: &[&str] = &["dong", "d", "vnd", "usd"];
 
-const ORG_CUES: &[&[&str]] = &[&["doanh", "nghiep", "tu", "nhan"], &["hop", "tac", "xa"], &["cong", "ty"]];
-
 /// Chữ thường được phép nằm trong tên tổ chức.
 const ORG_WORDS: &[&str] = &[
     "tnhh", "mtv", "co", "phan", "thuong", "mai", "dich", "vu", "xay", "dung", "dau", "tu", "san", "xuat", "nhap",
-    "khau", "van", "tai", "phat", "trien", "cong", "nghe", "mot", "thanh", "vien",
+    "khau", "van", "tai", "phat", "trien", "cong", "nghe", "mot", "thanh", "vien", "nong", "nghiep", "giao",
 ];
+
+/// "chi nhánh" sau tên tổ chức: tên chi nhánh đi kèm (xem [`branch_end`]).
+const BRANCH: &[&str] = &["chi", "nhanh"];
 
 /// Chữ (viết thường, **nguyên dấu**) không bao giờ là một phần tên người. So
 /// nguyên dấu vì bỏ dấu thì trùng tên: "phường"/Phương, "huyện"/Huyền,
@@ -503,18 +506,13 @@ fn name_after_kinship(toks: &[Tok], j: usize, new_line: bool) -> Option<Range<us
     let first = toks.get(j)?;
     let not_a_name = any_cue_at(toks, j, TITLES).is_some()
         || any_cue_at(toks, j, jurisdiction::CUES).is_some()
-        || any_cue_at(toks, j, OTHER_AGENCY_CUES).is_some()
-        || any_cue_at(toks, j, ORG_CUES).is_some();
+        || any_cue_at(toks, j, organization::CUES).is_some();
     if !marks_in(first, &["", ":", "“", "\"", ":“"]) || not_a_name {
         return None;
     }
     let r = name_from(toks, j, if first.new_line() && !new_line { 2 } else { 1 })?;
     (province_at(toks, j) != Some(r.len())).then_some(r)
 }
-
-/// Cơ quan khác Tòa án, Viện kiểm sát, Thi hành án (dạng bỏ dấu): không mở đầu Khu
-/// vực, cũng không phải tên người khi đứng sau xưng hô ("anh Công an xã").
-const OTHER_AGENCY_CUES: &[&[&str]] = &[&["uy", "ban", "nhan", "dan"], &["cong", "an"], &["ubnd"]];
 
 /// Chức danh, cấp bậc viết hoa (bỏ dấu) đứng sau xưng hô, không phải tên người.
 const TITLES: &[&[&str]] = &[
@@ -578,8 +576,7 @@ fn title_at(toks: &[Tok], k: usize) -> bool {
 /// danh ("công an xã Phú Minh:", "Viện kiểm sát nhân dân khu vực 10:").
 fn after_agency_and_place(toks: &[Tok], i: usize) -> bool {
     (i.saturating_sub(AGENCY_AND_PLACE_MAX_TOKENS)..i).any(|k| {
-        let agency = any_cue_at(toks, k, OTHER_AGENCY_CUES).or_else(|| agency_at(toks, k));
-        agency.is_some_and(|j| j < i && (any_cue_at(toks, j, jurisdiction::DIVISIONS).is_some() || khu_vuc_at(toks, j).is_some()))
+        agency_at(toks, k).is_some_and(|j| j < i && (any_cue_at(toks, j, jurisdiction::DIVISIONS).is_some() || khu_vuc_at(toks, j).is_some()))
     })
 }
 
@@ -779,8 +776,9 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         found.push(Found::new(IdNumber, r));
     }
 
-    // Khu vực: địa danh sau tên Tòa án, Viện kiểm sát, Thi hành án (tên cơ quan
-    // vẫn để nhìn thấy). Địa danh đứng riêng trong thân bài không phải Khu vực.
+    // Khu vực: địa danh sau tên Tòa án, Viện kiểm sát, Thi hành án, Công an, Ủy ban
+    // nhân dân (tên cơ quan vẫn để nhìn thấy). Địa danh đứng riêng trong thân bài
+    // không phải Khu vực.
     if let Some(j) = agency_at(toks, i) {
         if let Some(end) = location_end(toks, j, false) {
             push_jurisdiction(toks, j..end, found);
@@ -790,14 +788,14 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
             && let Some(end) = location_end(toks, k, true)
         {
             // Tiêu đề hai cột: "TÒA ÁN NHÂN DÂN  CỘNG HÒA…" / "KHU VỰC 10- HÀ NỘI  Độc lập…".
-            // Tên cơ quan phải mở đầu dòng: viết tắt giữa câu ("của VKSND, Công an" /
+            // Tên cơ quan phải mở đầu dòng: viết tắt giữa câu ("của VKSND, cơ quan" /
             // "huyện Gia Lâm") không với tới địa danh đầu dòng sau.
             push_jurisdiction(toks, k..end, found);
         }
     }
 
-    // Tổ chức: "Công ty/Doanh nghiệp tư nhân/Hợp tác xã" + tên.
-    if let Some(j) = any_cue_at(toks, i, ORG_CUES)
+    // Tổ chức: "Công ty/Doanh nghiệp tư nhân/Hợp tác xã/Ngân hàng" + tên.
+    if let Some(j) = any_cue_at(toks, i, organization::CUES)
         && let Some(r) = organization_at(toks, i, j)
     {
         found.push(Found::new(Organization, r));
@@ -969,34 +967,67 @@ fn email_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
     (has_at && end - i >= 3).then_some(i..end)
 }
 
-/// Tên tổ chức sau dấu hiệu (kể cả dấu hiệu): chữ viết hoa, chữ thường quen
-/// thuộc ("thương mại"), "&", "và" nối hai phần tên, "Số 1".
+/// Tên tổ chức sau dấu hiệu (kể cả dấu hiệu), kèm chi nhánh. Ngân hàng Nhà
+/// nước là cơ quan nhà nước, không phải Tổ chức.
 fn organization_at(toks: &[Tok], cue_start: usize, j: usize) -> Option<Range<usize>> {
+    if toks[cue_start].folded == "ngan" && cue_at(toks, j, &["nha", "nuoc"]).is_some() {
+        return None;
+    }
+    let k = organization_name_end(toks, j, false);
+    toks[j..k].iter().any(Tok::is_capitalized).then(|| cue_start..branch_end(toks, k).unwrap_or(k))
+}
+
+/// Hết tên tổ chức (hay tên chi nhánh) bắt đầu ở `j`: chữ viết hoa, chữ thường
+/// quen thuộc ("thương mại", "nông thôn"), "&", "và" nối hai phần tên, "Số 1"
+/// (`numbered`: số đứng đâu cũng được, như "Sở giao dịch 1"). Dừng trước "chi
+/// nhánh".
+fn organization_name_end(toks: &[Tok], j: usize, numbered: bool) -> usize {
     let mut k = j;
-    while k < toks.len() {
+    while k < toks.len() && cue_at(toks, k, BRANCH).is_none() {
         let t = &toks[k];
+        let after = |w: &str| k > 0 && toks[k - 1].folded == w;
         let sep_ok = t.joined_by_space() || t.sep.trim() == "&";
         let word_ok = t.is_capitalized()
             || t.text.chars().all(char::is_uppercase)
             || ORG_WORDS.contains(&t.folded.as_str())
-            || (t.is_number() && k > 0 && toks[k - 1].folded == "so")
+            || (t.folded == "thon" && after("nong"))
+            || (t.is_number() && (numbered || after("so")))
             || (t.folded == "va"
                 && toks.get(k + 1).is_some_and(Tok::is_capitalized)
-                && any_cue_at(toks, k + 1, ORG_CUES).is_none());
+                && any_cue_at(toks, k + 1, organization::CUES).is_none());
         if !(sep_ok && word_ok) {
             break;
         }
         k += 1;
     }
-    toks[j..k].iter().any(Tok::is_capitalized).then_some(cue_start..k)
+    k
 }
 
-/// Khu vực `place`, trừ cấp tỉnh đứng riêng ("thành phố Hà Nội", "tỉnh Bắc Ninh").
+/// Chi nhánh ngay sau tên tổ chức ("… chi nhánh Gia Lâm", "… - Chi nhánh huyện
+/// Gia Lâm", "… chi nhánh Sở giao dịch 1"): vị trí ngay sau tên chi nhánh.
+fn branch_end(toks: &[Tok], k: usize) -> Option<usize> {
+    let after = cue_at(toks, k, BRANCH).filter(|_| dash_or_comma(&toks[k]))?;
+    let name = division_at(toks, after, false).unwrap_or(after);
+    let end = organization_name_end(toks, name, true);
+    toks[name..end].iter().any(Tok::is_capitalized).then_some(end)
+}
+
+/// Khu vực `place`, trừ cấp tỉnh đứng riêng ("thành phố Hà Nội", "tỉnh Bắc Ninh")
+/// và họ tên người đứng sau chữ chỉ cấp ("Trưởng Công an xã Nguyễn Văn Hùng").
 fn push_jurisdiction(toks: &[Tok], place: Range<usize>, found: &mut Vec<Found>) {
     let text: Vec<&str> = toks[place.clone()].iter().map(|t| t.text.as_str()).collect();
-    if !jurisdiction::is_provincial(&text.join(" ")) {
+    if !jurisdiction::is_provincial(&text.join(" ")) && !names_a_person(toks, &place) {
         found.push(Found::new(EntityType::Jurisdiction, place));
     }
+}
+
+/// Sau chữ chỉ cấp là họ tên người chứ không phải tên địa danh: từ ba chữ, chữ
+/// thứ hai là tên đệm "Văn", "Thị" ("xã Nguyễn Văn Hùng"; còn "phường Trần Phú"
+/// là địa danh).
+fn names_a_person(toks: &[Tok], place: &Range<usize>) -> bool {
+    let Some(name) = division_at(toks, place.start, false) else { return false };
+    let words = &toks[name..place.end];
+    words.len() >= 3 && matches!(words[1].folded.as_str(), "van" | "thi")
 }
 
 /// Chữ chỉ cấp bắt đầu ở `k`; trả về vị trí ngay sau nó.
@@ -1034,6 +1065,8 @@ fn location_end(toks: &[Tok], j: usize, at_line_start: bool) -> Option<usize> {
     // nối bằng gạch (OCR đọc ra đủ kiểu: "-", "—", "—-"), phẩy hoặc dấu cách.
     let after = k + 1;
     let province = match toks.get(after) {
+        // Khu vực quân sự: "khu vực 1 Quân khu 7" (quân khu không phải tỉnh).
+        _ if cue_at(toks, after, &["quan", "khu"]).is_some() => after,
         Some(t) if dash_or_comma(t) => chain_end(toks, after, Chain::Jurisdiction).unwrap_or_else(|| place_name_end(toks, after)),
         _ => after,
     };

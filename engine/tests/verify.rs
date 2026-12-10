@@ -96,3 +96,31 @@ fn a_letter_standing_anywhere_but_in_place_of_the_given_name_is_still_a_leak() {
 
     assert_eq!(places(&leaks, "Lê Văn An"), [LeakPlace::Image]);
 }
+
+/// Tên nhãn của Tổ chức ("Công ty TNHH H") khớp gần đúng "Công ty TNHH Hà" (tên
+/// một chữ, từ ngắn được sai một ký tự): đó là Tên nhãn, không phải Rò rỉ.
+#[test]
+fn an_organization_label_is_not_mistaken_for_the_name_it_replaced() {
+    let engine = engine();
+    let (pdf, text) = text_pdf_with_text(&[&["bị hại là Công ty TNHH Hà khai"]]);
+    let mut case = Case::new(text);
+    add_entity(&mut case, "Công ty TNHH Hà", EntityType::Organization);
+    assert_eq!(case.entities()[0].label.as_deref(), Some("Công ty TNHH H"));
+    let out = engine.redact(&load(&engine, &pdf), &case.redaction_plan(&[])).unwrap();
+
+    let leaks = engine.find_leaks(&load(&engine, &out), &values(&["Công ty TNHH Hà"]), &tesseract()).unwrap();
+
+    assert!(leaks.is_empty(), "{leaks:?}");
+}
+
+/// Ngoại lệ chỉ áp khi chữ cái thay cả tên riêng: còn chữ nào của tên ("An"
+/// trong "Công ty TNHH Hà An") thì vẫn là Rò rỉ.
+#[test]
+fn an_organization_letter_followed_by_the_rest_of_its_name_is_still_a_leak() {
+    let engine = engine();
+    let pdf = text_pdf(&[&["bị hại là Công ty TNHH H An khai"]]);
+
+    let leaks = engine.find_leaks(&load(&engine, &pdf), &values(&["Công ty TNHH Hà An"]), &tesseract()).unwrap();
+
+    assert_eq!(places(&leaks, "Công ty TNHH Hà An"), [LeakPlace::Image]);
+}

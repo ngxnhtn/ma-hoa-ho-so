@@ -1,21 +1,31 @@
-//! Khu vực: phần địa danh trong tên Tòa án, Viện kiểm sát, cơ quan thi hành án
-//! ("Tòa án nhân dân [khu vực 10 - Hà Nội]"). Nhận ra các cách viết của cùng một
-//! khu vực, xác định cấp, và Nhãn chữ cái theo cấp ("khu vực A", "huyện A",
-//! "tỉnh A"). Tên cơ quan vẫn để nhìn thấy; các cơ quan cùng khu vực chung Nhãn.
+//! Khu vực: phần địa danh trong tên một cơ quan nhà nước ("Tòa án nhân dân [khu
+//! vực 10 - Hà Nội]", "Công an [xã Phú Minh]"). Nhận ra các cách viết của cùng
+//! một khu vực, xác định cấp, và Tên nhãn chữ cái theo cấp ("khu vực A", "huyện
+//! A", "tỉnh A"). Tên cơ quan vẫn để nhìn thấy; các cơ quan cùng khu vực chung
+//! Tên nhãn.
 
 use crate::fold;
 use crate::search::levenshtein;
 
-/// Tên Tòa án, Viện kiểm sát, cơ quan thi hành án (dân sự, hình sự) đứng trước địa
-/// danh (dạng bỏ dấu, dài trước). Địa danh sau cơ quan khác (Công an, Ủy ban nhân
-/// dân) không phải Khu vực.
+/// Tên cơ quan nhà nước tự nhận ra Khu vực đứng sau (dạng bỏ dấu, dài trước):
+/// Tòa án, Viện kiểm sát, cơ quan thi hành án (dân sự, hình sự), Công an (cả Cơ
+/// quan Cảnh sát điều tra, Nhà tạm giữ, Trại tạm giam của Công an: địa danh đứng
+/// sau "Công an"), Ủy ban nhân dân, và Tòa án, Viện kiểm sát, Cơ quan điều tra
+/// quân sự ("khu vực 1 Quân khu 7"). Cơ quan khác (Chi cục Thuế…) người dùng tự
+/// đánh dấu.
 pub(crate) const CUES: &[&[&str]] = &[
+    &["co", "quan", "dieu", "tra", "hinh", "su"],
     &["thi", "hanh", "an", "dan", "su"],
     &["thi", "hanh", "an", "hinh", "su"],
     &["vien", "kiem", "sat", "nhan", "dan"],
+    &["vien", "kiem", "sat", "quan", "su"],
+    &["uy", "ban", "nhan", "dan"],
     &["toa", "an", "nhan", "dan"],
+    &["toa", "an", "quan", "su"],
+    &["cong", "an"],
     &["tand"],
     &["vksnd"],
+    &["ubnd"],
     &["thads"],
     &["thahs"],
 ];
@@ -42,10 +52,10 @@ const PROVINCES: &[&str] = &[
     "tuyen quang", "vinh long", "vinh phuc", "yen bai", "hue",
 ];
 
-/// Tên cấp của tỉnh, thành phố trực thuộc trung ương trong Nhãn.
+/// Tên cấp của tỉnh, thành phố trực thuộc trung ương trong Tên nhãn.
 const PROVINCE: &str = "tỉnh";
 
-/// Cấp hành chính theo chữ mở đầu địa danh đã chuẩn hoá (dài trước) và tên dùng trong Nhãn.
+/// Cấp hành chính theo chữ mở đầu địa danh đã chuẩn hoá (dài trước) và tên dùng trong Tên nhãn.
 const LEVELS: &[(&[&str], &str)] = &[
     (&["khu", "vuc"], "khu vực"),
     (&["thi", "xa"], "thị xã"),
@@ -159,7 +169,7 @@ pub(crate) fn key(value: &str) -> String {
     words[..upper.unwrap_or(words.len())].join(" ")
 }
 
-/// Tên cấp của địa danh dùng trong Nhãn. Tỉnh, và thành phố trực thuộc trung
+/// Tên cấp của địa danh dùng trong Tên nhãn. Tỉnh, và thành phố trực thuộc trung
 /// ương, là "tỉnh"; địa danh không có chữ chỉ cấp là "khu vực".
 fn level(value: &str) -> &'static str {
     let loc = normalized_location(value);
@@ -175,7 +185,7 @@ pub(crate) fn is_provincial(value: &str) -> bool {
     level(value) == PROVINCE
 }
 
-/// Nhãn thứ `n` (từ 1) của khu vực: "khu vực A", "xã B" (viết thường vì đứng
+/// Tên nhãn thứ `n` (từ 1) của khu vực: "khu vực A", "xã B" (viết thường vì đứng
 /// giữa câu: "Tòa án nhân dân khu vực A").
 pub(crate) fn label(value: &str, n: usize) -> String {
     format!("{} {}", level(value), letters(n))

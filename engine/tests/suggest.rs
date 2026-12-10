@@ -483,7 +483,7 @@ fn a_province_name_ends_the_place_even_when_the_next_column_is_capitalized() {
 #[test]
 fn an_abbreviated_agency_in_the_text_does_not_reach_a_place_on_the_next_line() {
     // Chỉ dòng tiêu đề mở đầu bằng tên cơ quan mới lấy địa danh ở đầu dòng sau.
-    let f = found(&["Kết luận của VKSND, Công an", "huyện Gia Lâm khởi tố."]);
+    let f = found(&["Kết luận của VKSND, cơ quan", "huyện Gia Lâm khởi tố."]);
 
     assert!(jurisdictions(&f).is_empty(), "{f:?}");
 }
@@ -492,17 +492,99 @@ fn an_abbreviated_agency_in_the_text_does_not_reach_a_place_on_the_next_line() {
 fn places_after_criminal_judgment_enforcement_offices_are_jurisdictions() {
     let f = found(&["- Phòng THAHS khu vực 10 - Hà Nội;", "Cơ quan Thi hành án hình sự Công an huyện Gia Lâm;"]);
 
-    assert_eq!(jurisdictions(&f), ["khu vực 10 Hà Nội"]);
+    assert_eq!(jurisdictions(&f), ["khu vực 10 Hà Nội", "huyện Gia Lâm"]);
 }
 
 #[test]
-fn places_after_police_and_peoples_committees_are_not_jurisdictions() {
+fn places_after_police_investigators_detention_and_peoples_committees_are_jurisdictions() {
     let f = found(&[
         "bị Công an xã Phú Minh bắt giữ; Ủy ban nhân dân xã Tân Lập xác nhận; Cơ quan Cảnh sát điều tra",
-        "Công an huyện Gia Lâm, T. Hà Nam khởi tố; UBND phường Phố Huế; - UBND xã Phú Minh, tp Hà Nội;",
+        "Công an huyện Gia Lâm khởi tố; UBND phường Phố Huế; tạm giữ tại Nhà tạm giữ Công an quận Hai Bà Trưng.",
+    ]);
+
+    assert_eq!(
+        jurisdictions(&f),
+        ["xã Phú Minh", "xã Tân Lập", "huyện Gia Lâm", "phường Phố Huế", "quận Hai Bà Trưng"]
+    );
+}
+
+#[test]
+fn places_after_security_investigators_detention_camps_and_military_bodies_are_jurisdictions() {
+    let f = found(&[
+        "Cơ quan An ninh điều tra Công an huyện Đông Anh; Trại tạm giam Công an thành phố Thủ Đức;",
+        "Cơ quan điều tra hình sự khu vực 1 Quân khu 7; Viện kiểm sát quân sự khu vực 31; Tòa án quân sự",
+        "khu vực 1 Quân khu 7 xét xử; Cơ quan điều tra hình sự Quân khu 7.",
+    ]);
+
+    assert_eq!(jurisdictions(&f), ["huyện Đông Anh", "thành phố Thủ Đức", "khu vực 1", "khu vực 31", "khu vực 1"]);
+}
+
+#[test]
+fn a_person_named_right_after_a_commune_police_title_is_not_a_place() {
+    let f = found(&[
+        "anh Công an xã Lê Văn Hùng đến; Trưởng Công an xã Nguyễn Thị Hoa ký; Công an phường Trần Phú xác nhận.",
+    ]);
+
+    assert_eq!(jurisdictions(&f), ["phường Trần Phú"]);
+}
+
+#[test]
+fn a_province_one_letter_away_from_cong_an_is_not_an_agency() {
+    let f = found(&["bị cáo về tỉnh Long An huyện Đức Hòa sinh sống"]);
+
+    assert!(jurisdictions(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn an_agency_name_without_a_level_and_place_after_it_is_not_a_jurisdiction() {
+    let f = found(&[
+        "anh Công an xã đến; ông Chủ tịch UBND ký; học Trường THCS Phú Minh; tạo công ăn việc làm cho xã viên;",
+        "Cơ quan điều tra Viện kiểm sát nhân dân tối cao; Công an tỉnh Bắc Ninh; UBND thành phố Hà Nội.",
     ]);
 
     assert!(jurisdictions(&f).is_empty(), "{f:?}");
+}
+
+#[test]
+fn banks_are_organizations_whole_with_their_branch() {
+    let f = found(&[
+        "chuyển vào tài khoản tại Ngân hàng TMCP Ngoại thương Việt Nam chi nhánh Gia Lâm; bị cáo vay ngân hàng",
+        "để mua xe; vay Ngân hàng Nông nghiệp và Phát triển nông thôn Việt Nam chi nhánh huyện Gia Lâm.",
+    ]);
+
+    let orgs: Vec<&str> = f.iter().filter(|(t, _)| *t == Organization).map(|(_, s)| s.as_str()).collect();
+    assert_eq!(
+        orgs,
+        [
+            "Ngân hàng TMCP Ngoại thương Việt Nam chi nhánh Gia Lâm",
+            "Ngân hàng Nông nghiệp và Phát triển nông thôn Việt Nam chi nhánh huyện Gia Lâm",
+        ]
+    );
+    assert!(jurisdictions(&f).is_empty(), "chi nhánh ngân hàng không phải Khu vực: {f:?}");
+}
+
+#[test]
+fn a_capitalised_or_numbered_bank_branch_is_kept_whole_and_the_state_bank_is_not_an_organization() {
+    let f = found(&[
+        "Ngân hàng TMCP Công thương Việt Nam Chi nhánh Gia Lâm; Ngân hàng TMCP Đầu tư và Phát triển Việt Nam -",
+        "chi nhánh Sở giao dịch 1; theo quy định của Ngân hàng Nhà nước Việt Nam.",
+    ]);
+
+    let orgs: Vec<&str> = f.iter().filter(|(t, _)| *t == Organization).map(|(_, s)| s.as_str()).collect();
+    assert_eq!(
+        orgs,
+        [
+            "Ngân hàng TMCP Công thương Việt Nam Chi nhánh Gia Lâm",
+            "Ngân hàng TMCP Đầu tư và Phát triển Việt Nam chi nhánh Sở giao dịch 1",
+        ]
+    );
+}
+
+#[test]
+fn an_address_right_after_an_organization_name_stays_an_address() {
+    let f = found(&["Công ty TNHH Bình Minh thôn 5 xã Phú Minh, huyện Gia Lâm"]);
+
+    assert_has(&f, &[(Organization, "Công ty TNHH Bình Minh"), (Address, "thôn 5 xã Phú Minh huyện Gia Lâm")]);
 }
 
 #[test]

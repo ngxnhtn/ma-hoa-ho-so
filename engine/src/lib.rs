@@ -14,6 +14,7 @@ mod font;
 mod jurisdiction;
 mod label;
 mod ocr;
+mod organization;
 mod output;
 mod plan;
 mod reference_table;

@@ -3,7 +3,7 @@
 mod common;
 
 use common::lines_doc;
-use engine::{Case, EntityType, suggest};
+use engine::{Case, EntityType, Target, suggest};
 
 fn labels(lines: &[&str]) -> Vec<(String, usize)> {
     let mut case = Case::new(lines_doc(&[lines]));
@@ -95,4 +95,51 @@ fn kv_and_a_misread_khu_vuc_are_the_same_jurisdiction() {
     let l = labels(&["Tòa án nhân dân khu vực 10 - Hà Nội; VKSND KV 10 - Hà Nội; Viện kiểm sát nhân dân kbu vực 10 – Hà Nội"]);
 
     assert_eq!(l, [("khu vực A".into(), 3)]);
+}
+
+/// Các Khu vực của Hồ sơ.
+fn khu_vuc(case: &Case) -> Vec<engine::LabeledEntity> {
+    case.entities().into_iter().filter(|e| e.entity_type == EntityType::Jurisdiction).collect()
+}
+
+#[test]
+fn the_same_place_after_any_agency_is_one_khu_vuc_even_when_marked_by_hand() {
+    let mut case = Case::new(lines_doc(&[&[
+        "Tòa án nhân dân huyện Gia Lâm xét xử; Công an huyện Gia Lâm khởi tố;",
+        "Ủy ban nhân dân huyện Gia Lâm xác nhận; Chi cục Thuế huyện Gia Lâm thu thuế.",
+    ]]));
+    case.suggest_and_propagate(&[EntityType::Jurisdiction]);
+
+    // Chi cục Thuế không tự nhận diện: người dùng bôi đen địa danh, chọn Khu vực.
+    let id = common::add_entity(&mut case, "huyện Gia Lâm", EntityType::Jurisdiction);
+
+    let places = khu_vuc(&case);
+    assert_eq!(places.len(), 1, "{places:?}");
+    assert_eq!((places[0].id, places[0].label.as_deref(), places[0].mentions.len()), (id, Some("huyện A"), 4));
+}
+
+#[test]
+fn suggesting_after_marking_a_place_by_hand_joins_the_same_khu_vuc() {
+    let mut case = Case::new(lines_doc(&[&["Chi cục Thuế huyện Gia Lâm thu thuế; Công an huyện Gia Lâm khởi tố."]]));
+    let first: Vec<_> = case.search("huyện Gia Lâm", common::EXACT).into_iter().map(|r| r.mention).take(1).collect();
+    case.add_mentions(Target::New { entity_type: EntityType::Jurisdiction, value: "huyện Gia Lâm".into() }, first).unwrap();
+
+    case.suggest_and_propagate(&[EntityType::Jurisdiction]);
+
+    let places = khu_vuc(&case);
+    assert_eq!(places.len(), 1, "{places:?}");
+    assert_eq!(places[0].mentions.len(), 2);
+}
+
+#[test]
+fn marking_by_hand_a_place_whose_khu_vuc_is_kept_redacts_that_place_again() {
+    let mut case = Case::new(lines_doc(&[&["Công an huyện Gia Lâm khởi tố; Chi cục Thuế huyện Gia Lâm thu thuế."]]));
+    case.suggest_and_propagate(&[EntityType::Jurisdiction]);
+    case.set_kept(khu_vuc(&case)[0].id, true).unwrap();
+
+    common::add_entity(&mut case, "huyện Gia Lâm", EntityType::Jurisdiction);
+
+    let places = khu_vuc(&case);
+    assert_eq!(places.len(), 1, "{places:?}");
+    assert!(!places[0].kept, "người dùng vừa chọn che nơi này: cả Khu vực bị che lại");
 }

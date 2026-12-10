@@ -16,10 +16,10 @@ pub use given_name::PersonRedaction;
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
 use crate::reference_table::ReferenceTable;
 use crate::search::{mention_from_spans, similarity_rank};
-use crate::jurisdiction;
+use crate::{jurisdiction, organization};
 use crate::{
     DocumentText, Error, GroundTruth, Mention, QueryKind, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
-    label, search,
+    fold, label, search,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -37,11 +37,14 @@ pub enum EntityType {
     /// Giấy tờ: mọi số, mã định danh (CCCD, hộ chiếu, số giam, tài khoản, biển
     /// số, điện thoại, email, số khung, số máy, IMEI).
     IdNumber,
-    /// Khu vực của Tòa án, Viện kiểm sát (phần địa danh sau "Tòa án nhân dân",
-    /// "Viện kiểm sát nhân dân"): Tên nhãn chữ cái theo cấp ("khu vực A", "tỉnh A").
-    /// Dữ liệu chuẩn cũ ghi "Court"/"Procuracy" vẫn đọc được.
+    /// Khu vực: phần địa danh sau tên một cơ quan nhà nước ("Tòa án nhân dân",
+    /// "Công an", "Ủy ban nhân dân"…): Tên nhãn chữ cái theo cấp ("khu vực A",
+    /// "huyện A"); cùng một nơi là một Thực thể. Dữ liệu chuẩn cũ ghi
+    /// "Court"/"Procuracy" vẫn đọc được.
     #[serde(alias = "Court", alias = "Procuracy")]
     Jurisdiction,
+    /// Tổ chức ngoài nhà nước: Tên nhãn giữ loại hình, thay tên riêng bằng chữ
+    /// cái đầu ("Công ty TNHH B").
     Organization,
     /// Nhãn che tự đặt (xem `LabeledEntity::category`).
     Other,
@@ -85,6 +88,8 @@ impl EntityType {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Target {
     Existing(EntityId),
+    /// Thực thể mới. Riêng Khu vực ở cùng nơi với một Khu vực đã có thì gắn vào
+    /// Khu vực đó (cùng một nơi là một Thực thể).
     New { entity_type: EntityType, value: String },
 }
 
@@ -278,8 +283,9 @@ impl Case {
     }
 
     /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Nhãn che
-    /// và cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể. Đề xuất
-    /// trùng chỗ với Lần nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
+    /// và cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể; Khu vực ở
+    /// cùng nơi với một Khu vực đã có thì gắn vào Khu vực đó. Đề xuất trùng chỗ
+    /// với Lần nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
     pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
         self.took_suggestions = true;
         struct Group {
@@ -305,7 +311,8 @@ impl Case {
             }
         }
         for g in groups {
-            self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion);
+            let (index, _) = self.entity_for_new(g.entity_type, g.value, Origin::Suggestion);
+            self.add_in_order(index, g.mentions);
         }
     }
 
@@ -510,11 +517,21 @@ impl Case {
             && custom_label.is_none()
     }
 
-    /// Chữ cái làm Tên nhãn của Người bị Che Tên gọi; `None` với Thực thể khác và
-    /// Người Giữ lại.
-    fn given_name_initial(&self, e: &Entity) -> Option<String> {
-        let applies = !e.kept && self.covers_given_name(e.entity_type, e.custom_label.as_deref());
-        applies.then(|| given_name::initial(&e.value)).flatten()
+    /// Tên nhãn chữ cái, chưa đánh số: chữ cái đầu Tên gọi của Người bị Che Tên
+    /// gọi ("B"), loại hình và chữ cái của Tổ chức ("Công ty TNHH B"). `None` với
+    /// Thực thể khác, Thực thể Giữ lại hay có Tên nhãn tuỳ chỉnh, và Tổ chức không
+    /// nhận ra loại hình (dùng "Tổ chức #n").
+    fn letter_label(&self, e: &Entity) -> Option<String> {
+        if e.kept {
+            return None;
+        }
+        match e.entity_type {
+            EntityType::Person if self.covers_given_name(e.entity_type, e.custom_label.as_deref()) => {
+                given_name::initial(&e.value)
+            }
+            EntityType::Organization if e.custom_label.is_none() => organization::letter_label(&e.value),
+            _ => None,
+        }
     }
 
     /// Các Thực thể theo Nhãn che, rồi theo số Tên nhãn. Tên nhãn đánh số theo thứ tự xuất
@@ -525,8 +542,11 @@ impl Case {
         // Tên nhãn tuỳ chỉnh đã chiếm chỗ: Tên nhãn tự động bỏ qua chúng.
         let taken: Vec<&str> =
             self.entities.iter().filter(|e| !e.kept).filter_map(|e| e.custom_label.as_deref()).collect();
-        // Che Tên gọi: chữ cái nhiều Người cùng mang thì đánh số (B1, B2).
-        let initials: Vec<String> = self.entities.iter().filter_map(|e| self.given_name_initial(e)).collect();
+        // Tên nhãn chữ cái nhiều Thực thể cùng mang thì đánh số (B1, B2;
+        // Công ty TNHH B1, Công ty TNHH B2). So không phân biệt hoa/thường, dấu:
+        // "Công ty TNHH B" và "CÔNG TY TNHH B" đọc lên là một.
+        let letters: Vec<String> = self.entities.iter().filter_map(|e| self.letter_label(e)).map(|l| fold(&l)).collect();
+        // Tên nhãn tự động đã cấp (dạng `fold`).
         let mut used: Vec<String> = Vec::new();
         let mut out: Vec<LabeledEntity> = Vec::with_capacity(ordered.len());
         for e in ordered {
@@ -535,9 +555,9 @@ impl Case {
             } else if let Some(custom) = &e.custom_label {
                 Some(custom.clone())
             } else {
-                let candidates: Box<dyn Iterator<Item = String>> = match self.given_name_initial(e) {
+                let candidates: Box<dyn Iterator<Item = String>> = match self.letter_label(e) {
                     Some(letter) => {
-                        let alone = initials.iter().filter(|l| **l == letter).count() == 1;
+                        let alone = letters.iter().filter(|l| **l == fold(&letter)).count() == 1;
                         let plain = alone.then(|| letter.clone());
                         Box::new(plain.into_iter().chain((1..).map(move |n| format!("{letter}{n}"))))
                     }
@@ -545,9 +565,9 @@ impl Case {
                 };
                 let label = candidates
                     .into_iter()
-                    .find(|l| !taken.contains(&l.as_str()) && !used.contains(l))
+                    .find(|l| !taken.contains(&l.as_str()) && !used.contains(&fold(l)))
                     .expect("luôn có số chưa dùng");
-                used.push(label.clone());
+                used.push(fold(&label));
                 Some(label)
             };
             out.push(LabeledEntity {
@@ -613,8 +633,12 @@ impl Case {
         let index = match target {
             Target::Existing(id) => self.index_of(id)?,
             Target::New { entity_type, value } => {
-                self.insert(entity_type, value, Vec::new(), Origin::User);
-                self.entities.len() - 1
+                let (index, existing) = self.entity_for_new(entity_type, value, Origin::User);
+                // Người dùng vừa chọn che nơi này: Khu vực đang Giữ lại được che lại.
+                if existing {
+                    self.entities[index].kept = false;
+                }
+                index
             }
         };
         self.add_in_order(index, mentions);
@@ -648,6 +672,22 @@ impl Case {
             mentions,
         });
         self.entities.last_mut().expect("vừa thêm")
+    }
+
+    /// Chỗ của Thực thể nhận các Lần nhắc của một Thực thể mới: Khu vực đã có ở
+    /// cùng nơi (cùng một nơi là một Thực thể, dù đứng sau cơ quan nào và dù Đề
+    /// xuất hay người dùng đánh dấu), không thì một Thực thể mới chưa có Lần nhắc.
+    /// `true` khi là Thực thể đã có.
+    fn entity_for_new(&mut self, entity_type: EntityType, value: String, origin: Origin) -> (usize, bool) {
+        if entity_type == EntityType::Jurisdiction {
+            let key = value_key(entity_type, &value);
+            let same = |e: &Entity| e.entity_type == entity_type && value_key(entity_type, &e.value) == key;
+            if let Some(index) = self.entities.iter().position(same) {
+                return (index, true);
+            }
+        }
+        self.insert(entity_type, value, Vec::new(), origin);
+        (self.entities.len() - 1, false)
     }
 
     fn first_appearance(&self, e: &Entity) -> Position {
