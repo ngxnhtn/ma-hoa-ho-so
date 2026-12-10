@@ -143,6 +143,8 @@ interface Doc {
   personRedaction: PersonRedaction;
   /** Đang đánh dấu Dữ liệu chuẩn. */
   marking: boolean;
+  /** Vừa Xoá hết chỗ che: các Thực thể đã xoá không còn tính là chỗ đã xoá. */
+  cleared: boolean;
 }
 
 const docs = new Map<number, Doc>();
@@ -157,6 +159,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       manual_regions: doc.manual,
       person_redaction: null,
       marking_ground_truth: false,
+      can_clear: doc.manual.length > 0,
       can_undo: doc.steps > 0,
       can_redo: doc.redo > 0,
     };
@@ -197,6 +200,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
     manual_regions: doc.manual,
     person_redaction: doc.personRedaction,
     marking_ground_truth: doc.marking,
+    can_clear: entities.length > 0 || doc.manual.length > 0 || (doc.removed.size > 0 && !doc.cleared),
     can_undo: doc.steps > 0,
     can_redo: doc.redo > 0,
   };
@@ -271,6 +275,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         kept: new Set(),
         personRedaction: (args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION,
         marking: false,
+        cleared: false,
       });
       setTimeout(() => scheduleOcr(id), 50);
       return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
@@ -283,7 +288,14 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "page_words":
       return words(Number(args.page) % PAGE_LINES.length);
     case "case_view":
+      return view(doc!, done);
     case "suggest":
+      // Sau Xoá hết chỗ che, Đề xuất che lại che các Thực thể đã xoá (đã quên chỗ đã xoá).
+      if (doc!.cleared) {
+        doc!.removed.clear();
+        doc!.cleared = false;
+        return step();
+      }
       return view(doc!, done);
     case "find_entities": {
       const q = String(args.query).toLowerCase();
@@ -316,6 +328,12 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return step();
     case "remove_entity":
       doc!.removed.add(Number(args.id));
+      return step();
+    case "clear":
+      for (const e of ENTITIES) doc!.removed.add(e.id);
+      doc!.kept.clear();
+      doc!.manual = [];
+      doc!.cleared = true;
       return step();
     case "set_person_redaction":
       doc!.personRedaction = args.style as PersonRedaction;
@@ -372,8 +390,15 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
     case "plugin:dialog|ask":
     case "plugin:dialog|confirm":
-    case "plugin:dialog|message":
       return true;
+    case "plugin:dialog|message": {
+      // `ask`, `confirm` (bản plugin mới) hỏi qua `message` rồi so kết quả với
+      // nhãn nút đồng ý: trả về nhãn đó, như người dùng bấm đồng ý.
+      const buttons = args.buttons as string | { OkCancelCustom?: [string, string]; OkCustom?: string } | undefined;
+      if (buttons === "YesNo" || buttons === "YesNoCancel") return "Yes";
+      if (typeof buttons === "object") return buttons.OkCancelCustom?.[0] ?? buttons.OkCustom ?? "Ok";
+      return "Ok";
+    }
     default:
       return null;
   }

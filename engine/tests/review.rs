@@ -451,3 +451,74 @@ fn a_new_entity_is_not_propagated_once_marking_ground_truth_is_switched_on() {
     let hung = case(&review).entities().into_iter().find(|e| e.value == "Hùng").unwrap();
     assert_eq!(hung.mentions.len(), 1, "mọi Lần nhắc do người đánh dấu chọn");
 }
+
+#[test]
+fn clearing_removes_everything_redacted_in_one_step_that_undo_brings_back() {
+    let mut review = opened();
+    review.change(|s| s.case_mut()?.suggest_and_propagate(&[Person])).unwrap();
+    let an = id_of(&review, "Nguyễn Văn An");
+    review.change(|s| s.case_mut()?.set_kept(an, true)).unwrap();
+    let hoa = id_of(&review, "Lê Thị Hoa");
+    review.change(|s| Ok(s.case_mut()?.remove_entity(hoa))).unwrap();
+    draw(&mut review, "a", 50.0);
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+
+    // Hoàn tác trả lại đúng như trước, kể cả các chỗ đã xoá.
+    act(&mut review, "Xoá hết chỗ che", |s| Ok(s.clear()));
+
+    assert!(case(&review).entities().is_empty(), "kể cả Thực thể Giữ lại");
+    assert_eq!(review.state().manual_regions(), [], "Vùng che vẽ tay và con dấu");
+    assert!(review.state().redaction_plan().regions.is_empty(), "Bản đã che không che gì");
+    assert!(!review.state().can_clear(), "không còn gì để xoá");
+}
+
+#[test]
+fn after_clearing_a_deleted_seal_is_suggested_again() {
+    let mut review = opened();
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+    let id = review.state().manual_regions()[0].id.clone();
+    review.change(|s| Ok(s.remove_manual_region(&id))).unwrap();
+    assert!(review.state().can_clear(), "còn nhớ chỗ con dấu đã xoá");
+
+    review.change(|s| Ok(s.clear())).unwrap();
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+
+    assert_eq!(seals(&review), [seal_at(300.0)]);
+}
+
+#[test]
+fn clearing_is_possible_while_only_removed_places_are_remembered() {
+    let mut review = opened();
+    assert!(!review.state().can_clear(), "Hồ sơ vừa mở: không có gì để xoá");
+    let hung = review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person))).unwrap();
+    review.change(|s| Ok(s.case_mut()?.remove_entity(hung))).unwrap();
+    assert!(case(&review).entities().is_empty() && review.state().manual_regions().is_empty());
+
+    assert!(review.state().can_clear(), "còn nhớ chỗ đã xoá");
+    review.change(|s| Ok(s.clear())).unwrap();
+    assert!(!review.state().can_clear());
+}
+
+#[test]
+fn clearing_before_ocr_finishes_removes_hand_drawn_regions() {
+    let mut review = Review::default();
+    draw(&mut review, "a", 50.0);
+    assert!(review.state().can_clear());
+
+    review.change(|s| Ok(s.clear())).unwrap();
+
+    assert_eq!(review.state().manual_regions(), []);
+    assert!(review.undo(), "Hoàn tác được");
+    assert_eq!(review.state().manual_regions(), [drawn("a", 50.0)]);
+}
+
+#[test]
+fn marking_ground_truth_can_be_switched_on_after_clearing() {
+    let mut review = opened();
+    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person))).unwrap();
+
+    review.change(|s| Ok(s.clear())).unwrap();
+
+    review.set_marking_ground_truth(true).expect("Hồ sơ không còn Thực thể");
+    assert!(marking(&review));
+}

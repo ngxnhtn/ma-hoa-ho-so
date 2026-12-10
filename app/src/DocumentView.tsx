@@ -3,10 +3,12 @@
 // đang chọn, rồi hai thẻ Thực thể và Tìm để che. Mỗi tab có Hồ sơ riêng; tab
 // bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  Eraser,
   FileDown,
   LoaderCircle,
   Search,
@@ -37,6 +39,7 @@ import {
   addMentions,
   attachManualRegion,
   caseView,
+  clear,
   removeEntity,
   removeMention,
   mergeEntities,
@@ -93,6 +96,7 @@ const EMPTY_CASE: CaseView = {
   manual_regions: [],
   person_redaction: null,
   marking_ground_truth: false,
+  can_clear: false,
   can_undo: false,
   can_redo: false,
 };
@@ -354,6 +358,27 @@ function DocumentViewImpl(p: Props) {
     if (message) setStatus(message);
   }
 
+  /** Xoá hết chỗ che sau khi hỏi lại: về như lúc vừa OCR xong, quên các chỗ đã xoá. */
+  async function onClear() {
+    const counts = [
+      caseState.entities.length > 0 && `${caseState.entities.length} Thực thể`,
+      regions.length > 0 && `${regions.length} Vùng che`,
+    ].filter(Boolean);
+    // Trang trống, chỉ còn nhớ các chỗ đã xoá: hỏi về việc quên chúng.
+    const [question, okLabel] =
+      counts.length > 0
+        ? [`Xoá hết ${counts.join(" và ")} trên Tài liệu này để làm lại? Có thể Hoàn tác.`, "Xoá hết"]
+        : ["Quên các chỗ đã xoá để Đề xuất che che lại đủ? Có thể Hoàn tác.", "Quên"];
+    const go = await ask(question, { title: "Xoá hết chỗ che", kind: "warning", okLabel, cancelLabel: "Huỷ" });
+    if (!go) return;
+    try {
+      setCase(await clear(doc));
+      setStatus(`Đã xoá hết chỗ che (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
   /** Đề xuất che các Nhãn che `types` (và con dấu) đã chọn trong popup; Thực thể đã có giữ nguyên. */
   async function onSuggest(types: EntityType[], seals: boolean) {
     setChoosingSuggest(false);
@@ -571,6 +596,24 @@ function DocumentViewImpl(p: Props) {
                 onMarkingChanged={(v) => setCase(v, false)}
                 onMessage={setStatus}
               />
+              <div className="menu-separator" role="separator" />
+              <button
+                className="menu-item menu-item-danger"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  void onClear();
+                }}
+                disabled={!caseState.can_clear || suggesting}
+                title={
+                  suggesting
+                    ? "Chờ Đề xuất che xong"
+                    : "Bỏ mọi Thực thể, Vùng che và quên các chỗ đã xoá, để che lại từ đầu (Hoàn tác được)"
+                }
+              >
+                <Eraser size={16} />
+                Xoá hết chỗ che…
+              </button>
             </>
           )}
         </Menu>

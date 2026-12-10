@@ -239,6 +239,18 @@ impl Case {
         !self.entities.is_empty()
     }
 
+    /// Xoá hết chỗ che: bỏ mọi Thực thể (kể cả Giữ lại) và quên các Lần nhắc
+    /// người dùng đã bỏ, đã xác nhận, Cần duyệt, nên Đề xuất và Che đồng loạt lại
+    /// che được ở đó. Giữ Cách che Người, chế độ đánh dấu Dữ liệu chuẩn; mã
+    /// Thực thể không đánh lại (giao diện có thể còn giữ mã cũ).
+    pub fn clear(&mut self) {
+        self.entities.clear();
+        self.needs_review.clear();
+        self.confirmed.clear();
+        self.rejected.clear();
+    }
+
+
     pub(crate) fn set_marking_ground_truth(&mut self, on: bool) {
         self.marking_ground_truth = on;
     }

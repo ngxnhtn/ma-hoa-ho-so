@@ -117,6 +117,8 @@ export interface CaseView {
   person_redaction: PersonRedaction | null;
   /** Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt. */
   marking_ground_truth: boolean;
+  /** Còn gì để Xoá hết chỗ che (Thực thể, Vùng che, hay chỗ đã xoá). */
+  can_clear: boolean;
   can_undo: boolean;
   can_redo: boolean;
 }
@@ -224,6 +226,8 @@ export const addManualRegion = (doc: DocId, region: ManualRegion) =>
 export const updateManualRegion = (doc: DocId, region: ManualRegion) =>
   invoke<CaseView>("update_manual_region", { doc, region });
 export const removeManualRegion = (doc: DocId, id: string) => invoke<CaseView>("remove_manual_region", { doc, id });
+/** Xoá hết chỗ che: về như lúc vừa OCR xong, quên các chỗ đã xoá (một bước Hoàn tác). */
+export const clear = (doc: DocId) => invoke<CaseView>("clear", { doc });
 /** Hoàn tác, Làm lại một thao tác Duyệt của Tài liệu; lịch sử riêng từng tab. */
 export const undo = (doc: DocId) => invoke<CaseView>("undo", { doc });
 export const redo = (doc: DocId) => invoke<CaseView>("redo", { doc });

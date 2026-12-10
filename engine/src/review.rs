@@ -86,6 +86,26 @@ impl ReviewState {
         }
     }
 
+    /// Xoá hết chỗ che: về như lúc vừa OCR xong (xem [`Case::clear`]), bỏ mọi
+    /// Vùng che vẽ tay và con dấu, quên chỗ đã Đề xuất con dấu. OCR chưa xong
+    /// hay thất bại thì chỉ có Vùng che vẽ tay, con dấu.
+    pub fn clear(&mut self) {
+        if let Some(case) = &mut self.case {
+            case.clear();
+        }
+        self.manual_regions.clear();
+        self.suggested_seals.clear();
+    }
+
+    /// Còn gì để Xoá hết chỗ che: Thực thể, Vùng che, hay chỗ người dùng đã xoá.
+    /// Tính từ chính [`ReviewState::clear`], để thứ gì cần quên thêm sau này
+    /// cũng được tính.
+    pub fn can_clear(&self) -> bool {
+        let mut cleared = self.clone();
+        cleared.clear();
+        cleared != *self
+    }
+
     /// Những gì Bản đã che tô đặc: Vùng che vẽ tay cộng các Thực thể. OCR chưa
     /// xong hay thất bại thì chỉ có Vùng che vẽ tay, không có lớp chữ.
     pub fn redaction_plan(&self) -> RedactionPlan {

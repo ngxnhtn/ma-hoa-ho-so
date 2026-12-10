@@ -330,6 +330,8 @@ struct CaseView {
     person_redaction: Option<PersonRedaction>,
     /// Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt.
     marking_ground_truth: bool,
+    /// Còn gì để Xoá hết chỗ che (Thực thể, Vùng che, hay chỗ đã xoá).
+    can_clear: bool,
     can_undo: bool,
     can_redo: bool,
 }
@@ -347,6 +349,7 @@ fn view(review: &Review) -> CaseView {
         manual_regions: state.manual_regions().to_vec(),
         person_redaction: state.case().map(Case::person_redaction),
         marking_ground_truth: state.case().is_some_and(Case::marking_ground_truth),
+        can_clear: state.can_clear(),
         can_undo: review.can_undo(),
         can_redo: review.can_redo(),
     }
@@ -447,6 +450,15 @@ fn update_manual_region(doc: DocId, region: ManualRegion, session: State<Session
 fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
         s.remove_manual_region(&id);
+        Ok(())
+    })
+}
+
+/// Xoá hết chỗ che của Tài liệu: về như lúc vừa OCR xong (một bước Hoàn tác).
+#[tauri::command]
+fn clear(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
+    change(&session, doc, |s| {
+        s.clear();
         Ok(())
     })
 }
@@ -850,6 +862,7 @@ fn main() {
             add_manual_region,
             update_manual_region,
             remove_manual_region,
+            clear,
             undo,
             redo,
             remove_mention,

@@ -199,3 +199,87 @@ fn a_selection_spanning_two_lines_becomes_one_mention_covering_whole_words() {
     assert_eq!(m.text, "Khuất Thị Bình");
     assert_eq!(m.regions.len(), 2, "mỗi dòng một Vùng che, phủ trọn từ OCR");
 }
+
+/// Bản án có Người để Đề xuất che tìm; hai người cùng Tên gọi "Hùng".
+const COURT: &[&str] = &[
+    "Thẩm phán: Ông Nguyễn Văn An; Thư ký: Bà Lê Thị Hoa;",
+    "Bị cáo Nguyễn Văn Hùng gặp bị hại Trần Mạnh Hùng.",
+    "Hùng bỏ chạy, Hùng ngã.",
+];
+
+/// Một Thực thể như người dùng thấy: Tên nhãn, Giá trị gốc, Giữ lại, Lần nhắc, Cần duyệt.
+type Shown = (Option<String>, String, bool, Vec<engine::Mention>, Vec<bool>);
+
+/// Các Thực thể như người dùng thấy, không kể mã Thực thể.
+fn shown(case: &Case) -> Vec<Shown> {
+    case.entities().into_iter().map(|e| (e.label, e.value, e.kept, e.mentions, e.needs_review)).collect()
+}
+
+#[test]
+fn after_clearing_suggesting_again_redacts_everything_a_new_case_would() {
+    let suggested = || {
+        let mut case = Case::new(doc(COURT));
+        case.set_person_redaction(engine::PersonRedaction::GivenName);
+        case.suggest_and_propagate(&[EntityType::Person]).unwrap();
+        case
+    };
+    let fresh = suggested();
+    assert!(fresh.entities().len() >= 3, "{:?}", shown(&fresh));
+    assert!(fresh.entities().iter().any(|e| e.needs_review.contains(&true)), "có Lần nhắc Cần duyệt");
+
+    // Người dùng đã Duyệt: Giữ lại, đặt Tên nhãn tuỳ chỉnh, xoá Thực thể, bỏ chọn kết quả tìm.
+    let mut case = suggested();
+    let ids: Vec<_> = case.entities().iter().map(|e| e.id).collect();
+    case.set_kept(ids[0], true).unwrap();
+    case.set_custom_label(ids[1], Some("Bị cáo A")).unwrap();
+    case.remove_entity(ids[2]);
+    let lone = case.search("Hùng", EXACT).into_iter().filter(|r| r.taken_by.is_none()).map(|r| r.mention).collect();
+    case.decline(lone);
+
+    case.clear();
+
+    assert!(case.entities().is_empty(), "kể cả Thực thể Giữ lại, có Tên nhãn tuỳ chỉnh");
+    assert_eq!(case.person_redaction(), engine::PersonRedaction::GivenName, "Cách che Người giữ nguyên");
+    case.suggest_and_propagate(&[EntityType::Person]).unwrap();
+    assert_eq!(shown(&case), shown(&fresh), "che lại cả chỗ đã xoá, Cần duyệt như mới, Tên nhãn đánh lại từ đầu");
+}
+
+#[test]
+fn clearing_keeps_marking_ground_truth() {
+    let truth = engine::GroundTruth { document: "x".into(), entities: vec![] };
+    let mut case = Case::from_ground_truth(doc(COURT), &truth);
+    new_entity(&mut case, "Nguyễn Văn Hùng", EntityType::Person);
+
+    case.clear();
+
+    assert!(case.entities().is_empty());
+    assert!(case.marking_ground_truth(), "vẫn đánh dấu Dữ liệu chuẩn");
+}
+
+/// Người dùng tạo tay hai người cùng Tên gọi "Hùng", mỗi lần Che đồng loạt.
+fn two_hungs(case: &mut Case) {
+    for name in ["Nguyễn Văn Hùng", "Trần Mạnh Hùng"] {
+        new_entity(case, name, EntityType::Person);
+        case.propagate_after_new_entity();
+    }
+}
+
+#[test]
+fn after_clearing_mentions_the_user_had_confirmed_need_review_again() {
+    let mut fresh = Case::new(doc(COURT));
+    two_hungs(&mut fresh);
+    let flagged = |case: &Case| {
+        case.entities()
+            .into_iter()
+            .find_map(|e| Some(engine::MentionRef { entity: e.id, index: e.needs_review.iter().position(|&f| f)? }))
+    };
+    assert!(flagged(&fresh).is_some(), "chữ Hùng đứng riêng Cần duyệt: {:?}", shown(&fresh));
+
+    let mut case = Case::new(doc(COURT));
+    two_hungs(&mut case);
+    case.mark_reviewed(flagged(&case).unwrap()).unwrap();
+    case.clear();
+    two_hungs(&mut case);
+
+    assert_eq!(shown(&case), shown(&fresh));
+}

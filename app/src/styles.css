@@ -963,6 +963,13 @@ input[type="radio"] {
   flex: none;
   color: var(--text-muted);
 }
+.menu-item-danger:not(:disabled),
+.menu-item-danger:not(:disabled) svg {
+  color: var(--danger);
+}
+.menu-item-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
