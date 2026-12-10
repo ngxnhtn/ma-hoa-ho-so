@@ -93,7 +93,10 @@ export interface LabeledRegion {
   mention: MentionRef | null;
 }
 
-/** Vùng che vẽ tay, chưa gắn Thực thể; `id` do giao diện đặt. */
+/**
+ * Vùng che không gắn Thực thể: vẽ tay (`id` do giao diện đặt), hay Đề xuất đặt
+ * lên một con dấu (`id` dạng `dau-<số>`). Kéo, đổi cỡ, xoá như nhau.
+ */
 export interface ManualRegion extends RedactionRegion {
   id: string;
   /** Mang Nhãn che Con dấu, chữ ký: Bản đã che in {@link SEAL_LABEL}. Không có: ô đen không chữ. */
@@ -134,9 +137,10 @@ export interface OpenedDocument {
 export const openDocument = (
   path: string,
   suggest: EntityType[] | null,
+  seals: boolean,
   ocrEngine: OcrChoice,
   personRedaction: PersonRedaction,
-) => invoke<OpenedDocument>("open_document", { path, suggest, ocrEngine, personRedaction });
+) => invoke<OpenedDocument>("open_document", { path, suggest, seals, ocrEngine, personRedaction });
 
 /** Cách che Người của một Hồ sơ: Che cả họ tên ("Người #1") hoặc Che Tên gọi ("Phạm Văn B"). */
 export type PersonRedaction = "FullName" | "GivenName";
@@ -168,8 +172,12 @@ export async function renderPage(doc: DocId, index: number, dpi: number): Promis
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = (doc: DocId) => invoke<CaseView>("case_view", { doc });
-/** Thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
-export const suggest = (doc: DocId, types: EntityType[]) => invoke<CaseView>("suggest", { doc, types });
+/**
+ * Thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan truyền, giữ nguyên
+ * Thực thể đã có. `seals`: đặt cả Vùng che Con dấu, chữ ký lên các con dấu đỏ.
+ */
+export const suggest = (doc: DocId, types: EntityType[], seals: boolean) =>
+  invoke<CaseView>("suggest", { doc, types, seals });
 
 /** Một từ OCR trên trang. */
 export interface WordView {

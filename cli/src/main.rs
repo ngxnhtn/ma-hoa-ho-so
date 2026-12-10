@@ -2,6 +2,7 @@
 
 mod eval;
 mod masked;
+mod seals;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,7 +11,7 @@ use anyhow::Context;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use engine::{
     Bundled, ColorMode, Engine, ExportOptions, GroundTruth, LeakPlace, OcrEngine, RedactionPlan, RedactionRegion, Tesseract,
-    locate,
+    is_redacted_output, locate,
 };
 
 #[derive(Parser)]
@@ -148,6 +149,17 @@ enum Command {
         #[command(flatten)]
         ocr: OcrArgs,
     },
+    /// Tìm con dấu đỏ trên mọi trang (như Đề xuất con dấu trong app), in cỡ và
+    /// vị trí từng dấu. Nhận đường dẫn tới Tài liệu hoặc thư mục; bỏ qua Bản đã
+    /// che. Không in chữ hay ảnh của Tài liệu.
+    Seals {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// Ghi ảnh mọi trang, khung xanh quanh từng Vùng che đề xuất, vào thư
+        /// mục này (`<tên>-tr<số trang>.jpg`) để tự xem đúng sai và chỗ sót.
+        #[arg(long)]
+        preview: Option<PathBuf>,
+    },
     /// Tìm giá trị gốc còn lộ trong Bản đã che (lớp chữ và ảnh). Mã thoát 1
     /// nếu có rò rỉ, 2 nếu có lỗi.
     Verify {
@@ -196,6 +208,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("{}", serde_json::to_string_pretty(&text)?);
         }
         Command::Eval { paths, missed, ocr } => eval::run(&engine, &ocr.chosen()?, &paths, missed)?,
+        Command::Seals { paths, preview } => seals::run(&engine, &paths, preview.as_deref())?,
         Command::Verify { redacted, values, ocr } => {
             let values = read_values(&values)?;
             let leaks = engine.find_leaks(&load(&engine, &redacted)?, &values, ocr.chosen()?.engine())?;
@@ -235,6 +248,30 @@ fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
 }
 
 /// Nạp một PDF (Tài liệu hoặc Bản đã che).
+/// Các Tài liệu (PDF, trừ Bản đã che) trong các file/thư mục, theo tên.
+pub(crate) fn documents(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            for entry in std::fs::read_dir(p).with_context(|| format!("đọc thư mục {}", p.display()))? {
+                out.push(entry?.path());
+            }
+        } else {
+            out.push(p.clone());
+        }
+    }
+    out.retain(|p| {
+        let is_pdf = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        is_pdf && !is_redacted_output(p)
+    });
+    out.sort();
+    Ok(out)
+}
+
+pub(crate) fn file_name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 pub(crate) fn load(engine: &Engine, path: &Path) -> anyhow::Result<engine::Document> {
     engine.load(read(path)?).with_context(|| format!("không đọc được PDF {}", path.display()))
 }

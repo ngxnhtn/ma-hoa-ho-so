@@ -32,6 +32,7 @@ import { PERSON_REDACTIONS } from "./personRedaction";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, type Ocr } from "./OcrBanner";
 import {
+  SEAL_LABEL,
   addManualRegion,
   addMentions,
   attachManualRegion,
@@ -109,6 +110,8 @@ interface Props {
   types: EntityTypeInfo[];
   /** Các Nhãn che được tự nhận diện (Cài đặt). */
   suggestTypes: EntityType[];
+  /** Đề xuất cả con dấu đỏ (Cài đặt). */
+  suggestSeals: boolean;
   /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
   onChanged(doc: DocId): void;
   /** Vừa lưu Dữ liệu chuẩn. */
@@ -359,12 +362,15 @@ function DocumentViewImpl(p: Props) {
   /** Đề xuất các Nhãn che đã chọn trong Cài đặt; Thực thể đã có giữ nguyên. */
   async function onSuggest() {
     const before = caseState.entities.length;
+    const sealsBefore = caseState.manual_regions.filter((r) => r.seal).length;
     setSuggesting(true);
     try {
-      const view = await suggest(doc, p.suggestTypes);
+      const view = await suggest(doc, p.suggestTypes, p.suggestSeals);
       setCase(view);
       setSuggested(true);
-      setStatus(`Đề xuất đã thêm ${view.entities.length - before} Thực thể, hãy soát lại`);
+      const seals = view.manual_regions.filter((r) => r.seal).length - sealsBefore;
+      const sealNote = seals > 0 ? `, ${seals} con dấu` : "";
+      setStatus(`Đề xuất đã thêm ${view.entities.length - before} Thực thể${sealNote}, hãy soát lại`);
     } catch (e) {
       setStatus(`Đề xuất thất bại: ${e}`);
     } finally {
@@ -424,10 +430,11 @@ function DocumentViewImpl(p: Props) {
   const onPage = regions.filter((r) => r.page === page);
   const ocrDone = p.ocr.state === "done";
   const ocrPending = p.ocr.state === "running" || p.ocr.state === "queued";
-  const chosenTypeNames = p.types
-    .filter((t) => p.suggestTypes.includes(t.id))
-    .map((t) => t.name)
-    .join(", ");
+  const chosenTypeNames = [
+    ...p.types.filter((t) => p.suggestTypes.includes(t.id)).map((t) => t.name),
+    ...(p.suggestSeals ? [SEAL_LABEL] : []),
+  ].join(", ");
+  const nothingToSuggest = p.suggestTypes.length === 0 && !p.suggestSeals;
   /** Lớp chữ bôi đen được chỉ có khi OCR xong; trước đó (hay khi OCR thất bại) chỉ vẽ Vùng che được. */
   const textReady = ocrDone;
   const drawing = drawMode || shiftHeld || !textReady;
@@ -480,12 +487,12 @@ function DocumentViewImpl(p: Props) {
             <button
               className="btn btn-ghost"
               onClick={() => void onSuggest()}
-              disabled={!ocrDone || suggesting || p.suggestTypes.length === 0}
+              disabled={!ocrDone || suggesting || nothingToSuggest}
               aria-label="Đề xuất"
               title={
                 !ocrDone
                   ? "Chờ OCR xong"
-                  : p.suggestTypes.length === 0
+                  : nothingToSuggest
                     ? "Chưa chọn Nhãn che nào trong Cài đặt"
                     : `Nhận diện tự động (${chosenTypeNames}): thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
               }

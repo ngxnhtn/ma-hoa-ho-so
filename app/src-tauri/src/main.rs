@@ -54,6 +54,8 @@ struct Tab {
     review: Mutex<Review>,
     /// Các Nhãn che cần Đề xuất khi OCR xong; `None`: không Đề xuất.
     suggest: Option<Vec<EntityType>>,
+    /// Đề xuất cả con dấu khi OCR xong (khi có Đề xuất).
+    seals: bool,
     /// Engine OCR chọn trong Cài đặt lúc mở.
     ocr_engine: OcrChoice,
     /// Cách che Người chọn trong Cài đặt lúc mở, cho Hồ sơ khi OCR xong.
@@ -105,6 +107,7 @@ struct OpenReply {
 async fn open_document(
     path: PathBuf,
     suggest: Option<Vec<EntityType>>,
+    seals: bool,
     ocr_engine: OcrChoice,
     person_redaction: PersonRedaction,
     app: AppHandle,
@@ -137,6 +140,7 @@ async fn open_document(
             document,
             review: Mutex::default(),
             suggest,
+            seals,
             ocr_engine,
             person_redaction,
             cancel: AtomicBool::new(false),
@@ -197,15 +201,25 @@ fn start_ocr(app: AppHandle, doc: DocId) {
                 }
                 case
             });
+            // Con dấu tìm trên ảnh trang, không cần chữ OCR (OCR thất bại vẫn đặt được);
+            // dựng trang lỗi thì bỏ qua.
+            let seals = if tab.suggest.is_some() && tab.seals && !tab.cancel.load(Ordering::SeqCst) {
+                engine.find_seals_in(&tab.document).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             // Tab đã đóng trong lúc OCR: bỏ kết quả.
             if !tab.cancel.load(Ordering::SeqCst) {
+                let mut review = tab.review.lock().unwrap();
                 let error = match result {
                     Ok(case) => {
-                        tab.review.lock().unwrap().start_case(case);
+                        review.start_case(case);
                         None
                     }
                     Err(e) => Some(e.to_string()),
                 };
+                review.start_seals(seals);
+                drop(review);
                 let _ = app.emit("ocr-finished", OcrFinished { doc, error });
             }
         }
@@ -459,22 +473,28 @@ fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdR
 
 /// Bấm Đề xuất: thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan
 /// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Nhãn che trong Cài
-/// đặt). Chạy nền vì Lan truyền tìm khắp Tài liệu, và chạy trên bản sao Hồ sơ
+/// đặt); `seals`: đặt cả Vùng che lên các con dấu (trừ chỗ đã che hay đã xoá). Chạy nền vì Lan truyền tìm khắp Tài liệu, và chạy trên bản sao Hồ sơ
 /// để trong lúc đó các thao tác khác (chạy trên luồng của cửa sổ) không phải
 /// chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi đè, báo bấm lại.
 #[tauri::command]
-async fn suggest(doc: DocId, types: Vec<EntityType>, app: AppHandle) -> CmdResult<CaseView> {
+async fn suggest(doc: DocId, types: Vec<EntityType>, seals: bool, app: AppHandle) -> CmdResult<CaseView> {
     in_background(app, move |app| {
         let session = app.state::<Session>();
         let before = with_case(&session, doc, Case::clone)?;
         let mut suggested = before.clone();
         suggested.suggest_and_propagate(&types);
+        let found = if seals {
+            app.state::<Engine>().find_seals_in(&tab(&session, doc)?.document).map_err(to_message)?
+        } else {
+            Vec::new()
+        };
         with_review(&session, doc, |r| {
             if r.state().case() != Some(&before) {
                 return Err("Hồ sơ vừa được sửa trong lúc Đề xuất; hãy bấm Đề xuất lại".into());
             }
             r.change(|s| {
                 *s.case_mut()? = suggested;
+                s.suggest_seals(found);
                 Ok(())
             })
             .map_err(to_message)?;

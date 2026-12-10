@@ -50,6 +50,15 @@ impl Rect {
         (right > x && bottom > y).then_some(Rect { x, y, width: right - x, height: bottom - y })
     }
 
+    /// Phần của hình này nằm dưới `other`, theo diện tích (0 tới 1).
+    pub fn share_covered_by(&self, other: &Rect) -> f32 {
+        let area = self.width * self.height;
+        match self.intersection(other) {
+            Some(c) if area > 0.0 => c.width * c.height / area,
+            _ => 0.0,
+        }
+    }
+
     pub fn intersects(&self, other: &Rect) -> bool {
         self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
     }

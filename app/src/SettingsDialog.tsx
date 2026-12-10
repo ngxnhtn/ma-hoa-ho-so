@@ -1,18 +1,20 @@
 // Hộp Cài đặt: các Nhãn che được tự nhận diện (Đề xuất), Tự đề xuất khi
 // mở, cách che Người, Mẫu xuất của Bản đã che, Bảng đối chiếu khi Xuất tất cả và
-// engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Người và Khu
-// vực, có Tự đề xuất, Che Tên gọi, Giữ nguyên, không xuất kèm bảng, Tesseract.
+// engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Tên người,
+// Khu vực và Con dấu, chữ ký, có Tự đề xuất, Che Tên gọi, Giữ nguyên, không xuất
+// kèm bảng, Tesseract.
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import type {
-  ColorMode,
-  EntityType,
-  EntityTypeInfo,
-  ExportOptions,
-  OcrChoice,
-  OcrEngineInfo,
-  PersonRedaction,
-  TableFormat,
+import {
+  SEAL_LABEL,
+  type ColorMode,
+  type EntityType,
+  type EntityTypeInfo,
+  type ExportOptions,
+  type OcrChoice,
+  type OcrEngineInfo,
+  type PersonRedaction,
+  type TableFormat,
 } from "./engine";
 import {
   COLOR_MODES,
@@ -55,6 +57,17 @@ export function saveSuggestTypes(types: EntityType[]) {
   localStorage.setItem(TYPES_KEY, JSON.stringify(types));
 }
 
+const SEALS_KEY = "tu-che-con-dau";
+
+/** Đề xuất con dấu (Con dấu, chữ ký): mặc định bật. */
+export function loadSuggestSeals(): boolean {
+  return localStorage.getItem(SEALS_KEY) !== "off";
+}
+
+export function saveSuggestSeals(on: boolean) {
+  localStorage.setItem(SEALS_KEY, on ? "on" : "off");
+}
+
 const OCR_KEY = "engine-ocr";
 
 export function loadOcrEngine(): OcrChoice {
@@ -79,6 +92,9 @@ interface Props {
   entityTypes: EntityTypeInfo[];
   suggestTypes: EntityType[];
   onChange(types: EntityType[]): void;
+  /** Đề xuất cả con dấu đỏ (Vùng che Con dấu, chữ ký). */
+  suggestSeals: boolean;
+  onSuggestSealsChange(on: boolean): void;
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   autoSuggest: boolean;
   onAutoSuggestChange(on: boolean): void;
@@ -171,6 +187,10 @@ export function SettingsDialog(p: Props) {
                 {t.name}
               </label>
             ))}
+            <label className="check" title="Vệt đỏ hình con dấu trên bản scan màu (không tìm được trên bản xám, đen trắng)">
+              <input type="checkbox" checked={p.suggestSeals} onChange={(e) => p.onSuggestSealsChange(e.target.checked)} />
+              {SEAL_LABEL}
+            </label>
           </div>
         </section>
 

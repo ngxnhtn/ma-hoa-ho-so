@@ -1,7 +1,7 @@
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use engine::{Case, EntityType, GroundTruth, Mention, RedactionRegion, TruthEntity};
@@ -13,20 +13,13 @@ fn hoso(args: &[&Path]) -> Output {
         .unwrap()
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("hoso-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
 
 #[test]
 fn eval_scores_every_document_with_ground_truth_in_a_directory() {
-    let dir = temp_dir("eval");
+    let dir = common::temp_dir("eval");
     let (pdf, text) = common::text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành"]]);
     std::fs::write(dir.join("a.pdf"), pdf).unwrap();
     std::fs::write(dir.join("a_da-che.pdf"), common::text_pdf(&[&["đã che"]])).unwrap();
@@ -61,7 +54,7 @@ fn eval_scores_every_document_with_ground_truth_in_a_directory() {
 
 #[test]
 fn verify_exits_with_an_error_when_a_value_is_still_visible() {
-    let dir = temp_dir("verify");
+    let dir = common::temp_dir("verify");
     let engine = common::engine();
     let (pdf, text) = common::text_pdf_with_text(&[&["Bị cáo Nguyễn Văn Thành", "sinh năm 1986 tại Hà Nội"]]);
     let mut case = Case::new(text);

@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+pub mod drawing;
 
 use engine::{Engine, Rect, RedactionRegion};
 use image::{ImageEncoder, Rgb, RgbImage};
@@ -229,29 +230,54 @@ pub fn text_image_wide(lines: &[&str], width_pt: f32) -> TextFixture {
 
 /// PDF mỗi trang là ảnh xám (không nén) của một `text_image`.
 pub fn text_pdf(pages: &[&[&str]]) -> Vec<u8> {
+    let fixtures: Vec<TextFixture> = pages.iter().map(|lines| text_image(lines)).collect();
+    images_pdf(fixtures.iter().map(|fx| PageImage {
+        raw: fx.image.as_raw(),
+        width: fx.image.width(),
+        height: fx.image.height(),
+        size_pt: (fx.width_pt, fx.height_pt),
+        rgb: false,
+    }))
+}
+
+/// Một trang của [`images_pdf`]: ảnh (8 bit, xám hay RGB, không nén) phủ cả trang.
+struct PageImage<'a> {
+    raw: &'a [u8],
+    width: u32,
+    height: u32,
+    size_pt: (f32, f32),
+    rgb: bool,
+}
+
+/// PDF mỗi trang là một ảnh phủ cả trang.
+fn images_pdf<'a>(pages: impl IntoIterator<Item = PageImage<'a>>) -> Vec<u8> {
     let mut pdf = Pdf::new();
     let (catalog, tree) = (Ref::new(1), Ref::new(2));
     let mut next = 3;
     let mut page_ids = Vec::new();
-    for lines in pages {
-        let fx = text_image(lines);
+    for im in pages {
         let (page, content, img) = (Ref::new(next), Ref::new(next + 1), Ref::new(next + 2));
         next += 3;
         page_ids.push(page);
+        let (w_pt, h_pt) = im.size_pt;
 
         let mut p = pdf.page(page);
-        p.parent(tree).media_box(PdfRect::new(0.0, 0.0, fx.width_pt, fx.height_pt)).contents(content);
+        p.parent(tree).media_box(PdfRect::new(0.0, 0.0, w_pt, h_pt)).contents(content);
         p.resources().x_objects().pair(Name(b"Im"), img);
         p.finish();
 
-        let mut x = pdf.image_xobject(img, fx.image.as_raw());
-        x.width(fx.image.width() as i32).height(fx.image.height() as i32);
-        x.color_space().device_gray();
+        let mut x = pdf.image_xobject(img, im.raw);
+        x.width(im.width as i32).height(im.height as i32);
+        if im.rgb {
+            x.color_space().device_rgb();
+        } else {
+            x.color_space().device_gray();
+        }
         x.bits_per_component(8);
         x.finish();
 
         let mut c = Content::new();
-        c.transform([fx.width_pt, 0.0, 0.0, fx.height_pt, 0.0, 0.0]);
+        c.transform([w_pt, 0.0, 0.0, h_pt, 0.0, 0.0]);
         c.x_object(Name(b"Im"));
         pdf.stream(content, &c.finish());
     }
@@ -326,4 +352,18 @@ pub fn add_entity(case: &mut engine::Case, query: &str, entity_type: engine::Ent
 /// Nạp PDF (Tài liệu hoặc Bản đã che) để dựng trang, OCR, xuất.
 pub fn load(engine: &Engine, pdf: &[u8]) -> engine::Document {
     engine.load(pdf.to_vec()).expect("PDF đọc được")
+}
+
+/// PDF một trang là ảnh màu `img` (không nén) dựng ở `dpi`.
+pub fn image_pdf(img: &RgbImage, dpi: f32) -> Vec<u8> {
+    let size_pt = (img.width() as f32 * 72.0 / dpi, img.height() as f32 * 72.0 / dpi);
+    images_pdf([PageImage { raw: img.as_raw(), width: img.width(), height: img.height(), size_pt, rgb: true }])
+}
+
+/// Thư mục tạm trống, riêng cho lần chạy test này.
+pub fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("hoso-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }

@@ -17,7 +17,7 @@ Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đ
 _Avoid_: đối tượng, tên
 
 **Nhãn che** (`EntityType`):
-Phân loại của Thực thể (hoặc của Vùng che vẽ tay), quyết định phần chữ của Tên nhãn. Gồm, theo thứ tự: Tên người (phần chữ của Tên nhãn là `Người`), Địa chỉ, Số văn bản, Giấy tờ (CCCD/CMND/hộ chiếu/số giam, số tài khoản, biển số, số điện thoại, email, số khung, số máy, IMEI), Khu vực, Tổ chức, Con dấu, chữ ký, và Khác (người dùng đặt một Nhãn che tự đặt). Ngày sinh không có Nhãn che riêng và mặc định không bị che; cần che thì người dùng tự đánh dấu vào Khác.
+Phân loại của Thực thể (hoặc của Vùng che không gắn Lần nhắc), quyết định phần chữ của Tên nhãn. Gồm, theo thứ tự: Tên người (phần chữ của Tên nhãn là `Người`), Địa chỉ, Số văn bản, Giấy tờ (CCCD/CMND/hộ chiếu/số giam, số tài khoản, biển số, số điện thoại, email, số khung, số máy, IMEI), Khu vực, Tổ chức, Con dấu, chữ ký, và Khác (người dùng đặt một Nhãn che tự đặt). Ngày sinh không có Nhãn che riêng và mặc định không bị che; cần che thì người dùng tự đánh dấu vào Khác.
 _Avoid_: loại thực thể, loại
 
 **Khu vực** (`Jurisdiction`):
@@ -31,7 +31,7 @@ Số hiệu của một văn bản tố tụng (bản án, thụ lý, quyết đ
 Doanh nghiệp, hợp tác xã, ngân hàng hay tổ chức khác không phải cơ quan nhà nước (cơ quan nhà nước thì địa danh trong tên là **Khu vực**). Cả cụm tên bị che, kể cả chi nhánh; Tên nhãn giữ nguyên loại hình như trong văn bản và thay tên riêng bằng chữ cái đầu của nó, viết hoa không dấu, theo Nghị quyết 03/2017/NQ-HĐTP: "Công ty TNHH Bình Minh" → `Công ty TNHH B`, "Hợp tác xã Tân Tiến" → `Hợp tác xã T`. Trùng chữ cái thì thêm số theo thứ tự xuất hiện (`B1`, `B2`).
 
 **Con dấu, chữ ký**:
-Nhãn che của Vùng che vẽ tay đặt lên hình con dấu hoặc chữ ký (thường đóng đè lên nhau, một Vùng che cho cả hai). Vùng che in chữ `Con dấu, chữ ký`, không đánh số; không phải Thực thể nên không có Giá trị gốc và không vào Bảng đối chiếu.
+Nhãn che của Vùng che không gắn Lần nhắc đặt lên hình con dấu (tròn, dấu giáp lai, dấu treo), dấu tên, dấu chức danh hoặc chữ ký (thường đóng đè lên nhau, một Vùng che cho cả hai), do người dùng vẽ tay hoặc phần mềm tự đặt lên vệt đỏ có hình con dấu. Vùng che in chữ `Con dấu, chữ ký`, không đánh số; không phải Thực thể nên không có Giá trị gốc và không vào Bảng đối chiếu.
 
 **Nhãn che tự đặt** (`category`):
 Tên người dùng tự đặt cho một Thực thể có Nhãn che Khác, dùng làm phần chữ của Tên nhãn: `Trường học #1`, `Ngày sinh #1`.
@@ -56,7 +56,7 @@ _Avoid_: che một phần, mã hoá tên
 Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Khu vực không Lan truyền (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
 
 **Vùng che** (`RedactionRegion`):
-Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay thì có thể không gắn với Lần nhắc nào, và mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
+Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay và Vùng che con dấu do Đề xuất đặt thì không gắn với Lần nhắc nào. Vùng che vẽ tay mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
 _Avoid_: box, highlight
 
 **Tên nhãn** (`Label`):
@@ -94,7 +94,7 @@ Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên 
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
-Lần nhắc do phần mềm tự nhận diện, kèm Nhãn che dự đoán. Mặc định Đề xuất trở thành Thực thể và bị che ngay; khi Duyệt, người dùng Giữ lại hoặc xoá những Thực thể không cần che.
+Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn che dự đoán, hoặc một Vùng che Con dấu, chữ ký đặt lên con dấu đỏ trên ảnh trang (Đề xuất con dấu). Mặc định Đề xuất bị che ngay (Lần nhắc thành Thực thể; Vùng che con dấu dùng như Vùng che vẽ tay); khi Duyệt, người dùng Giữ lại, sửa hoặc xoá những gì không cần che. Chỗ người dùng đã xoá thì Đề xuất lại không đặt lại.
 _Avoid_: dự đoán, prediction
 
 **Dữ liệu chuẩn** (`GroundTruth`):

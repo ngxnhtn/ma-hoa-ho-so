@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use engine::{
     Case, DocumentText, Engine, GroundTruth, Mention, Scorecard, Suggestion, TypeScore, document_sibling,
-    ground_truth_path, is_redacted_output, misses, score,
+    ground_truth_path, misses, score,
 };
-use crate::ChosenOcr;
+use crate::{ChosenOcr, documents, file_name};
 use serde::{Deserialize, Serialize};
 
 pub fn run(engine: &Engine, ocr: &ChosenOcr, paths: &[PathBuf], show_misses: bool) -> anyhow::Result<()> {
@@ -56,29 +56,6 @@ fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
         .collect()
 }
 
-/// Các Tài liệu (PDF, trừ Bản đã che) trong các file/thư mục, theo tên.
-fn documents(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    for p in paths {
-        if p.is_dir() {
-            for entry in std::fs::read_dir(p).with_context(|| format!("đọc thư mục {}", p.display()))? {
-                out.push(entry?.path());
-            }
-        } else {
-            out.push(p.clone());
-        }
-    }
-    out.retain(|p| {
-        let is_pdf = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-        is_pdf && !is_redacted_output(p)
-    });
-    out.sort();
-    Ok(out)
-}
-
-pub(crate) fn file_name(p: &Path) -> String {
-    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
-}
 
 /// Kết quả OCR lưu cạnh Tài liệu (`<tên>.ocr.json` với Tesseract, mỗi engine
 /// một đuôi riêng), kèm mã băm của file PDF và dấu hiệu của engine OCR để biết

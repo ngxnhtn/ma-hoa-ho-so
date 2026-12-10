@@ -13,5 +13,5 @@ export const TYPE_COLOR: Record<EntityType, string> = {
   Other: "var(--t-other)",
 };
 
-/** Màu của Nhãn che Con dấu, chữ ký (chỉ có ở Vùng che vẽ tay). */
+/** Màu của Nhãn che Con dấu, chữ ký (chỉ có ở Vùng che không gắn Thực thể). */
 export const SEAL_COLOR = "var(--t-seal)";

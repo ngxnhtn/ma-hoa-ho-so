@@ -1,12 +1,14 @@
-//! Duyệt một Tài liệu: Hồ sơ, các Vùng che vẽ tay chưa gắn Thực thể, và lịch
-//! sử để Hoàn tác (Undo), Làm lại (Redo) từng thao tác.
+//! Duyệt một Tài liệu: Hồ sơ, các Vùng che không gắn Thực thể (vẽ tay, hay đặt
+//! lên con dấu khi Đề xuất), và lịch sử để Hoàn tác (Undo), Làm lại (Redo) từng
+//! thao tác.
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Case, Error, LabeledRegion, RedactionPlan, RedactionRegion, Result};
 
-/// Vùng che người dùng vẽ tay, chưa gắn vào Thực thể nào. `id` do giao diện đặt.
-/// JSON phẳng: `{id, page, x, y, width, height, seal}`.
+/// Vùng che không gắn Thực thể nào: người dùng vẽ tay (`id` do giao diện đặt),
+/// hay Đề xuất đặt lên một con dấu (`id` dạng `dau-<số>`). Kéo, đổi cỡ, xoá như
+/// nhau. JSON phẳng: `{id, page, x, y, width, height, seal}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ManualRegion {
     pub id: String,
@@ -18,7 +20,7 @@ pub struct ManualRegion {
     pub seal: bool,
 }
 
-/// Tên nhãn của Vùng che vẽ tay mang Nhãn che Con dấu, chữ ký (không đánh số).
+/// Tên nhãn của Vùng che mang Nhãn che Con dấu, chữ ký (không đánh số).
 pub const SEAL_LABEL: &str = "Con dấu, chữ ký";
 
 impl ManualRegion {
@@ -34,6 +36,9 @@ pub struct ReviewState {
     /// `None` khi OCR chưa xong hoặc thất bại: vẫn vẽ Vùng che tay được.
     case: Option<Case>,
     manual_regions: Vec<ManualRegion>,
+    /// Chỗ Đề xuất đã đặt Vùng che con dấu (chỗ ban đầu): Đề xuất lại không đặt
+    /// thêm ở đó, kể cả khi người dùng đã xoá hay kéo Vùng che đó đi.
+    suggested_seals: Vec<RedactionRegion>,
 }
 
 impl ReviewState {
@@ -62,6 +67,23 @@ impl ReviewState {
 
     pub fn remove_manual_region(&mut self, id: &str) {
         self.manual_regions.retain(|r| r.id != id);
+    }
+
+    /// Đề xuất con dấu: đặt Vùng che Con dấu, chữ ký lên các con dấu `seals` tìm
+    /// được trên ảnh trang. Bỏ con dấu mà phần lớn đã nằm dưới một Vùng che (vẽ
+    /// tay hay của Lần nhắc), và chỗ đã từng Đề xuất con dấu.
+    pub fn suggest_seals(&mut self, seals: Vec<RedactionRegion>) {
+        let covered: Vec<RedactionRegion> = self.redaction_plan().regions.into_iter().map(|r| r.region).collect();
+        for seal in seals {
+            let under = |r: &RedactionRegion| r.page == seal.page && seal.rect.share_covered_by(&r.rect) >= 0.5;
+            if covered.iter().chain(&self.suggested_seals).any(under) {
+                continue;
+            }
+            let id = (1..).map(|n| format!("dau-{n}")).find(|id| self.manual_regions.iter().all(|r| &r.id != id));
+            let id = id.expect("luôn có số chưa dùng");
+            self.manual_regions.push(ManualRegion { id, region: seal, seal: true });
+            self.suggested_seals.push(seal);
+        }
     }
 
     /// Những gì Bản đã che tô đặc: Vùng che vẽ tay cộng các Thực thể. OCR chưa
@@ -110,6 +132,16 @@ impl Review {
     /// xuất khi mở"). Không phải một bước Hoàn tác.
     pub fn start_case(&mut self, case: Case) {
         self.state.case = Some(case);
+    }
+
+    /// OCR xong và mở với "Tự đề xuất khi mở": Đề xuất con dấu cùng Hồ sơ đầu
+    /// tiên (xem [`ReviewState::suggest_seals`]). Như Hồ sơ, không phải một bước
+    /// Hoàn tác: có ở mọi trạng thái trong lịch sử, nên Hoàn tác các bước vẽ tay
+    /// làm trong lúc OCR không làm mất chúng.
+    pub fn start_seals(&mut self, seals: Vec<RedactionRegion>) {
+        for state in std::iter::once(&mut self.state).chain(&mut self.undo).chain(&mut self.redo) {
+            state.suggest_seals(seals.clone());
+        }
     }
 
     /// Một thao tác Duyệt. Có đổi gì thì thành một bước Hoàn tác và bỏ phần

@@ -20,6 +20,7 @@ mod plan;
 mod reference_table;
 mod review;
 mod search;
+mod seal;
 mod suggest;
 mod text;
 mod truth;
@@ -35,6 +36,7 @@ pub use plan::{LabeledRegion, RedactionPlan};
 pub use reference_table::{ReferenceRow, ReferenceTable, TableFormat, reference_table_path};
 pub use review::{ManualRegion, Review, ReviewState, SEAL_LABEL};
 pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
+pub use seal::find_seals;
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
 pub use truth::{GroundTruth, TruthEntity, ground_truth_path};
@@ -141,6 +143,18 @@ impl Engine {
         let doc = self.pdfium.load_pdf_from_byte_slice(&document.bytes, None)?;
         let page = doc.pages().get(index as PdfPageIndex)?;
         render(&page, dpi)
+    }
+
+    /// Đề xuất con dấu: Vùng che của các con dấu đỏ trên mọi trang (xem
+    /// [`find_seals`]), theo trang rồi từ trên xuống. Trang được dựng ở
+    /// [`SEAL_DPI`], đủ thấy vòng dấu mà nhanh.
+    pub fn find_seals_in(&self, document: &Document) -> Result<Vec<RedactionRegion>> {
+        let mut out = Vec::new();
+        for page in 0..document.pages().len() {
+            let img = self.render_page(document, page, SEAL_DPI)?;
+            out.extend(find_seals(&img, SEAL_DPI).into_iter().map(|rect| RedactionRegion { page, rect }));
+        }
+        Ok(out)
     }
 
     /// Trang `index` dựng thành ảnh JPEG để hiển thị khi Duyệt (nén nhanh và
@@ -274,6 +288,9 @@ impl Engine {
         Ok(page.text()?.all())
     }
 }
+
+/// Độ phân giải ảnh trang dùng để tìm con dấu.
+pub const SEAL_DPI: f32 = 100.0;
 
 /// Độ phân giải ảnh đưa vào OCR; Tesseract đọc tốt nhất quanh 300dpi.
 const OCR_DPI: f32 = 300.0;

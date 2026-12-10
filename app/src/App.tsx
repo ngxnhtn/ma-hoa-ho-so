@@ -11,8 +11,10 @@ import { OcrStateIcon, ocrFinished, type Ocr } from "./OcrBanner";
 import {
   SettingsDialog,
   loadOcrEngine,
+  loadSuggestSeals,
   loadSuggestTypes,
   saveOcrEngine,
+  saveSuggestSeals,
   saveSuggestTypes,
   usableOcrEngine,
 } from "./SettingsDialog";
@@ -89,6 +91,8 @@ export function App() {
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
   /** Các Nhãn che được tự nhận diện (Cài đặt). */
   const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
+  /** Đề xuất cả con dấu đỏ (Cài đặt). */
+  const [suggestSeals, setSuggestSeals] = useState(loadSuggestSeals);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
   /** Cách che Người cho Tài liệu mở sau (Cài đặt). */
@@ -161,7 +165,13 @@ export function App() {
     let existing: DocId | null = null;
     for (const path of paths) {
       try {
-        const o = await openDocument(path, autoSuggest ? suggestTypes : null, effectiveOcrEngine, personRedaction);
+        const o = await openDocument(
+          path,
+          autoSuggest ? suggestTypes : null,
+          autoSuggest && suggestSeals,
+          effectiveOcrEngine,
+          personRedaction,
+        );
         if (o.already_open) {
           existing ??= o.doc;
           continue;
@@ -393,6 +403,11 @@ export function App() {
             setSuggestTypes(t);
             saveSuggestTypes(t);
           }}
+          suggestSeals={suggestSeals}
+          onSuggestSealsChange={(on) => {
+            setSuggestSeals(on);
+            saveSuggestSeals(on);
+          }}
           autoSuggest={autoSuggest}
           onAutoSuggestChange={setAutoSuggestSaved}
           personRedaction={personRedaction}
@@ -442,6 +457,7 @@ export function App() {
           suggestOnOpen={t.suggestOnOpen}
           types={types}
           suggestTypes={suggestTypes}
+          suggestSeals={suggestSeals}
           onChanged={markChanged}
           onSaved={markSaved}
           exporting={busy}

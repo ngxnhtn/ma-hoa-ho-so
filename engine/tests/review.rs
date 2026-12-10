@@ -295,3 +295,85 @@ fn con_dau_chu_ky_is_printed_even_before_ocr_finishes() {
     let plan = review.state().redaction_plan();
     assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
 }
+
+/// Con dấu tìm thấy trên trang đầu, ở chỗ trống dưới các dòng chữ.
+fn seal_at(x: f32) -> engine::RedactionRegion {
+    region(0, (x, 400.0, 120.0, 120.0))
+}
+
+fn seals(review: &Review) -> Vec<engine::RedactionRegion> {
+    review.state().manual_regions().iter().filter(|r| r.seal).map(|r| r.region).collect()
+}
+
+#[test]
+fn a_seal_found_on_the_page_becomes_a_con_dau_chu_ky_region_that_can_be_undone() {
+    let mut review = opened();
+
+    act(&mut review, "Đề xuất con dấu", |s| Ok(s.suggest_seals(vec![seal_at(300.0)])));
+
+    assert_eq!(seals(&review), [seal_at(300.0)]);
+    let plan = review.state().redaction_plan();
+    assert_eq!(plan.regions.last().unwrap().label.as_deref(), Some("Con dấu, chữ ký"));
+}
+
+#[test]
+fn a_seal_already_mostly_covered_by_a_region_is_not_suggested_again() {
+    let mut review = opened();
+    // Người dùng đã vẽ tay lên con dấu, rộng hơn một chút.
+    let drawn = ManualRegion { id: "tay".into(), region: region(0, (290.0, 395.0, 140.0, 130.0)), seal: false };
+    review.change(|s| Ok(s.add_manual_region(drawn.clone()))).unwrap();
+
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0), seal_at(100.0)]))).unwrap();
+
+    assert_eq!(seals(&review), [seal_at(100.0)], "chỉ con dấu chưa có Vùng che nào phủ");
+    assert_eq!(review.state().manual_regions().len(), 2);
+}
+
+#[test]
+fn a_suggested_seal_the_user_deleted_is_not_placed_again() {
+    let mut review = opened();
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+    let id = review.state().manual_regions()[0].id.clone();
+    review.change(|s| Ok(s.remove_manual_region(&id))).unwrap();
+
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0), seal_at(100.0)]))).unwrap();
+
+    assert_eq!(seals(&review), [seal_at(100.0)]);
+}
+
+#[test]
+fn a_small_mention_box_inside_a_seal_does_not_stop_the_seal_being_covered() {
+    let mut review = opened();
+    // OCR đọc được chữ trong con dấu và chữ đó đã là một Lần nhắc ("Nguyễn Văn An", dòng 1).
+    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    let over_line_one = region(0, (40.0, 60.0, 260.0, 120.0));
+
+    review.change(|s| Ok(s.suggest_seals(vec![over_line_one]))).unwrap();
+
+    assert_eq!(seals(&review), [over_line_one]);
+}
+
+#[test]
+fn a_suggested_seal_moved_elsewhere_is_not_placed_again_where_it_was() {
+    let mut review = opened();
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+    let moved = ManualRegion { region: seal_at(450.0), ..review.state().manual_regions()[0].clone() };
+    review.change(|s| Ok(s.update_manual_region(moved))).unwrap();
+
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+
+    assert_eq!(seals(&review), [seal_at(450.0)]);
+}
+
+#[test]
+fn undoing_a_region_drawn_while_ocr_ran_keeps_the_seals_suggested_on_open() {
+    let mut review = Review::default();
+    draw(&mut review, "a", 50.0);
+    review.start_case(Case::new(lines_doc(&[TEXT])));
+    review.start_seals(vec![seal_at(300.0)]);
+
+    assert!(review.undo());
+
+    assert_eq!(seals(&review), [seal_at(300.0)], "Vùng che con dấu đặt lúc mở vẫn còn");
+    assert!(review.state().manual_regions().iter().all(|r| r.id != "a"), "bước vẽ tay đã được hoàn tác");
+}
