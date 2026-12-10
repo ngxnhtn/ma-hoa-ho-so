@@ -4,7 +4,7 @@ Ngày đo: 2026-11-23 (ticket 08). Máy: Apple M1, 8 nhân, macOS 26.6.2.
 
 ## Cách đo
 
-- Bộ đo `hoso eval pdfs --ocr-engine <engine>`: Đề xuất và Lan truyền với mọi Loại thực thể, so với Dữ liệu chuẩn người dùng đánh dấu. Một Lần nhắc chuẩn là "đã che" khi Vùng che của Đề xuất phủ hết mọi dòng của nó. Một Đề xuất là "đúng" khi phần lớn Vùng che của nó nằm trong Vùng che chuẩn.
+- Bộ đo `hoso eval pdfs --ocr-engine <engine>`: Đề xuất và Che đồng loạt với mọi Nhãn che, so với Dữ liệu chuẩn người dùng đánh dấu. Một Lần nhắc chuẩn là "đã che" khi Vùng che của Đề xuất phủ hết mọi dòng của nó. Một Đề xuất là "đúng" khi phần lớn Vùng che của nó nằm trong Vùng che chuẩn.
 - Ba cấu hình:
   - Tesseract 5 `vie` (best), engine mặc định;
   - Apple Vision revision 3, chế độ accurate, tiếng Việt (`vi-VT`), không tự sửa chính tả, các dòng được xếp lại theo thứ tự đọc (phần đầu hai cột: hết cột trái rồi tới cột phải);

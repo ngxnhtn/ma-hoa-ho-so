@@ -76,7 +76,7 @@ export function EntityList(p: Props) {
         <p>{p.caseReady ? "Chưa có Thực thể nào." : "Chờ OCR xong để duyệt Thực thể."}</p>
         {p.caseReady && (
           <p className="hint" style={{ marginTop: 4 }}>
-            Bôi đen chữ trên trang, dùng Tìm để che, hoặc bấm Đề xuất để nhận diện tự động.
+            Bôi đen chữ trên trang, dùng Tìm để che, hoặc bấm Đề xuất che để nhận diện tự động.
           </p>
         )}
       </div>

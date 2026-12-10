@@ -101,14 +101,14 @@ fn plate_frame_engine_and_imei_numbers_are_numbered_together_as_giay_to() {
 
 #[test]
 fn suggesting_later_keeps_entities_marked_by_hand_and_skips_places_the_user_removed() {
-    // Mở Tài liệu không Tự đề xuất, đánh dấu tay, rồi bấm Đề xuất.
+    // Mở Tài liệu, đánh dấu tay, rồi bấm Đề xuất che.
     let mut case = Case::new(doc(&["Thẩm phán: Ông Nguyễn Văn An; Thư ký: Bà Lê Thị Hoa;", "Hội thẩm: Ông Trần Văn Bình"]));
     let an = add_entity(&mut case, "Nguyễn Văn An", EntityType::Person);
     case.set_custom_label(an, Some("Thẩm phán")).unwrap();
     let hoa = add_entity(&mut case, "Lê Thị Hoa", EntityType::Person);
     case.remove_entity(hoa);
 
-    case.suggest_and_propagate(&EntityType::ALL);
+    case.suggest_and_propagate(&EntityType::ALL).unwrap();
 
     let e: Vec<_> = case.entities().into_iter().map(|e| (e.label.unwrap_or_default(), e.value, e.suggested)).collect();
     assert_eq!(
@@ -122,10 +122,10 @@ fn only_the_chosen_entity_types_are_suggested_and_more_can_be_added_later() {
     let mut case = Case::new(doc(&["Bị cáo: Nguyễn Văn An, sinh năm 1990; trú tại: thôn Phúc Hòa, xã Tân Hội, huyện Đan Phượng"]));
     let types = |case: &Case| case.entities().into_iter().map(|e| e.entity_type).collect::<Vec<_>>();
 
-    case.suggest_and_propagate(&[EntityType::Person]);
+    case.suggest_and_propagate(&[EntityType::Person]).unwrap();
     assert_eq!(types(&case), [EntityType::Person]);
 
     // Bật thêm Địa chỉ trong Cài đặt rồi bấm Đề xuất lần nữa.
-    case.suggest_and_propagate(&[EntityType::Person, EntityType::Address]);
+    case.suggest_and_propagate(&[EntityType::Person, EntityType::Address]).unwrap();
     assert_eq!(types(&case), [EntityType::Person, EntityType::Address]);
 }

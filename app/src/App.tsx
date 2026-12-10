@@ -8,16 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileText, FolderDown, FolderOpen, Info, Plus, Settings, X } from "lucide-react";
 import { DocumentView } from "./DocumentView";
 import { OcrStateIcon, ocrFinished, type Ocr } from "./OcrBanner";
-import {
-  SettingsDialog,
-  loadOcrEngine,
-  loadSuggestSeals,
-  loadSuggestTypes,
-  saveOcrEngine,
-  saveSuggestSeals,
-  saveSuggestTypes,
-  usableOcrEngine,
-} from "./SettingsDialog";
+import { SettingsDialog, loadOcrEngine, saveOcrEngine, usableOcrEngine } from "./SettingsDialog";
 import {
   closeDocument,
   defaultOutputPath,
@@ -31,7 +22,6 @@ import {
   openDocument,
   pickPdfs,
   type DocId,
-  type EntityType,
   type EntityTypeInfo,
   type ExportProgress,
   type OcrChoice,
@@ -45,7 +35,6 @@ import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, 
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 import { loadExportAllTableFormat, saveExportAllTableFormat } from "./referenceTable";
 
-const SUGGEST_KEY = "tu-de-xuat-khi-mo";
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
 
 /** Một tab: một Tài liệu đang mở. */
@@ -54,8 +43,6 @@ interface Tab {
   path: string;
   name: string;
   pages: PageInfo[];
-  /** Mở với "Tự đề xuất khi mở". */
-  suggestOnOpen: boolean;
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -87,12 +74,6 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [dropping, setDropping] = useState(false);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
-  /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
-  const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
-  /** Các Nhãn che được tự nhận diện (Cài đặt). */
-  const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
-  /** Đề xuất cả con dấu đỏ (Cài đặt). */
-  const [suggestSeals, setSuggestSeals] = useState(loadSuggestSeals);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
   /** Cách che Người cho Tài liệu mở sau (Cài đặt). */
@@ -165,18 +146,12 @@ export function App() {
     let existing: DocId | null = null;
     for (const path of paths) {
       try {
-        const o = await openDocument(
-          path,
-          autoSuggest ? suggestTypes : null,
-          autoSuggest && suggestSeals,
-          effectiveOcrEngine,
-          personRedaction,
-        );
+        const o = await openDocument(path, effectiveOcrEngine, personRedaction);
         if (o.already_open) {
           existing ??= o.doc;
           continue;
         }
-        const tab = { doc: o.doc, path, name: fileName(path), pages: o.pages, suggestOnOpen: autoSuggest };
+        const tab = { doc: o.doc, path, name: fileName(path), pages: o.pages };
         setTabs((ts) => [...ts, tab]);
         opened ??= o.doc;
       } catch (e) {
@@ -345,10 +320,6 @@ export function App() {
   }
 
   const busy = exporting !== null || exportingAll;
-  const setAutoSuggestSaved = (on: boolean) => {
-    setAutoSuggest(on);
-    localStorage.setItem(SUGGEST_KEY, on ? "on" : "off");
-  };
 
   return (
     <div className="app">
@@ -388,7 +359,7 @@ export function App() {
           <button
             className="btn btn-ghost btn-icon"
             onClick={() => setSettingsOpen(true)}
-            title="Cài đặt: Nhãn che tự nhận diện, Tự đề xuất khi mở, cách che Người, Mẫu xuất, engine OCR"
+            title="Cài đặt: cách che Người, Mẫu xuất, engine OCR"
             aria-label="Cài đặt"
           >
             <Settings size={18} />
@@ -397,19 +368,6 @@ export function App() {
       </header>
       {settingsOpen && (
         <SettingsDialog
-          entityTypes={types}
-          suggestTypes={suggestTypes}
-          onChange={(t) => {
-            setSuggestTypes(t);
-            saveSuggestTypes(t);
-          }}
-          suggestSeals={suggestSeals}
-          onSuggestSealsChange={(on) => {
-            setSuggestSeals(on);
-            saveSuggestSeals(on);
-          }}
-          autoSuggest={autoSuggest}
-          onAutoSuggestChange={setAutoSuggestSaved}
           personRedaction={personRedaction}
           onPersonRedactionChange={(style) => {
             setPersonRedaction(style);
@@ -454,10 +412,7 @@ export function App() {
           active={t.doc === active}
           ocr={ocrOf(t)}
           ocrStartedAt={startedAt[t.doc] ?? 0}
-          suggestOnOpen={t.suggestOnOpen}
           types={types}
-          suggestTypes={suggestTypes}
-          suggestSeals={suggestSeals}
           onChanged={markChanged}
           onSaved={markSaved}
           exporting={busy}
@@ -466,31 +421,25 @@ export function App() {
           onExport={exportDoc}
         />
       ))}
-      {tabs.length === 0 && (
-        <Welcome onOpen={() => void onOpen()} autoSuggest={autoSuggest} onAutoSuggestChange={setAutoSuggestSaved} />
-      )}
+      {tabs.length === 0 && <Welcome onOpen={() => void onOpen()} />}
       {dropping && <div className="drop-overlay">Thả Tài liệu PDF để mở, mỗi Tài liệu một tab</div>}
     </div>
   );
 }
 
 /** Màn hình khi chưa mở Tài liệu nào: mở, kéo thả, và ba bước làm việc. */
-function Welcome(p: { onOpen(): void; autoSuggest: boolean; onAutoSuggestChange(on: boolean): void }) {
+function Welcome(p: { onOpen(): void }) {
   return (
     <main className="welcome">
       <div className="welcome-card">
         <FileText size={40} strokeWidth={1.5} className="faint" />
         <h1>Mở bản án, cáo trạng để che thông tin cá nhân</h1>
         <p className="muted">Kéo thả Tài liệu PDF scan vào đây, hoặc chọn từ máy. Mở được nhiều Tài liệu cùng lúc.</p>
-        <div className="actions" style={{ justifyContent: "center", marginTop: 20, gap: 16 }}>
+        <div className="actions" style={{ justifyContent: "center", marginTop: 20 }}>
           <button className="btn btn-primary btn-lg" onClick={p.onOpen}>
             <FolderOpen size={16} />
             Mở Tài liệu PDF…
           </button>
-          <label className="switch" title="Tắt khi đánh dấu Dữ liệu chuẩn">
-            <input type="checkbox" checked={p.autoSuggest} onChange={(e) => p.onAutoSuggestChange(e.target.checked)} />
-            Tự đề xuất khi mở
-          </label>
         </div>
         <div className="welcome-steps">
           <div className="welcome-step">
@@ -499,7 +448,7 @@ function Welcome(p: { onOpen(): void; autoSuggest: boolean; onAutoSuggestChange(
           </div>
           <div className="welcome-step">
             <b>2. Duyệt</b>
-            Soát Thực thể đề xuất; bôi đen chữ hoặc tìm để che thêm.
+            Bấm Đề xuất che rồi soát lại; bôi đen chữ hoặc tìm để che thêm.
           </div>
           <div className="welcome-step">
             <b>3. Xuất</b>

@@ -24,15 +24,15 @@ import { PageCanvas } from "./PageCanvas";
 import { SearchPanel } from "./SearchPanel";
 import { EntityList } from "./EntityList";
 import { SelectionPanel } from "./SelectionPanel";
-import { GroundTruthMenuItems } from "./GroundTruthMenu";
+import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { PERSON_REDACTIONS } from "./personRedaction";
 import { SelectionMenu } from "./SelectionMenu";
-import { OcrBanner, type Ocr } from "./OcrBanner";
+import { OcrBanner, ocrFinished, type Ocr } from "./OcrBanner";
+import { SuggestDialog } from "./SuggestDialog";
 import {
-  SEAL_LABEL,
   addManualRegion,
   addMentions,
   attachManualRegion,
@@ -92,6 +92,7 @@ const EMPTY_CASE: CaseView = {
   kept_regions: [],
   manual_regions: [],
   person_redaction: null,
+  marking_ground_truth: false,
   can_undo: false,
   can_redo: false,
 };
@@ -105,13 +106,7 @@ interface Props {
   ocr: Ocr;
   /** Lúc Tài liệu bắt đầu OCR, để ước thời gian còn lại. */
   ocrStartedAt: number;
-  /** Mở với "Tự đề xuất khi mở": Đề xuất chạy ngay sau OCR. */
-  suggestOnOpen: boolean;
   types: EntityTypeInfo[];
-  /** Các Nhãn che được tự nhận diện (Cài đặt). */
-  suggestTypes: EntityType[];
-  /** Đề xuất cả con dấu đỏ (Cài đặt). */
-  suggestSeals: boolean;
   /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
   onChanged(doc: DocId): void;
   /** Vừa lưu Dữ liệu chuẩn. */
@@ -174,8 +169,8 @@ function DocumentViewImpl(p: Props) {
   const [status, setStatus] = useState(`${pages.length} trang`);
   const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
   const [results, setResults] = useState<SearchResult[]>([]);
-  /** Đề xuất đã chạy (hoặc sẽ chạy ngay sau OCR) cho Tài liệu này. */
-  const [suggested, setSuggested] = useState(p.suggestOnOpen);
+  /** Popup Đề xuất che đang mở. */
+  const [choosingSuggest, setChoosingSuggest] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const { onChanged } = p;
   /** Vùng che vẽ tay chưa gắn Thực thể. */
@@ -211,7 +206,7 @@ function DocumentViewImpl(p: Props) {
     [setCase],
   );
 
-  // OCR xong: lấy Hồ sơ (đã có Đề xuất nếu mở với Tự đề xuất).
+  // OCR xong: lấy Hồ sơ.
   useEffect(() => {
     if (p.ocr.state !== "done") return;
     let cancelled = false;
@@ -359,20 +354,22 @@ function DocumentViewImpl(p: Props) {
     if (message) setStatus(message);
   }
 
-  /** Đề xuất các Nhãn che đã chọn trong Cài đặt; Thực thể đã có giữ nguyên. */
-  async function onSuggest() {
+  /** Đề xuất che các Nhãn che `types` (và con dấu) đã chọn trong popup; Thực thể đã có giữ nguyên. */
+  async function onSuggest(types: EntityType[], seals: boolean) {
+    setChoosingSuggest(false);
     const before = caseState.entities.length;
     const sealsBefore = caseState.manual_regions.filter((r) => r.seal).length;
     setSuggesting(true);
     try {
-      const view = await suggest(doc, p.suggestTypes, p.suggestSeals);
+      const view = await suggest(doc, types, seals);
       setCase(view);
-      setSuggested(true);
-      const seals = view.manual_regions.filter((r) => r.seal).length - sealsBefore;
-      const sealNote = seals > 0 ? `, ${seals} con dấu` : "";
-      setStatus(`Đề xuất đã thêm ${view.entities.length - before} Thực thể${sealNote}, hãy soát lại`);
+      const added = [
+        ...(types.length > 0 ? [`${view.entities.length - before} Thực thể`] : []),
+        ...(seals ? [`${view.manual_regions.filter((r) => r.seal).length - sealsBefore} con dấu`] : []),
+      ];
+      setStatus(`Đề xuất che đã thêm ${added.join(", ")}, hãy soát lại`);
     } catch (e) {
-      setStatus(`Đề xuất thất bại: ${e}`);
+      setStatus(`Đề xuất che thất bại: ${e}`);
     } finally {
       setSuggesting(false);
     }
@@ -430,11 +427,9 @@ function DocumentViewImpl(p: Props) {
   const onPage = regions.filter((r) => r.page === page);
   const ocrDone = p.ocr.state === "done";
   const ocrPending = p.ocr.state === "running" || p.ocr.state === "queued";
-  const chosenTypeNames = [
-    ...p.types.filter((t) => p.suggestTypes.includes(t.id)).map((t) => t.name),
-    ...(p.suggestSeals ? [SEAL_LABEL] : []),
-  ].join(", ");
-  const nothingToSuggest = p.suggestTypes.length === 0 && !p.suggestSeals;
+  /** OCR đã kết thúc (thành công hay thất bại): Đề xuất che dùng được. */
+  const ocrEnded = ocrFinished(p.ocr);
+  const marking = caseState.marking_ground_truth;
   /** Lớp chữ bôi đen được chỉ có khi OCR xong; trước đó (hay khi OCR thất bại) chỉ vẽ Vùng che được. */
   const textReady = ocrDone;
   const drawing = drawMode || shiftHeld || !textReady;
@@ -481,26 +476,27 @@ function DocumentViewImpl(p: Props) {
             <span className="btn-label">Vẽ Vùng che</span>
           </button>
         </div>
-        {p.ocr.state !== "failed" && (
-          <>
-            <div className="toolbar-sep" />
-            <button
-              className="btn btn-ghost"
-              onClick={() => void onSuggest()}
-              disabled={!ocrDone || suggesting || nothingToSuggest}
-              aria-label="Đề xuất"
-              title={
-                !ocrDone
-                  ? "Chờ OCR xong"
-                  : nothingToSuggest
-                    ? "Chưa chọn Nhãn che nào trong Cài đặt"
-                    : `Nhận diện tự động (${chosenTypeNames}): thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
-              }
-            >
-              {suggesting ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
-              <span className="btn-label">{suggesting ? "Đang đề xuất…" : "Đề xuất"}</span>
-            </button>
-          </>
+        <div className="toolbar-sep" />
+        <button
+          className="btn btn-ghost"
+          onClick={() => setChoosingSuggest(true)}
+          disabled={!ocrEnded || suggesting || marking}
+          aria-label="Đề xuất che"
+          title={
+            !ocrEnded
+              ? "Chờ OCR xong"
+              : marking
+                ? MARKING_HINT
+                : "Chọn Nhãn che để tự nhận diện và che; Thực thể đã có và chỗ đã bỏ giữ nguyên"
+          }
+        >
+          {suggesting ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
+          <span className="btn-label">{suggesting ? "Đang đề xuất…" : "Đề xuất che"}</span>
+        </button>
+        {marking && (
+          <span className="badge badge-accent" title={MARKING_HINT}>
+            Dữ liệu chuẩn
+          </span>
         )}
 
         <div className="toolbar-spacer" />
@@ -558,19 +554,23 @@ function DocumentViewImpl(p: Props) {
               />
               <div className="menu-separator" role="separator" />
               <GroundTruthMenuItems
-              doc={doc}
-              documentPath={p.path}
-              caseReady={ocrDone}
-              unattached={regions.length}
-              close={close}
-              onSaved={() => p.onSaved(doc)}
-              onOpened={(v) => {
-                // Vừa mở từ file: không phải thay đổi chưa lưu.
-                setCase(v, false);
-                setRecent([]);
-              }}
-              onMessage={setStatus}
-            />
+                doc={doc}
+                documentPath={p.path}
+                caseReady={ocrDone}
+                marking={marking}
+                entities={caseState.entities.length}
+                unattached={regions.length}
+                close={close}
+                onSaved={() => p.onSaved(doc)}
+                onOpened={(v) => {
+                  // Vừa mở từ file: không phải thay đổi chưa lưu.
+                  setCase(v, false);
+                  setRecent([]);
+                }}
+                // Bật, tắt chế độ không đổi Bản đã che: không phải thay đổi chưa xuất.
+                onMarkingChanged={(v) => setCase(v, false)}
+                onMessage={setStatus}
+              />
             </>
           )}
         </Menu>
@@ -584,13 +584,15 @@ function DocumentViewImpl(p: Props) {
           {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}` : "Xuất Bản đã che"}
         </button>
       </div>
-      <OcrBanner
-        ocr={p.ocr}
-        pages={pages.length}
-        startedAt={p.ocrStartedAt}
-        withSuggestions={suggested}
-        entities={caseState.entities.length}
-      />
+      <OcrBanner ocr={p.ocr} pages={pages.length} startedAt={p.ocrStartedAt} />
+      {choosingSuggest && (
+        <SuggestDialog
+          entityTypes={p.types}
+          ocrFailed={p.ocr.state === "failed"}
+          onStart={(types, seals) => void onSuggest(types, seals)}
+          onClose={() => setChoosingSuggest(false)}
+        />
+      )}
       <div className="workspace">
         <main className="canvas-area" ref={areaRef} style={{ cursor: drawing ? "crosshair" : undefined }}>
           {info && (

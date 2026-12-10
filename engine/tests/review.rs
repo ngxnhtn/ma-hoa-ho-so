@@ -83,14 +83,13 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
         case.add_mentions(Target::Existing(nguyen), vec![lone.mention]).map(drop)
     });
     act(&mut review, "Đề xuất", |s| {
-        s.case_mut()?.suggest_and_propagate(&[Person]);
-        Ok(())
+        s.case_mut()?.suggest_and_propagate(&[Person])
     });
     let flagged = case(&review)
         .entities()
         .into_iter()
         .find_map(|e| Some(MentionRef { entity: e.id, index: e.needs_review.iter().position(|&f| f)? }))
-        .expect("Lan truyền gắn cờ Cần duyệt cho chữ Hùng đứng một mình");
+        .expect("Che đồng loạt gắn cờ Cần duyệt cho chữ Hùng đứng một mình");
     act(&mut review, "xác nhận Lần nhắc Cần duyệt", |s| s.case_mut()?.mark_reviewed(flagged));
 
     let tran = id_of(&review, "Trần Mạnh Hùng");
@@ -365,15 +364,90 @@ fn a_suggested_seal_moved_elsewhere_is_not_placed_again_where_it_was() {
     assert_eq!(seals(&review), [seal_at(450.0)]);
 }
 
+fn marking(review: &Review) -> bool {
+    case(review).marking_ground_truth()
+}
+
 #[test]
-fn undoing_a_region_drawn_while_ocr_ran_keeps_the_seals_suggested_on_open() {
-    let mut review = Review::default();
+fn marking_ground_truth_can_be_switched_on_only_while_the_case_has_no_entities() {
+    let mut review = opened();
     draw(&mut review, "a", 50.0);
-    review.start_case(Case::new(lines_doc(&[TEXT])));
-    review.start_seals(vec![seal_at(300.0)]);
+
+    review.set_marking_ground_truth(true).expect("Vùng che vẽ tay chưa gắn không tính");
+    assert!(marking(&review));
+    review.set_marking_ground_truth(false).unwrap();
+    review
+        .change(|s| {
+            add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person);
+            Ok(())
+        })
+        .unwrap();
+
+    assert!(review.set_marking_ground_truth(true).is_err(), "đã có Thực thể");
+    assert!(!marking(&review));
+}
+
+#[test]
+fn switching_marking_ground_truth_is_not_a_step_and_survives_undo_and_redo() {
+    let mut review = opened();
+    draw(&mut review, "a", 50.0);
+
+    review.set_marking_ground_truth(true).unwrap();
+    assert!(!review.can_redo(), "Làm lại vẫn như trước");
+    assert!(review.undo(), "bước Hoàn tác là bước vẽ tay");
+
+    assert!(review.state().manual_regions().is_empty() && marking(&review), "Hoàn tác không tắt chế độ");
+    assert!(review.redo());
+    assert!(marking(&review), "Làm lại không tắt chế độ");
+    review.set_marking_ground_truth(false).unwrap();
+    assert!(review.undo());
+    assert!(!marking(&review), "Hoàn tác không bật lại chế độ");
+}
+
+#[test]
+fn seals_can_be_suggested_when_ocr_failed() {
+    let mut review = Review::default();
+
+    review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
+
+    assert_eq!(seals(&review), [seal_at(300.0)]);
+    assert_eq!(review.state().redaction_plan().regions.len(), 1, "Bản đã che che con dấu dù không có chữ OCR");
+    assert!(review.undo(), "Hoàn tác được");
+}
+
+#[test]
+fn undoing_back_to_entities_made_before_marking_ground_truth_leaves_the_mode() {
+    // Thực thể có từ trước khi bật chế độ (có thể đã Che đồng loạt) không được
+    // quay lại dưới chế độ đánh dấu Dữ liệu chuẩn.
+    let mut review = opened();
+    let hung = review
+        .change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person)))
+        .unwrap();
+    review.change(|s| Ok(s.case_mut()?.remove_entity(hung))).unwrap();
+    review.set_marking_ground_truth(true).unwrap();
 
     assert!(review.undo());
 
-    assert_eq!(seals(&review), [seal_at(300.0)], "Vùng che con dấu đặt lúc mở vẫn còn");
-    assert!(review.state().manual_regions().iter().all(|r| r.id != "a"), "bước vẽ tay đã được hoàn tác");
+    assert!(!case(&review).entities().is_empty() && !marking(&review), "Thực thể có từ trước: chế độ tắt");
+    assert!(review.redo());
+    assert!(marking(&review), "Làm lại về Hồ sơ trống: chế độ vẫn bật");
+}
+
+#[test]
+fn a_new_entity_is_not_propagated_once_marking_ground_truth_is_switched_on() {
+    let mut review = opened();
+    review.set_marking_ground_truth(true).unwrap();
+
+    review
+        .change(|s| {
+            let case = s.case_mut()?;
+            let first = case.search("Hùng", EXACT).into_iter().next().expect("có trong văn bản").mention;
+            case.add_mentions(Target::New { entity_type: Person, value: "Hùng".into() }, vec![first])?;
+            case.propagate_after_new_entity();
+            Ok(())
+        })
+        .unwrap();
+
+    let hung = case(&review).entities().into_iter().find(|e| e.value == "Hùng").unwrap();
+    assert_eq!(hung.mentions.len(), 1, "mọi Lần nhắc do người đánh dấu chọn");
 }

@@ -1,20 +1,36 @@
-// Dữ liệu chuẩn: lưu các Thực thể đã đánh dấu thành `<tên>.truth.json`, hoặc mở
+// Dữ liệu chuẩn: bật chế độ đánh dấu Dữ liệu chuẩn (không Đề xuất, không Che
+// đồng loạt), lưu các Thực thể đã đánh dấu thành `<tên>.truth.json`, hoặc mở
 // lại để sửa. Là các mục trong menu ⋯ của thanh công cụ (công cụ đo, ít dùng).
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, Save } from "lucide-react";
-import { defaultGroundTruthPath, openGroundTruth, saveGroundTruth, type CaseView, type DocId } from "./engine";
+import { FolderOpen, Save, Square, SquareCheck } from "lucide-react";
+import {
+  defaultGroundTruthPath,
+  openGroundTruth,
+  saveGroundTruth,
+  setMarkingGroundTruth,
+  type CaseView,
+  type DocId,
+} from "./engine";
+
+/** Chế độ đánh dấu Dữ liệu chuẩn làm gì (chú thích trên thanh công cụ và menu). */
+export const MARKING_HINT = "Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt";
 
 interface Props {
   doc: DocId;
   documentPath: string;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
+  /** Đang đánh dấu Dữ liệu chuẩn. */
+  marking: boolean;
+  /** Số Thực thể của Hồ sơ: đã có thì không bật được chế độ đánh dấu. */
+  entities: number;
   /** Số Vùng che vẽ tay chưa gắn Thực thể (không vào Dữ liệu chuẩn). */
   unattached: number;
   /** Đóng menu chứa các mục này. */
   close(): void;
   onSaved(): void;
   onOpened(view: CaseView): void;
+  onMarkingChanged(view: CaseView): void;
   /** Báo kết quả (thanh trạng thái). */
   onMessage(message: string): void;
 }
@@ -22,11 +38,16 @@ interface Props {
 export function GroundTruthMenuItems(p: Props) {
   async function onSave() {
     p.close();
-    if (p.unattached > 0) {
-      const go = await ask(
-        `Còn ${p.unattached} Vùng che vẽ tay chưa gắn Thực thể; chúng sẽ không có trong Dữ liệu chuẩn. Vẫn lưu?`,
-        { title: "Lưu Dữ liệu chuẩn", kind: "warning" },
-      );
+    const warnings = [
+      ...(p.marking
+        ? []
+        : ["Tài liệu này không đánh dấu ở chế độ Dữ liệu chuẩn (có thể đã Đề xuất hoặc Che đồng loạt)."]),
+      ...(p.unattached > 0
+        ? [`Còn ${p.unattached} Vùng che vẽ tay chưa gắn Thực thể; chúng sẽ không có trong Dữ liệu chuẩn.`]
+        : []),
+    ];
+    if (warnings.length > 0) {
+      const go = await ask(`${warnings.join("\n\n")}\n\nVẫn lưu?`, { title: "Lưu Dữ liệu chuẩn", kind: "warning" });
       if (!go) return;
     }
     const output = await save({
@@ -60,9 +81,39 @@ export function GroundTruthMenuItems(p: Props) {
     }
   }
 
+  async function onToggleMarking() {
+    p.close();
+    try {
+      p.onMarkingChanged(await setMarkingGroundTruth(p.doc, !p.marking));
+      p.onMessage(p.marking ? "Đã tắt đánh dấu Dữ liệu chuẩn" : MARKING_HINT);
+    } catch (e) {
+      p.onMessage(`${e}`);
+    }
+  }
+
+  /** Bật được khi chưa có Thực thể nào; tắt thì lúc nào cũng được. */
+  const blocked = !p.marking && p.entities > 0;
+
   return (
     <>
       <div className="menu-label">Dữ liệu chuẩn</div>
+      <button
+        className="menu-item"
+        role="menuitemcheckbox"
+        aria-checked={p.marking}
+        onClick={() => void onToggleMarking()}
+        disabled={!p.caseReady || blocked}
+        title={
+          !p.caseReady
+            ? "Chờ OCR xong"
+            : blocked
+              ? "Hoàn tác hoặc xoá hết Thực thể trước"
+              : "Không Đề xuất, không Che đồng loạt: mọi Lần nhắc do người đánh dấu chọn"
+        }
+      >
+        {p.marking ? <SquareCheck size={16} /> : <Square size={16} />}
+        Đánh dấu Dữ liệu chuẩn
+      </button>
       <button className="menu-item" role="menuitem" onClick={() => void onSave()} disabled={!p.caseReady}>
         <Save size={16} />
         Lưu Dữ liệu chuẩn…

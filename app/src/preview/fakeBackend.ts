@@ -141,6 +141,8 @@ interface Doc {
   removed: Set<number>;
   kept: Set<number>;
   personRedaction: PersonRedaction;
+  /** Đang đánh dấu Dữ liệu chuẩn. */
+  marking: boolean;
 }
 
 const docs = new Map<number, Doc>();
@@ -148,13 +150,22 @@ let nextDoc = 0;
 
 function view(doc: Doc, ocrDone: boolean): CaseView {
   if (!ocrDone)
-    return { entities: [], regions: [], kept_regions: [], manual_regions: doc.manual, person_redaction: null, can_undo: doc.steps > 0, can_redo: doc.redo > 0 };
+    return {
+      entities: [],
+      regions: [],
+      kept_regions: [],
+      manual_regions: doc.manual,
+      person_redaction: null,
+      marking_ground_truth: false,
+      can_undo: doc.steps > 0,
+      can_redo: doc.redo > 0,
+    };
   const entities: EntityView[] = [];
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
   for (const e of ENTITIES.filter((e) => !doc.removed.has(e.id))) {
     const found = phraseBoxes(e.value);
-    // Một Lần nhắc Cần duyệt, như Lan truyền gắn cờ khi không chắc.
+    // Một Lần nhắc Cần duyệt, như Che đồng loạt gắn cờ khi không chắc.
     const mentions = found.map((f, i) => ({ text: e.value, page: f.page, needs_review: e.id === 1 && i === 1 }));
     const kept = e.kept || doc.kept.has(e.id);
     entities.push({
@@ -185,6 +196,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
     kept_regions,
     manual_regions: doc.manual,
     person_redaction: doc.personRedaction,
+    marking_ground_truth: doc.marking,
     can_undo: doc.steps > 0,
     can_redo: doc.redo > 0,
   };
@@ -258,6 +270,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         removed: new Set(),
         kept: new Set(),
         personRedaction: (args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION,
+        marking: false,
       });
       setTimeout(() => scheduleOcr(id), 50);
       return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
@@ -325,8 +338,13 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "edit_entity":
     case "mark_reviewed":
     case "remove_mention":
-    case "open_ground_truth":
       return step();
+    case "open_ground_truth":
+      doc!.marking = true;
+      return step();
+    case "set_marking_ground_truth":
+      doc!.marking = Boolean(args.on);
+      return view(doc!, done);
     case "default_output_path":
       return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
     case "default_ground_truth_path":

@@ -36,10 +36,6 @@ interface Props {
   pages: number;
   /** Lúc bắt đầu OCR (`Date.now()`), để ước thời gian còn lại. */
   startedAt: number;
-  /** Tài liệu mở với "Tự đề xuất khi mở": Đề xuất chạy ngay sau OCR. */
-  withSuggestions: boolean;
-  /** Số Thực thể hiện có (sau Đề xuất). */
-  entities: number;
 }
 
 const FINISHED_FOR_MS = 8000;
@@ -80,15 +76,10 @@ export function OcrBanner(p: Props) {
       <div className="banner banner-info" role="status">
         <OcrStateIcon ocr={p.ocr} />
         <div className="banner-body">
-          <strong>
-            {ocrDone
-              ? p.withSuggestions
-                ? "OCR xong, đang Đề xuất và Lan truyền…"
-                : "OCR xong, đang hoàn tất…"
-              : `Đang nhận dạng chữ (OCR): ${done}/${total} trang`}
-          </strong>
+          <strong>{ocrDone ? "OCR xong, đang hoàn tất…" : `Đang nhận dạng chữ (OCR): ${done}/${total} trang`}</strong>
           <div className="banner-sub">
-            Trong lúc chờ vẫn xem, lật trang và vẽ Vùng che được. Bôi đen chữ, tìm, Đề xuất và xuất dùng được khi OCR xong.
+            Trong lúc chờ vẫn xem, lật trang và vẽ Vùng che được. Bôi đen chữ, tìm, Đề xuất che và xuất dùng được khi OCR
+            xong.
           </div>
         </div>
         {!ocrDone && <span className="banner-sub">{remaining(p.startedAt, done, total)}</span>}
@@ -102,7 +93,9 @@ export function OcrBanner(p: Props) {
         <OcrStateIcon ocr={p.ocr} />
         <div className="banner-body">
           <strong>OCR thất bại:</strong> {p.ocr.error}
-          <div className="banner-sub">Vẫn vẽ Vùng che bằng tay và xuất được, nhưng Bản đã che sẽ không có lớp chữ.</div>
+          <div className="banner-sub">
+            Vẫn vẽ Vùng che bằng tay, Đề xuất che con dấu và xuất được, nhưng Bản đã che sẽ không có lớp chữ.
+          </div>
         </div>
       </div>
     );
@@ -112,10 +105,8 @@ export function OcrBanner(p: Props) {
       <div className="banner banner-success" role="status">
         <OcrStateIcon ocr={p.ocr} />
         <span className="banner-body">
-          <strong>Đã OCR xong {p.pages} trang.</strong>{" "}
-          {p.withSuggestions
-            ? `Đề xuất đã thêm ${p.entities} Thực thể, hãy soát lại trong danh sách bên phải.`
-            : "Bôi đen chữ hoặc tìm để che; bấm Đề xuất để nhận diện tự động."}
+          <strong>Đã OCR xong {p.pages} trang.</strong> Bấm Đề xuất che để nhận diện tự động, hoặc bôi đen chữ, tìm để
+          che.
         </span>
         <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setFinished(false)} aria-label="Đóng thông báo">
           <X size={14} />

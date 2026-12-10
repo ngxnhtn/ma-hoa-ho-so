@@ -22,14 +22,14 @@ Mỗi Thực thể chỉ đánh dấu một lần, với mọi Lần nhắc gắ
 
 ## Cách làm trong app
 
-1. **Tắt "Tự đề xuất khi mở"** trong ⚙ Cài đặt (hoặc ở màn hình chào khi chưa mở Tài liệu nào), rồi mở Tài liệu và chờ OCR xong. Dữ liệu chuẩn là thước đo cho nhận diện tự động, nên không được bắt đầu từ chính các Đề xuất của nó. Vì vậy cũng đừng bấm nút **Đề xuất** trên thanh công cụ. Khi chưa có Đề xuất, app cũng không Lan truyền: tạo Thực thể mới thì chỉ những chỗ anh/chị chọn được gắn vào.
+1. Mở Tài liệu và chờ OCR xong, rồi bấm nút **⋯** trên thanh công cụ → **Đánh dấu Dữ liệu chuẩn**, **trước khi tạo Thực thể nào**. Thanh công cụ hiện nhãn "Dữ liệu chuẩn". Ở chế độ này app không Đề xuất (nút **Đề xuất che** bị mờ) và không Che đồng loạt: tạo Thực thể mới thì chỉ những chỗ anh/chị chọn được gắn vào. Dữ liệu chuẩn là thước đo cho nhận diện tự động, nên không được bắt đầu từ chính kết quả của nó. Hồ sơ đã có Thực thể thì không bật được nữa: Hoàn tác hoặc xoá hết Thực thể trước.
 2. **Bôi đen chữ** trên trang (công cụ "Bôi chữ") rồi chọn trong menu hiện ra: "Thêm vào" Thực thể có sẵn, "Thực thể mới" theo Nhãn che, hoặc "Tìm mọi chỗ giống thế này".
 3. **Tìm để che** (thẻ thứ hai ở cột phải): gõ tên hoặc địa chỉ, bật "Chịu lỗi OCR" và "Bỏ qua dấu" để bắt cả chỗ OCR đọc sai. Bỏ chọn kết quả không đúng, rồi gắn vào Thực thể mới (chọn Nhãn che) hoặc Thực thể có sẵn. Với Người, tìm cả Tên gọi ("Thanh" trong "bị cáo Thanh") rồi "Thêm vào" đúng người.
 4. **Chỗ OCR đọc sai quá xa** (không bôi đen hay tìm được): chọn công cụ **Vẽ Vùng che** (hoặc giữ Shift) và kéo chuột vẽ, rồi ở thẻ "Đang chọn" đầu cột phải bấm "Gắn vào Thực thể".
 5. **Soát**: bấm một Thực thể ở thẻ Thực thể (cột phải) để xem danh sách Lần nhắc (được tô sáng trên trang). Gắn nhầm người: chọn Lần nhắc rồi "Tách", và "Gộp vào…" người đúng.
 6. **Gắn nhầm**: bấm vào Vùng che của Thực thể trên trang, rồi ở thẻ "Đang chọn" bấm "Bỏ Lần nhắc này". Sai Nhãn che: rê chuột vào dòng Thực thể, bấm nút bút chì, chọn Nhãn che đúng rồi Lưu. Làm nhầm thì ⌘Z (Hoàn tác).
-7. Xem lại từng trang, rồi bấm nút **⋯** trên thanh công cụ → **Lưu dữ liệu chuẩn…** (mặc định `<tên>.truth.json` cạnh Tài liệu).
-8. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **⋯ → Mở dữ liệu chuẩn để sửa…**.
+7. Xem lại từng trang, rồi bấm **⋯ → Lưu Dữ liệu chuẩn…** (mặc định `<tên>.truth.json` cạnh Tài liệu). Chưa bật Đánh dấu Dữ liệu chuẩn thì app hỏi lại trước khi lưu.
+8. Muốn sửa tiếp: mở Tài liệu, chờ OCR xong, bấm **⋯ → Mở Dữ liệu chuẩn để sửa…**. App tự bật Đánh dấu Dữ liệu chuẩn cho Tài liệu đó.
 
 ## Đo
 

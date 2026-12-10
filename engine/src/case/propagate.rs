@@ -1,11 +1,11 @@
-//! Lan truyền: từ các Thực thể đã biết, tìm mọi Lần nhắc khác của chúng trong
+//! Che đồng loạt: từ các Thực thể đã biết, tìm mọi Lần nhắc khác của chúng trong
 //! Tài liệu, chịu lỗi OCR.
 
 use super::{Case, Entity, EntityId, Origin, Position};
 use crate::suggest::lone_capitalized_words;
 use crate::{EntityType, Mention, SearchOptions, search};
 
-/// Một Lần nhắc lan truyền tìm được, chưa gắn vào Thực thể.
+/// Một Lần nhắc Che đồng loạt tìm được, chưa gắn vào Thực thể.
 struct Claim {
     entity: EntityId,
     mention: Mention,
@@ -14,11 +14,10 @@ struct Claim {
 }
 
 impl Case {
-    /// Sau khi người dùng tạo Thực thể mới: Lan truyền nếu Hồ sơ đã nhận Đề
-    /// xuất. Hồ sơ đánh dấu tay hoàn toàn (Dữ liệu chuẩn) thì không, để mọi
-    /// Lần nhắc đều do người đánh dấu chọn.
-    pub fn propagate_if_suggested(&mut self) {
-        if self.took_suggestions {
+    /// Sau khi người dùng tạo Thực thể mới: Che đồng loạt, trừ khi đang đánh
+    /// dấu Dữ liệu chuẩn.
+    pub fn propagate_after_new_entity(&mut self) {
+        if !self.marking_ground_truth {
             self.propagate();
         }
     }
@@ -197,7 +196,7 @@ fn same_words(a: &str, b: &str) -> bool {
     words(a) == words(b)
 }
 
-/// Thực thể được tìm lại theo nguyên giá trị. Không lan truyền: Khu vực (chỉ địa
+/// Thực thể được tìm lại theo nguyên giá trị. Không Che đồng loạt: Khu vực (chỉ địa
 /// danh trong tên cơ quan nhà nước là Khu vực, cùng địa danh ở chỗ khác thì
 /// không); Người chỉ có một chữ (đi theo đường tên gọi, vì tìm chịu lỗi thì "Hiện" khớp cả "điện"); Địa
 /// chỉ dưới ba chữ ("Hà Nội" có ở khắp nơi); giá trị dưới bốn ký tự ("15").

@@ -8,7 +8,7 @@ use engine::{Case, EntityType, Target};
 
 fn suggested(lines: &[&str]) -> Case {
     let mut case = Case::new(lines_doc(&[lines]));
-    case.suggest_and_propagate(&[EntityType::Organization]);
+    case.suggest_and_propagate(&[EntityType::Organization]).unwrap();
     case
 }
 

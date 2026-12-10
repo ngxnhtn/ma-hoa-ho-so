@@ -52,10 +52,6 @@ struct Tab {
     document: Document,
     /// Hồ sơ (khi OCR xong), Vùng che vẽ tay và lịch sử Hoàn tác của tab.
     review: Mutex<Review>,
-    /// Các Nhãn che cần Đề xuất khi OCR xong; `None`: không Đề xuất.
-    suggest: Option<Vec<EntityType>>,
-    /// Đề xuất cả con dấu khi OCR xong (khi có Đề xuất).
-    seals: bool,
     /// Engine OCR chọn trong Cài đặt lúc mở.
     ocr_engine: OcrChoice,
     /// Cách che Người chọn trong Cài đặt lúc mở, cho Hồ sơ khi OCR xong.
@@ -98,16 +94,12 @@ struct OpenReply {
 
 /// Mở Tài liệu trong một tab mới và xếp nó vào hàng đợi OCR; Tài liệu đã có
 /// tab thì trả về tab đó. Tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua
-/// `ocr-finished`, hàng đợi qua `ocr-queue`. `suggest`: khi OCR xong, biến Đề
-/// xuất thuộc các Nhãn che này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
-/// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo. `ocr_engine`:
-/// engine OCR chọn trong Cài đặt. `person_redaction`: cách che Người mặc định
-/// trong Cài đặt (đổi được khi Duyệt).
+/// `ocr-finished`, hàng đợi qua `ocr-queue`. Không Đề xuất: người dùng bấm Đề
+/// xuất che khi OCR xong. `ocr_engine`: engine OCR chọn trong Cài đặt.
+/// `person_redaction`: cách che Người mặc định trong Cài đặt (đổi được khi Duyệt).
 #[tauri::command]
 async fn open_document(
     path: PathBuf,
-    suggest: Option<Vec<EntityType>>,
-    seals: bool,
     ocr_engine: OcrChoice,
     person_redaction: PersonRedaction,
     app: AppHandle,
@@ -139,8 +131,6 @@ async fn open_document(
             path,
             document,
             review: Mutex::default(),
-            suggest,
-            seals,
             ocr_engine,
             person_redaction,
             cancel: AtomicBool::new(false),
@@ -180,8 +170,8 @@ fn queue_changed(app: &AppHandle, s: MutexGuard<SessionState>, next: Option<DocI
     }
 }
 
-/// OCR Tài liệu `doc` ở một luồng riêng, rồi Đề xuất nếu cần; xong (hoặc lỗi,
-/// hoặc bị huỷ) thì Tài liệu kế tiếp trong hàng đợi chạy.
+/// OCR Tài liệu `doc` ở một luồng riêng; xong (hoặc lỗi, hoặc bị huỷ) thì Tài
+/// liệu kế tiếp trong hàng đợi chạy.
 fn start_ocr(app: AppHandle, doc: DocId) {
     std::thread::spawn(move || {
         let session = app.state::<Session>();
@@ -196,30 +186,17 @@ fn start_ocr(app: AppHandle, doc: DocId) {
             let result = text.map(|text| {
                 let mut case = Case::new(text);
                 case.set_person_redaction(tab.person_redaction);
-                if let Some(types) = &tab.suggest {
-                    case.suggest_and_propagate(types);
-                }
                 case
             });
-            // Con dấu tìm trên ảnh trang, không cần chữ OCR (OCR thất bại vẫn đặt được);
-            // dựng trang lỗi thì bỏ qua.
-            let seals = if tab.suggest.is_some() && tab.seals && !tab.cancel.load(Ordering::SeqCst) {
-                engine.find_seals_in(&tab.document).unwrap_or_default()
-            } else {
-                Vec::new()
-            };
             // Tab đã đóng trong lúc OCR: bỏ kết quả.
             if !tab.cancel.load(Ordering::SeqCst) {
-                let mut review = tab.review.lock().unwrap();
                 let error = match result {
                     Ok(case) => {
-                        review.start_case(case);
+                        tab.review.lock().unwrap().start_case(case);
                         None
                     }
                     Err(e) => Some(e.to_string()),
                 };
-                review.start_seals(seals);
-                drop(review);
                 let _ = app.emit("ocr-finished", OcrFinished { doc, error });
             }
         }
@@ -351,6 +328,8 @@ struct CaseView {
     manual_regions: Vec<ManualRegion>,
     /// `None` khi OCR chưa xong (chưa có Hồ sơ).
     person_redaction: Option<PersonRedaction>,
+    /// Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt.
+    marking_ground_truth: bool,
     can_undo: bool,
     can_redo: bool,
 }
@@ -367,6 +346,7 @@ fn view(review: &Review) -> CaseView {
         kept_regions,
         manual_regions: state.manual_regions().to_vec(),
         person_redaction: state.case().map(Case::person_redaction),
+        marking_ground_truth: state.case().is_some_and(Case::marking_ground_truth),
         can_undo: review.can_undo(),
         can_redo: review.can_redo(),
     }
@@ -471,29 +451,40 @@ fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdR
     })
 }
 
-/// Bấm Đề xuất: thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan
-/// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Nhãn che trong Cài
-/// đặt); `seals`: đặt cả Vùng che lên các con dấu (trừ chỗ đã che hay đã xoá). Chạy nền vì Lan truyền tìm khắp Tài liệu, và chạy trên bản sao Hồ sơ
-/// để trong lúc đó các thao tác khác (chạy trên luồng của cửa sổ) không phải
-/// chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi đè, báo bấm lại.
+/// Bấm Đề xuất che: thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi
+/// Che đồng loạt, giữ nguyên Thực thể đã có (bấm lại để chọn thêm Nhãn che);
+/// `seals`: đặt cả Vùng che lên các con dấu (trừ chỗ đã che hay đã xoá). OCR thất
+/// bại thì chỉ Đề xuất con dấu được. Chạy nền vì Che đồng loạt tìm khắp Tài liệu,
+/// và chạy trên bản sao Hồ sơ để trong lúc đó các thao tác khác (chạy trên luồng
+/// của cửa sổ) không phải chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi
+/// đè, báo bấm lại.
 #[tauri::command]
 async fn suggest(doc: DocId, types: Vec<EntityType>, seals: bool, app: AppHandle) -> CmdResult<CaseView> {
     in_background(app, move |app| {
         let session = app.state::<Session>();
-        let before = with_case(&session, doc, Case::clone)?;
-        let mut suggested = before.clone();
-        suggested.suggest_and_propagate(&types);
+        let before = with_review(&session, doc, |r| Ok(r.state().case().cloned()))?;
+        let suggested = match &before {
+            Some(case) => {
+                let mut case = case.clone();
+                case.suggest_and_propagate(&types).map_err(to_message)?;
+                Some(case)
+            }
+            None if types.is_empty() => None,
+            None => return Err(to_message(engine::Error::NoCase)),
+        };
         let found = if seals {
             app.state::<Engine>().find_seals_in(&tab(&session, doc)?.document).map_err(to_message)?
         } else {
             Vec::new()
         };
         with_review(&session, doc, |r| {
-            if r.state().case() != Some(&before) {
-                return Err("Hồ sơ vừa được sửa trong lúc Đề xuất; hãy bấm Đề xuất lại".into());
+            if r.state().case() != before.as_ref() {
+                return Err("Hồ sơ vừa được sửa trong lúc Đề xuất; hãy bấm Đề xuất che lại".into());
             }
             r.change(|s| {
-                *s.case_mut()? = suggested;
+                if let Some(case) = suggested {
+                    *s.case_mut()? = case;
+                }
                 s.suggest_seals(found);
                 Ok(())
             })
@@ -533,7 +524,7 @@ fn find_entities(doc: DocId, query: String, kind: QueryKind, session: State<Sess
 }
 
 #[tauri::command]
-/// `declined`: các kết quả tìm kiếm người dùng đã bỏ chọn, để Lan truyền không gắn vào đó.
+/// `declined`: các kết quả tìm kiếm người dùng đã bỏ chọn, để Che đồng loạt không gắn vào đó.
 fn add_mentions(
     doc: DocId,
     target: Target,
@@ -596,10 +587,10 @@ fn attach(
     if created || custom.is_some() {
         c.set_custom_label(id, custom)?;
     }
-    // Thực thể mới: tìm luôn các Lần nhắc khác của nó (và tên gọi, với Người),
-    // trừ khi đang đánh dấu tay.
+    // Thực thể mới: Che đồng loạt các Lần nhắc khác của nó (và Tên gọi, với
+    // Người), trừ khi đang đánh dấu Dữ liệu chuẩn.
     if new_entity {
-        c.propagate_if_suggested();
+        c.propagate_after_new_entity();
     }
     Ok(())
 }
@@ -658,8 +649,8 @@ fn save_ground_truth(doc: DocId, output: PathBuf, session: State<Session>) -> Cm
     std::fs::write(output, json).map_err(to_message)
 }
 
-/// Mở dữ liệu chuẩn của Tài liệu `doc` để sửa tiếp (thay các Thực thể hiện có;
-/// Hoàn tác được).
+/// Mở Dữ liệu chuẩn của Tài liệu `doc` để sửa tiếp (thay các Thực thể hiện có;
+/// Hoàn tác được), ở chế độ đánh dấu Dữ liệu chuẩn.
 #[tauri::command]
 fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
     let truth = GroundTruth::from_json(&std::fs::read(&input).map_err(to_message)?).map_err(to_message)?;
@@ -672,6 +663,16 @@ fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> Cmd
         *c = Case::from_ground_truth(c.text().clone(), &truth);
         c.set_person_redaction(style);
         Ok(())
+    })
+}
+
+/// Bật, tắt chế độ đánh dấu Dữ liệu chuẩn của Tài liệu `doc` (không phải một
+/// bước Hoàn tác). Chỉ bật được khi Hồ sơ chưa có Thực thể nào.
+#[tauri::command]
+fn set_marking_ground_truth(doc: DocId, on: bool, session: State<Session>) -> CmdResult<CaseView> {
+    with_review(&session, doc, |r| {
+        r.set_marking_ground_truth(on).map_err(to_message)?;
+        Ok(view(r))
     })
 }
 
@@ -862,6 +863,7 @@ fn main() {
             default_ground_truth_path,
             save_ground_truth,
             open_ground_truth,
+            set_marking_ground_truth,
             default_output_path,
             export_target,
             export_redacted,

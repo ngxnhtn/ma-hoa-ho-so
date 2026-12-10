@@ -129,7 +129,7 @@ pub struct LabeledEntity {
     pub value: String,
     /// Theo thứ tự đọc.
     pub mentions: Vec<Mention>,
-    /// Cùng thứ tự với `mentions`: Lần nhắc Cần duyệt (lan truyền không chắc
+    /// Cùng thứ tự với `mentions`: Lần nhắc Cần duyệt (Che đồng loạt không chắc
     /// chắn Lần nhắc thuộc Thực thể này).
     pub needs_review: Vec<bool>,
 }
@@ -200,13 +200,13 @@ pub struct Case {
     /// Vị trí các Lần nhắc Cần duyệt.
     needs_review: BTreeSet<Position>,
     /// Vị trí các Lần nhắc người dùng đã quyết định thuộc Thực thể nào (xác nhận,
-    /// tách): Lan truyền không gắn lại cờ Cần duyệt cho chúng.
+    /// tách): Che đồng loạt không gắn lại cờ Cần duyệt cho chúng.
     confirmed: BTreeSet<Position>,
-    /// Lần nhắc người dùng đã bỏ: lan truyền không gắn lại vào chỗ đó.
+    /// Lần nhắc người dùng đã bỏ: Che đồng loạt không gắn lại vào chỗ đó.
     rejected: Vec<Mention>,
-    /// Hồ sơ đã nhận Đề xuất. Chưa nhận (đánh dấu tay, như Dữ liệu chuẩn) thì
-    /// Thực thể mới không được Lan truyền.
-    took_suggestions: bool,
+    /// Đang đánh dấu Dữ liệu chuẩn: Thực thể mới không được Che đồng loạt, để
+    /// mọi Lần nhắc đều do người đánh dấu chọn.
+    marking_ground_truth: bool,
     /// Che cả họ tên hay Che Tên gọi cho mọi Người của Hồ sơ.
     person_redaction: PersonRedaction,
 }
@@ -220,7 +220,7 @@ impl Case {
             needs_review: BTreeSet::new(),
             confirmed: BTreeSet::new(),
             rejected: Vec::new(),
-            took_suggestions: false,
+            marking_ground_truth: false,
             person_redaction: PersonRedaction::default(),
         }
     }
@@ -230,12 +230,26 @@ impl Case {
         &self.text
     }
 
-    /// Mở lại Hồ sơ từ dữ liệu chuẩn. Lần nhắc giữ nguyên Vùng che đã lưu; các
-    /// đoạn ký tự OCR chỉ được giữ khi vẫn khớp với văn bản OCR hiện tại.
-    /// Lần nhắc có Vùng che nằm ngoài Tài liệu bị bỏ; Thực thể không còn Lần
-    /// nhắc nào cũng bị bỏ.
+    /// Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt.
+    pub fn marking_ground_truth(&self) -> bool {
+        self.marking_ground_truth
+    }
+
+    pub(crate) fn has_entities(&self) -> bool {
+        !self.entities.is_empty()
+    }
+
+    pub(crate) fn set_marking_ground_truth(&mut self, on: bool) {
+        self.marking_ground_truth = on;
+    }
+
+    /// Mở lại Hồ sơ từ Dữ liệu chuẩn để sửa tiếp, ở chế độ đánh dấu Dữ liệu
+    /// chuẩn. Lần nhắc giữ nguyên Vùng che đã lưu; các đoạn ký tự OCR chỉ được
+    /// giữ khi vẫn khớp với văn bản OCR hiện tại. Lần nhắc có Vùng che nằm
+    /// ngoài Tài liệu bị bỏ; Thực thể không còn Lần nhắc nào cũng bị bỏ.
     pub fn from_ground_truth(text: DocumentText, truth: &GroundTruth) -> Self {
         let mut case = Self::new(text);
+        case.marking_ground_truth = true;
         let pages = case.text.pages.len();
         for e in &truth.entities {
             let mentions: Vec<Mention> = e
@@ -287,7 +301,6 @@ impl Case {
     /// cùng nơi với một Khu vực đã có thì gắn vào Khu vực đó. Đề xuất trùng chỗ
     /// với Lần nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
     pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
-        self.took_suggestions = true;
         struct Group {
             entity_type: EntityType,
             value: String,
@@ -317,15 +330,19 @@ impl Case {
     }
 
     /// Đề xuất của nhận diện bằng luật thuộc các Nhãn che `types` thành Thực thể,
-    /// rồi Lan truyền: khi mở Tài liệu với "Tự đề xuất khi mở", hoặc khi bấm Đề
-    /// xuất sau đó (Thực thể đã có giữ nguyên). Lọc sau khi luật đã chọn Nhãn che
-    /// cho từng chỗ, nên tắt một Nhãn che không làm chỗ đó thành Nhãn che khác (như "xã
-    /// X" trong một Địa chỉ thành Khu vực).
-    pub fn suggest_and_propagate(&mut self, types: &[EntityType]) {
+    /// rồi Che đồng loạt: khi bấm Đề xuất che (Thực thể đã có giữ nguyên). Lọc
+    /// sau khi luật đã chọn Nhãn che cho từng chỗ, nên bỏ một Nhãn che không làm
+    /// chỗ đó thành Nhãn che khác (như "xã X" trong một Địa chỉ thành Khu vực).
+    /// Đang đánh dấu Dữ liệu chuẩn thì báo lỗi, không đổi gì.
+    pub fn suggest_and_propagate(&mut self, types: &[EntityType]) -> Result<()> {
+        if self.marking_ground_truth {
+            return Err(Error::MarkingGroundTruth);
+        }
         let mut suggestions = crate::suggest(&self.text);
         suggestions.retain(|s| types.contains(&s.entity_type));
         self.apply_suggestions(suggestions);
         self.propagate();
+        Ok(())
     }
 
     /// Vùng che của các Lần nhắc thuộc Thực thể Giữ lại (để đánh dấu khi Duyệt,
@@ -431,7 +448,7 @@ impl Case {
         if fresh.is_empty() {
             return Err(Error::NothingToAdd);
         }
-        // Người dùng tự gắn lại chỗ đã bỏ: lan truyền lại được phép gắn ở đó.
+        // Người dùng tự gắn lại chỗ đã bỏ: Che đồng loạt lại được phép gắn ở đó.
         let rejected = std::mem::take(&mut self.rejected);
         self.rejected = rejected.into_iter().filter(|r| !fresh.iter().any(|m| self.same_place(r, m))).collect();
         self.attach(target, fresh)

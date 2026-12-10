@@ -1,11 +1,11 @@
-//! Lan truyền: từ các Thực thể đã biết, tìm mọi Lần nhắc khác trong Tài liệu
+//! Che đồng loạt: từ các Thực thể đã biết, tìm mọi Lần nhắc khác trong Tài liệu
 //! (văn bản giả lập; tên, địa chỉ đều là giả).
 
 mod common;
 
 use common::{EXACT, lines_doc};
 use engine::EntityType::{self, *};
-use engine::{Case, EntityId, Target};
+use engine::{Case, EntityId, GroundTruth, Target};
 
 /// Hồ sơ một trang, mỗi phần tử là một dòng.
 fn case(lines: &[&str]) -> Case {
@@ -132,7 +132,7 @@ fn a_misread_full_name_matching_two_people_needs_review_but_exact_spellings_stay
 
 #[test]
 fn other_types_propagate_by_their_whole_value_numbers_exactly_even_a_birth_year_marked_by_hand() {
-    // Năm sinh không có Nhãn che riêng: che tay vào Khác thì Lan truyền như mọi
+    // Năm sinh không có Nhãn che riêng: che tay vào Khác thì Che đồng loạt như mọi
     // giá trị khác (che thừa "năm 1990 đã…" an toàn hơn để lọt).
     let mut case = case(&[
         "Điện thoại: 0912345678; còn số 0912345679 là của người khác. Sinh năm 1990.",
@@ -315,16 +315,33 @@ fn a_compass_direction_is_not_a_given_name() {
 }
 
 #[test]
-fn a_case_marked_by_hand_propagates_new_entities_only_once_it_has_taken_suggestions() {
-    // Đánh dấu Dữ liệu chuẩn: mọi Lần nhắc phải do người đánh dấu chọn.
-    let mut case = case(&["Ngày đó Nguyễn Văn Hùng đi chợ.", "Hùng bỏ chạy.", "Lúc đó Trần Thị Mai đứng xem.", "Mai la lên."]);
+fn a_new_entity_marked_by_hand_is_propagated_without_any_suggestion() {
+    let mut case = case(&["Ngày đó Nguyễn Văn Hùng đi chợ.", "Hùng bỏ chạy."]);
     let hung = add_first(&mut case, "Nguyễn Văn Hùng", Person);
-    case.propagate_if_suggested();
-    assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng"]);
 
-    case.suggest_and_propagate(&EntityType::ALL);
-    let mai = add_first(&mut case, "Trần Thị Mai", Person);
-    case.propagate_if_suggested();
+    case.propagate_after_new_entity();
 
-    assert_eq!(mentions_of(&case, mai), ["Trần Thị Mai", "Mai"]);
+    assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng", "Hùng"]);
+}
+
+#[test]
+fn a_ground_truth_opened_to_edit_is_marked_by_hand_and_does_not_propagate() {
+    let text = lines_doc(&[&["Ngày đó Nguyễn Văn Hùng đi chợ.", "Hùng bỏ chạy."]]);
+    let mut case = Case::from_ground_truth(text, &GroundTruth { document: "x.pdf".into(), entities: vec![] });
+    assert!(case.marking_ground_truth());
+    let hung = add_first(&mut case, "Nguyễn Văn Hùng", Person);
+
+    case.propagate_after_new_entity();
+
+    assert_eq!(mentions_of(&case, hung), ["Nguyễn Văn Hùng"], "mọi Lần nhắc do người đánh dấu chọn");
+}
+
+#[test]
+fn a_case_marking_ground_truth_takes_no_suggestions() {
+    let text = lines_doc(&[&["Bị cáo: Nguyễn Văn Hùng, sinh năm 1990;"]]);
+    let mut case = Case::from_ground_truth(text, &GroundTruth { document: "x.pdf".into(), entities: vec![] });
+
+    assert!(case.suggest_and_propagate(&EntityType::ALL).is_err());
+
+    assert!(case.entities().is_empty());
 }

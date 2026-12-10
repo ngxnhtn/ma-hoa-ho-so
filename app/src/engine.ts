@@ -76,7 +76,7 @@ export interface EntityView {
 export interface MentionView {
   text: string;
   page: number;
-  /** Lan truyền không chắc Lần nhắc này thuộc Thực thể (ví dụ hai người trùng tên gọi). */
+  /** Che đồng loạt không chắc Lần nhắc này thuộc Thực thể (ví dụ hai người trùng tên gọi). */
   needs_review: boolean;
 }
 
@@ -115,6 +115,8 @@ export interface CaseView {
   manual_regions: ManualRegion[];
   /** `null` khi OCR chưa xong (chưa có Hồ sơ). */
   person_redaction: PersonRedaction | null;
+  /** Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt. */
+  marking_ground_truth: boolean;
   can_undo: boolean;
   can_redo: boolean;
 }
@@ -131,16 +133,10 @@ export interface OpenedDocument {
 
 /**
  * Mở Tài liệu trong một tab mới và xếp vào hàng đợi OCR (Tài liệu đã có tab
- * thì trả về tab đó). `suggest`: các Nhãn che cần Đề xuất khi OCR xong; `null`:
- * không Đề xuất.
+ * thì trả về tab đó). Không Đề xuất: người dùng bấm Đề xuất che khi OCR xong.
  */
-export const openDocument = (
-  path: string,
-  suggest: EntityType[] | null,
-  seals: boolean,
-  ocrEngine: OcrChoice,
-  personRedaction: PersonRedaction,
-) => invoke<OpenedDocument>("open_document", { path, suggest, seals, ocrEngine, personRedaction });
+export const openDocument = (path: string, ocrEngine: OcrChoice, personRedaction: PersonRedaction) =>
+  invoke<OpenedDocument>("open_document", { path, ocrEngine, personRedaction });
 
 /** Cách che Người của một Hồ sơ: Che cả họ tên ("Người #1") hoặc Che Tên gọi ("Phạm Văn B"). */
 export type PersonRedaction = "FullName" | "GivenName";
@@ -173,8 +169,9 @@ export async function renderPage(doc: DocId, index: number, dpi: number): Promis
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = (doc: DocId) => invoke<CaseView>("case_view", { doc });
 /**
- * Thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan truyền, giữ nguyên
- * Thực thể đã có. `seals`: đặt cả Vùng che Con dấu, chữ ký lên các con dấu đỏ.
+ * Đề xuất che: thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Che đồng
+ * loạt, giữ nguyên Thực thể đã có. `seals`: đặt cả Vùng che Con dấu, chữ ký lên
+ * các con dấu đỏ. OCR thất bại thì chỉ con dấu (`types` rỗng).
  */
 export const suggest = (doc: DocId, types: EntityType[], seals: boolean) =>
   invoke<CaseView>("suggest", { doc, types, seals });
@@ -208,7 +205,7 @@ export interface NewEntityDetails {
   custom_label?: string;
 }
 
-/** `declined`: kết quả tìm kiếm đã bỏ chọn, để Lan truyền không gắn vào đó. */
+/** `declined`: kết quả tìm kiếm đã bỏ chọn, để Che đồng loạt không gắn vào đó. */
 export const addMentions = (
   doc: DocId,
   target: Target,
@@ -248,7 +245,14 @@ export const markReviewed = (doc: DocId, at: MentionRef) => invoke<CaseView>("ma
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });
 export const saveGroundTruth = (doc: DocId, output: string) => invoke<void>("save_ground_truth", { doc, output });
+/** Mở Dữ liệu chuẩn để sửa: thay mọi Thực thể, bật chế độ đánh dấu Dữ liệu chuẩn. */
 export const openGroundTruth = (doc: DocId, input: string) => invoke<CaseView>("open_ground_truth", { doc, input });
+/**
+ * Bật, tắt chế độ đánh dấu Dữ liệu chuẩn (không phải một bước Hoàn tác). Chỉ bật
+ * được khi Hồ sơ chưa có Thực thể nào.
+ */
+export const setMarkingGroundTruth = (doc: DocId, on: boolean) =>
+  invoke<CaseView>("set_marking_ground_truth", { doc, on });
 
 export const defaultOutputPath = (input: string) => invoke<string>("default_output_path", { input });
 

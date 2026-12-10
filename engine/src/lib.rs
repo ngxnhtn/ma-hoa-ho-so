@@ -73,6 +73,10 @@ pub enum Error {
     NoCase,
     #[error("không có Vùng che vẽ tay {0:?}")]
     UnknownRegion(String),
+    #[error("Hồ sơ đã có Thực thể: Hoàn tác hoặc xoá hết Thực thể trước khi đánh dấu Dữ liệu chuẩn")]
+    CaseHasEntities,
+    #[error("đang đánh dấu Dữ liệu chuẩn: không Đề xuất")]
+    MarkingGroundTruth,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -477,7 +477,7 @@ fn name_at(toks: &[Tok], i: usize) -> Option<Range<usize>> {
 
 /// Như [`name_at`], với ít nhất `min` chữ. Từ xưng hô viết hoa mở đầu một họ tên
 /// từ ba chữ ("Anh Nguyễn Văn Trường") không thuộc tên: không có họ nào như thế, và
-/// để nó trong giá trị thì Lan truyền không tìm ra các chỗ chỉ ghi họ tên.
+/// để nó trong giá trị thì Che đồng loạt không tìm ra các chỗ chỉ ghi họ tên.
 fn name_from(toks: &[Tok], i: usize, min: usize) -> Option<Range<usize>> {
     let mut j = i;
     while j < toks.len() && j - i < 6 && continues_name(toks, i, j) {

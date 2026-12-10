@@ -128,20 +128,30 @@ impl Review {
         !self.redo.is_empty()
     }
 
-    /// OCR xong: Hồ sơ đầu tiên của Tài liệu (đã có Đề xuất nếu mở với "Tự đề
-    /// xuất khi mở"). Không phải một bước Hoàn tác.
+    /// OCR xong: Hồ sơ đầu tiên của Tài liệu, chưa có Thực thể nào. Không phải
+    /// một bước Hoàn tác.
     pub fn start_case(&mut self, case: Case) {
         self.state.case = Some(case);
     }
 
-    /// OCR xong và mở với "Tự đề xuất khi mở": Đề xuất con dấu cùng Hồ sơ đầu
-    /// tiên (xem [`ReviewState::suggest_seals`]). Như Hồ sơ, không phải một bước
-    /// Hoàn tác: có ở mọi trạng thái trong lịch sử, nên Hoàn tác các bước vẽ tay
-    /// làm trong lúc OCR không làm mất chúng.
-    pub fn start_seals(&mut self, seals: Vec<RedactionRegion>) {
-        for state in std::iter::once(&mut self.state).chain(&mut self.undo).chain(&mut self.redo) {
-            state.suggest_seals(seals.clone());
+    /// Bật, tắt chế độ đánh dấu Dữ liệu chuẩn (cần OCR xong). Chỉ bật được khi
+    /// Hồ sơ chưa có Thực thể nào, để Dữ liệu chuẩn không lẫn Lần nhắc đã tự
+    /// gắn; Vùng che vẽ tay chưa gắn Thực thể không tính. Không phải một bước
+    /// Hoàn tác: đặt cho các trạng thái trong lịch sử, nên Hoàn tác, Làm lại
+    /// không đổi chế độ. Riêng khi bật, trạng thái có Thực thể từ trước thì giữ
+    /// như cũ: Hoàn tác về đó là ra khỏi chế độ.
+    pub fn set_marking_ground_truth(&mut self, on: bool) -> Result<()> {
+        if on && self.state.case().ok_or(Error::NoCase)?.has_entities() {
+            return Err(Error::CaseHasEntities);
         }
+        for state in std::iter::once(&mut self.state).chain(&mut self.undo).chain(&mut self.redo) {
+            if let Some(case) = &mut state.case
+                && !(on && case.has_entities())
+            {
+                case.set_marking_ground_truth(on);
+            }
+        }
+        Ok(())
     }
 
     /// Một thao tác Duyệt. Có đổi gì thì thành một bước Hoàn tác và bỏ phần

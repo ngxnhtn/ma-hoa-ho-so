@@ -41,12 +41,12 @@ pub fn run(engine: &Engine, ocr: &ChosenOcr, paths: &[PathBuf], show_misses: boo
     Ok(())
 }
 
-/// Đề xuất như khi mở Tài liệu trong app, với mọi Nhãn che (để đo mọi luật, bất
-/// kể Cài đặt của app): Đề xuất của luật, rồi Lan truyền. Mỗi Lần nhắc của mỗi
+/// Đề xuất như khi bấm Đề xuất che trong app, với mọi Nhãn che (để đo mọi luật,
+/// bất kể lựa chọn trong app): Đề xuất của luật, rồi Che đồng loạt. Mỗi Lần nhắc của mỗi
 /// Thực thể là một Đề xuất để chấm.
 fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
     let mut case = Case::new(text);
-    case.suggest_and_propagate(&engine::EntityType::ALL);
+    case.suggest_and_propagate(&engine::EntityType::ALL).expect("Hồ sơ mới không ở chế độ đánh dấu Dữ liệu chuẩn");
     case.entities()
         .into_iter()
         .flat_map(|e| {
