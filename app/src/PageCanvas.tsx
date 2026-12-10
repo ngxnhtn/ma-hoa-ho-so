@@ -3,7 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
-import type { EntityId, LabeledRegion, ManualRegion, MentionRef, PageInfo, Rect as PtRect, RedactionRegion } from "./engine";
+import {
+  SEAL_LABEL,
+  type EntityId,
+  type LabeledRegion,
+  type ManualRegion,
+  type MentionRef,
+  type PageInfo,
+  type Rect as PtRect,
+  type RedactionRegion,
+} from "./engine";
 
 interface Props {
   page: number;
@@ -167,6 +176,11 @@ export function PageCanvas(p: Props) {
               }}
             />
           ))}
+          {p.regions
+            .filter((r) => r.seal)
+            .map((r) => (
+              <LabelText key={`l${r.id}`} rect={r} label={SEAL_LABEL} scale={s} />
+            ))}
           {draft && <Rect {...toScreen(normalize(draft, p.info), s)} fill="rgba(0,0,0,0.4)" stroke="#e11d48" dash={[4, 3]} />}
           <Transformer
             ref={trRef}
@@ -201,10 +215,6 @@ function EntityRegion({
   onSelect(): void;
 }) {
   const r = region.region;
-  const label = region.label ?? "";
-  const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
-  const fits = r.width / (label.length * 0.6 + 0.5);
-  const size = Math.max(Math.min(preferred, fits), 4) * s;
   return (
     <>
       <Rect
@@ -217,18 +227,31 @@ function EntityRegion({
           onSelect();
         }}
       />
-      <Text
-        {...toScreen(r, s)}
-        text={label}
-        fontSize={size}
-        fontStyle="bold"
-        fill="white"
-        align="center"
-        verticalAlign="middle"
-        wrap="none"
-        listening={false}
-      />
+      <LabelText rect={r} label={region.label ?? ""} scale={s} />
     </>
+  );
+}
+
+/**
+ * Tên nhãn trắng căn giữa ô. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác
+ * khi xuất (và nới ô cho vừa chữ).
+ */
+function LabelText({ rect: r, label, scale: s }: { rect: PtRect; label: string; scale: number }) {
+  const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
+  const fits = r.width / (label.length * 0.6 + 0.5);
+  const size = Math.max(Math.min(preferred, fits), 4) * s;
+  return (
+    <Text
+      {...toScreen(r, s)}
+      text={label}
+      fontSize={size}
+      fontStyle="bold"
+      fill="white"
+      align="center"
+      verticalAlign="middle"
+      wrap="none"
+      listening={false}
+    />
   );
 }
 

@@ -41,7 +41,7 @@ pub fn run(engine: &Engine, ocr: &ChosenOcr, paths: &[PathBuf], show_misses: boo
     Ok(())
 }
 
-/// Đề xuất như khi mở Tài liệu trong app, với mọi Loại (để đo mọi luật, bất
+/// Đề xuất như khi mở Tài liệu trong app, với mọi Nhãn che (để đo mọi luật, bất
 /// kể Cài đặt của app): Đề xuất của luật, rồi Lan truyền. Mỗi Lần nhắc của mỗi
 /// Thực thể là một Đề xuất để chấm.
 fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
@@ -50,8 +50,8 @@ fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
     case.entities()
         .into_iter()
         .flat_map(|e| {
-            let (entity_type, category) = (e.entity_type, e.category);
-            e.mentions.into_iter().map(move |mention| Suggestion { entity_type, category: category.clone(), mention })
+            let entity_type = e.entity_type;
+            e.mentions.into_iter().map(move |mention| Suggestion { entity_type, mention })
         })
         .collect()
 }
@@ -126,20 +126,20 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 fn print_table(card: &Scorecard) {
     println!(
-        "{:<11} {:>6} {:>7} {:>7} {:>9} {:>8} {:>5} {:>10}",
-        "Loại", "Chuẩn", "Đã che", "Độ phủ", "Đúng Loại", "Đề xuất", "Đúng", "Chính xác"
+        "{:<11} {:>6} {:>7} {:>7} {:>13} {:>8} {:>5} {:>10}",
+        "Nhãn che", "Chuẩn", "Đã che", "Độ phủ", "Đúng Nhãn che", "Đề xuất", "Đúng", "Chính xác"
     );
     for (t, s) in card.rows() {
-        print_row(t.label_prefix(), &s);
+        print_row(t.name(), &s);
     }
     print_row("Tổng", &card.total());
     println!();
 }
 
-fn print_row(label: &str, s: &TypeScore) {
+fn print_row(name: &str, s: &TypeScore) {
     println!(
-        "{:<11} {:>6} {:>7} {:>7} {:>9} {:>8} {:>5} {:>10}",
-        label,
+        "{:<11} {:>6} {:>7} {:>7} {:>13} {:>8} {:>5} {:>10}",
+        name,
         s.truth_mentions,
         s.covered,
         percent(s.recall()),
@@ -154,17 +154,17 @@ fn percent(r: Option<f32>) -> String {
     r.map_or("—".into(), |r| format!("{:.1}%", r * 100.0))
 }
 
-/// Mỗi dòng: `sót`/`thừa`, Loại, trang, rồi dòng chứa Lần nhắc đã che chữ, Lần
+/// Mỗi dòng: `sót`/`thừa`, Nhãn che, trang, rồi dòng chứa Lần nhắc đã che chữ, Lần
 /// nhắc nằm trong `⟦ ⟧`. Với Lần nhắc bị sót, `+` nghĩa là Thực thể của nó đã
 /// được che ở chỗ khác.
 fn print_misses(truth: &GroundTruth, suggestions: &[Suggestion], text: &DocumentText) {
     let m = misses(truth, suggestions);
     for x in &m.missed {
         let found = if x.entity_found { "+" } else { "-" };
-        println!("sót  {found} {:<9} {}", x.entity_type.label_prefix(), in_context(x.mention, text));
+        println!("sót  {found} {:<10} {}", x.entity_type.name(), in_context(x.mention, text));
     }
     for s in &m.wrong {
-        println!("thừa   {:<9} {}", s.entity_type.label_prefix(), in_context(&s.mention, text));
+        println!("thừa   {:<10} {}", s.entity_type.name(), in_context(&s.mention, text));
     }
     println!();
 }

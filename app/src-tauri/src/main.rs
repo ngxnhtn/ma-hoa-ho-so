@@ -52,7 +52,7 @@ struct Tab {
     document: Document,
     /// Hồ sơ (khi OCR xong), Vùng che vẽ tay và lịch sử Hoàn tác của tab.
     review: Mutex<Review>,
-    /// Các Loại cần Đề xuất khi OCR xong; `None`: không Đề xuất.
+    /// Các Nhãn che cần Đề xuất khi OCR xong; `None`: không Đề xuất.
     suggest: Option<Vec<EntityType>>,
     /// Engine OCR chọn trong Cài đặt lúc mở.
     ocr_engine: OcrChoice,
@@ -97,7 +97,7 @@ struct OpenReply {
 /// Mở Tài liệu trong một tab mới và xếp nó vào hàng đợi OCR; Tài liệu đã có
 /// tab thì trả về tab đó. Tiến độ báo qua sự kiện `ocr-progress`, kết thúc qua
 /// `ocr-finished`, hàng đợi qua `ocr-queue`. `suggest`: khi OCR xong, biến Đề
-/// xuất thuộc các Loại này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
+/// xuất thuộc các Nhãn che này thành Thực thể; `None` khi đánh dấu Dữ liệu chuẩn,
 /// để dữ liệu chuẩn không bắt đầu từ chính kết quả cần đo. `ocr_engine`:
 /// engine OCR chọn trong Cài đặt. `person_redaction`: cách che Người mặc định
 /// trong Cài đặt (đổi được khi Duyệt).
@@ -248,7 +248,7 @@ struct EntityTypeView {
 
 #[tauri::command]
 fn entity_types() -> Vec<EntityTypeView> {
-    EntityType::ALL.iter().map(|&t| EntityTypeView { id: t, name: t.label_prefix() }).collect()
+    EntityType::ALL.iter().map(|&t| EntityTypeView { id: t, name: t.name() }).collect()
 }
 
 /// Engine OCR chọn được trong Cài đặt.
@@ -325,7 +325,7 @@ struct MentionView {
     needs_review: bool,
 }
 
-/// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Nhãn để vẽ, vị
+/// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Tên nhãn để vẽ, vị
 /// trí các Lần nhắc của Thực thể Giữ lại (không che, chỉ đánh dấu khi Duyệt),
 /// các Vùng che vẽ tay chưa gắn Thực thể, và có Hoàn tác, Làm lại được không.
 /// Khi OCR chưa xong hoặc thất bại thì chỉ có Vùng che vẽ tay.
@@ -457,8 +457,8 @@ fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdR
     })
 }
 
-/// Bấm Đề xuất: thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan
-/// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Loại trong Cài
+/// Bấm Đề xuất: thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan
+/// truyền, giữ nguyên Thực thể đã có (bấm lại sau khi bật thêm Nhãn che trong Cài
 /// đặt). Chạy nền vì Lan truyền tìm khắp Tài liệu, và chạy trên bản sao Hồ sơ
 /// để trong lúc đó các thao tác khác (chạy trên luồng của cửa sổ) không phải
 /// chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi đè, báo bấm lại.
@@ -544,15 +544,15 @@ fn attach_manual_region(
     })
 }
 
-/// Chi tiết cho Thực thể mới: tên loại (Loại Khác) và Nhãn tuỳ chỉnh.
+/// Chi tiết cho Thực thể mới: Nhãn che tự đặt (Nhãn che Khác) và Tên nhãn tuỳ chỉnh.
 #[derive(serde::Deserialize, Default)]
 struct NewEntityDetails {
     category: Option<String>,
     custom_label: Option<String>,
 }
 
-/// Gắn vào Thực thể; với Thực thể mới thì kiểm tra Nhãn tuỳ chỉnh trước khi tạo
-/// (không tạo rồi mới xoá), rồi đặt tên loại và Nhãn.
+/// Gắn vào Thực thể; với Thực thể mới thì kiểm tra Tên nhãn tuỳ chỉnh trước khi tạo
+/// (không tạo rồi mới xoá), rồi đặt Nhãn che tự đặt và Tên nhãn.
 fn attach(
     c: &mut Case,
     target: Target,
@@ -590,7 +590,7 @@ fn split_entity(doc: DocId, id: EntityId, indices: Vec<usize>, session: State<Se
     change_case(&session, doc, |c| c.split(id, &indices).map(|_| ()))
 }
 
-/// Sửa Loại, Tên loại (Loại Khác) và Nhãn tuỳ chỉnh của Thực thể cùng lúc.
+/// Sửa Nhãn che, Nhãn che tự đặt (Nhãn che Khác) và Tên nhãn tuỳ chỉnh của Thực thể cùng lúc.
 #[tauri::command]
 fn edit_entity(
     doc: DocId,
@@ -658,7 +658,7 @@ fn set_person_redaction(doc: DocId, style: PersonRedaction, session: State<Sessi
     })
 }
 
-/// Bật/tắt Giữ lại: Thực thể Giữ lại không bị che và không chiếm số Nhãn.
+/// Bật/tắt Giữ lại: Thực thể Giữ lại không bị che và không chiếm số Tên nhãn.
 #[tauri::command]
 fn set_kept(doc: DocId, id: EntityId, kept: bool, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.set_kept(id, kept))

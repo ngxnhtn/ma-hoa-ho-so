@@ -1,4 +1,4 @@
-// Hộp Cài đặt: các Loại thực thể được tự nhận diện (Đề xuất), Tự đề xuất khi
+// Hộp Cài đặt: các Nhãn che được tự nhận diện (Đề xuất), Tự đề xuất khi
 // mở, cách che Người, Mẫu xuất của Bản đã che, Bảng đối chiếu khi Xuất tất cả và
 // engine OCR (chỉ trên macOS). Lưu trên máy (localStorage); mặc định Người và Khu
 // vực, có Tự đề xuất, Che Tên gọi, Giữ nguyên, không xuất kèm bảng, Tesseract.
@@ -25,16 +25,26 @@ import {
 } from "./exportPresets";
 import { DEFAULT_PERSON_REDACTION, PERSON_REDACTIONS } from "./personRedaction";
 import { TABLE_FORMATS } from "./referenceTable";
+import { TYPE_COLOR } from "./entityTypeColors";
 
 const TYPES_KEY = "loai-tu-nhan-dien";
 const DEFAULT_TYPES: EntityType[] = ["Person", "Jurisdiction"];
-/** Luật nhận diện không Đề xuất Loại này (muốn che thì đánh dấu tay). */
-const NEVER_SUGGESTED: EntityType[] = ["BirthDate"];
+/** Luật nhận diện không Đề xuất Nhãn che này (Khác: người dùng tự đặt khi đánh dấu tay). */
+const NEVER_SUGGESTED: EntityType[] = ["Other"];
+/** Nhãn che chọn được, theo thứ tự (TYPE_COLOR có đủ mọi Nhãn che: trình biên dịch kiểm tra). */
+const SUGGESTABLE = (Object.keys(TYPE_COLOR) as EntityType[]).filter((t) => !NEVER_SUGGESTED.includes(t));
+/** Nhãn che cũ đã gộp vào Giấy tờ (Cài đặt lưu từ trước khi gộp). Ngày sinh đã bỏ hẳn. */
+const MERGED_INTO_ID_NUMBER = ["Contact", "LicensePlate", "BankAccount"];
 
 export function loadSuggestTypes(): EntityType[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(TYPES_KEY) ?? "null");
-    if (Array.isArray(saved)) return saved as EntityType[];
+    if (Array.isArray(saved)) {
+      // Cài đặt lưu từ trước khi gộp Nhãn che: đã bật Liên lạc, Biển số hay Tài
+      // khoản thì bật Giấy tờ; tên không còn thì bỏ (engine không nhận).
+      const mapped = saved.map((t) => (MERGED_INTO_ID_NUMBER.includes(t) ? "IdNumber" : t));
+      return SUGGESTABLE.filter((t) => mapped.includes(t));
+    }
   } catch {
     // Giá trị hỏng: dùng mặc định.
   }
@@ -145,10 +155,10 @@ export function SettingsDialog(p: Props) {
         </div>
 
         <section className="dialog-section">
-          <h3>Tự nhận diện các Loại thực thể</h3>
+          <h3>Tự nhận diện các Nhãn che</h3>
           <p className="hint" style={{ marginBottom: 10 }}>
-            Dùng khi mở Tài liệu và khi bấm Đề xuất. Thực thể đã có không đổi; bật thêm Loại rồi bấm Đề xuất để nhận
-            diện thêm. Ngày sinh không tự nhận diện, muốn che thì đánh dấu tay.
+            Dùng khi mở Tài liệu và khi bấm Đề xuất. Thực thể đã có không đổi; bật thêm Nhãn che rồi bấm Đề xuất để
+            nhận diện thêm. Ngày sinh mặc định không che, muốn che thì đánh dấu tay vào Khác.
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px" }}>
             {choosable.map((t) => (
@@ -266,7 +276,7 @@ export function SettingsDialog(p: Props) {
         <section className="dialog-section">
           <h3>Xuất tất cả kèm Bảng đối chiếu</h3>
           <p className="hint" style={{ marginBottom: 10 }}>
-            Ghi thêm Bảng đối chiếu (Nhãn và Giá trị gốc) cạnh mỗi Bản đã che. File này chứa Giá trị gốc: chỉ bật khi
+            Ghi thêm Bảng đối chiếu (Tên nhãn và Giá trị gốc) cạnh mỗi Bản đã che. File này chứa Giá trị gốc: chỉ bật khi
             cần, và giữ kín như hồ sơ gốc. Xuất bảng của một Tài liệu thì dùng menu ⋯.
           </p>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>

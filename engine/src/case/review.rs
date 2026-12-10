@@ -1,4 +1,4 @@
-//! Duyệt: gộp, tách, đổi Loại thực thể, bỏ cờ Cần duyệt.
+//! Duyệt: gộp, tách, đổi Nhãn che, bỏ cờ Cần duyệt.
 
 use super::{Case, EntityId, MentionRef, Origin};
 use crate::{EntityType, Error, Mention, Result};
@@ -16,7 +16,7 @@ impl Case {
     }
 
     /// Tách các Lần nhắc ở vị trí `indices` của `from` thành một Thực thể mới
-    /// cùng Loại, Tên loại và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
+    /// cùng Nhãn che, Nhãn che tự đặt và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
     /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Cần duyệt.
     pub fn split(&mut self, from: EntityId, indices: &[usize]) -> Result<EntityId> {
         let i = self.index_of(from)?;
@@ -45,7 +45,7 @@ impl Case {
         Ok(id)
     }
 
-    /// Đổi Loại thực thể. Tên loại chỉ có nghĩa với Loại Khác nên bị bỏ khi đổi sang Loại khác.
+    /// Đổi Nhãn che. Nhãn che tự đặt chỉ có nghĩa với Nhãn che Khác nên bị bỏ khi đổi sang Nhãn che khác.
     pub fn set_entity_type(&mut self, id: EntityId, entity_type: EntityType) -> Result<()> {
         let e = self.entity_mut(id)?;
         e.entity_type = entity_type;
@@ -55,9 +55,9 @@ impl Case {
         Ok(())
     }
 
-    /// Sửa Thực thể: Loại, Tên loại (chỉ dùng cho Loại Khác) và Nhãn tuỳ chỉnh
-    /// (`None` hoặc rỗng: Nhãn tự động). Nhãn trùng với Thực thể khác (tính cả
-    /// việc đánh số lại sau khi đổi Loại) thì không đổi gì.
+    /// Sửa Thực thể: Nhãn che, Nhãn che tự đặt (chỉ dùng cho Nhãn che Khác) và Tên nhãn tuỳ chỉnh
+    /// (`None` hoặc rỗng: Tên nhãn tự động). Tên nhãn trùng với Thực thể khác (tính cả
+    /// việc đánh số lại sau khi đổi Nhãn che) thì không đổi gì.
     pub fn edit_entity(
         &mut self,
         id: EntityId,

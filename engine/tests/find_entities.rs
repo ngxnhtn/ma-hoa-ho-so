@@ -28,7 +28,7 @@ fn look_alikes() -> Case {
     for name in ["Võ Văn Anh", "Nguyễn Anh Minh", "Đỗ Hải"] {
         add_entity(&mut case, name, Person);
     }
-    add_entity(&mut case, "1985", BirthDate);
+    add_entity(&mut case, "1985", Other);
     case
 }
 

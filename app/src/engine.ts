@@ -21,22 +21,12 @@ export interface RedactionRegion extends Rect {
   page: number;
 }
 
-export type EntityType =
-  | "Person"
-  | "Address"
-  | "IdNumber"
-  | "DocumentNumber"
-  | "BirthDate"
-  | "Contact"
-  | "LicensePlate"
-  | "BankAccount"
-  | "Organization"
-  | "Jurisdiction"
-  | "Other";
+/** Nhãn che của Thực thể, theo thứ tự hiện trong mọi danh sách. */
+export type EntityType = "Person" | "Address" | "DocumentNumber" | "IdNumber" | "Jurisdiction" | "Organization" | "Other";
 
 export type EntityId = number;
 
-/** Loại thực thể kèm tên hiển thị (phần chữ của Nhãn). */
+/** Nhãn che kèm tên hiện trong danh sách ("Tên người"). */
 export interface EntityTypeInfo {
   id: EntityType;
   name: string;
@@ -64,15 +54,15 @@ export type Target = { Existing: EntityId } | { New: { entity_type: EntityType; 
 export interface EntityView {
   id: EntityId;
   entity_type: EntityType;
-  /** Giữ lại: không che, không chiếm số Nhãn. */
+  /** Giữ lại: không che, không chiếm số Tên nhãn. */
   kept: boolean;
   /** Sinh ra từ Đề xuất của nhận diện tự động. */
   suggested: boolean;
   /** `null` khi Giữ lại. */
   label: string | null;
-  /** Tên loại tự đặt (Loại Khác). */
+  /** Nhãn che tự đặt (Nhãn che Khác). */
   category: string | null;
-  /** Nhãn tuỳ chỉnh (khi có, `label` chính là nó). */
+  /** Tên nhãn tuỳ chỉnh (khi có, `label` chính là nó). */
   custom_label: string | null;
   value: string;
   mention_count: number;
@@ -96,7 +86,7 @@ export interface MentionRef {
   index: number;
 }
 
-/** Vùng che kèm Nhãn và Lần nhắc sở hữu nó (`null` với Vùng che vẽ tay chưa gắn). */
+/** Vùng che kèm Tên nhãn và Lần nhắc sở hữu nó (`null` với Vùng che vẽ tay chưa gắn). */
 export interface LabeledRegion {
   region: RedactionRegion;
   label: string | null;
@@ -106,7 +96,12 @@ export interface LabeledRegion {
 /** Vùng che vẽ tay, chưa gắn Thực thể; `id` do giao diện đặt. */
 export interface ManualRegion extends RedactionRegion {
   id: string;
+  /** Mang Nhãn che Con dấu, chữ ký: Bản đã che in {@link SEAL_LABEL}. Không có: ô đen không chữ. */
+  seal?: boolean;
 }
+
+/** Tên nhãn của Vùng che vẽ tay mang Nhãn che Con dấu, chữ ký (giống engine). */
+export const SEAL_LABEL = "Con dấu, chữ ký";
 
 /** Màn Duyệt của một Tài liệu. Khi OCR chưa xong hoặc thất bại thì chỉ có Vùng che vẽ tay. */
 export interface CaseView {
@@ -133,7 +128,7 @@ export interface OpenedDocument {
 
 /**
  * Mở Tài liệu trong một tab mới và xếp vào hàng đợi OCR (Tài liệu đã có tab
- * thì trả về tab đó). `suggest`: các Loại cần Đề xuất khi OCR xong; `null`:
+ * thì trả về tab đó). `suggest`: các Nhãn che cần Đề xuất khi OCR xong; `null`:
  * không Đề xuất.
  */
 export const openDocument = (
@@ -173,7 +168,7 @@ export async function renderPage(doc: DocId, index: number, dpi: number): Promis
 
 export const entityTypes = () => invoke<EntityTypeInfo[]>("entity_types");
 export const caseView = (doc: DocId) => invoke<CaseView>("case_view", { doc });
-/** Thêm Đề xuất thuộc các Loại `types` thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
+/** Thêm Đề xuất thuộc các Nhãn che `types` thành Thực thể rồi Lan truyền, giữ nguyên Thực thể đã có. */
 export const suggest = (doc: DocId, types: EntityType[]) => invoke<CaseView>("suggest", { doc, types });
 
 /** Một từ OCR trên trang. */
@@ -192,14 +187,14 @@ export interface EntityMatch {
   rank: number;
 }
 /**
- * Chữ gõ để lọc ("Typed": khớp Nhãn, Giá trị gốc, cả đầu từ và chữ cái đầu) hay
+ * Chữ gõ để lọc ("Typed": khớp Tên nhãn, Giá trị gốc, cả đầu từ và chữ cái đầu) hay
  * chữ vừa bôi đen ("Selected": phải gần như trùng Giá trị gốc).
  */
 export type QueryKind = "Typed" | "Selected";
 /** Thực thể khớp gần đúng `query` (bỏ dấu, sai một ký tự…), giống nhất trước. */
 export const findEntities = (doc: DocId, query: string, kind: QueryKind) =>
   invoke<EntityMatch[]>("find_entities", { doc, query, kind });
-/** Chi tiết cho Thực thể mới: tên loại (Loại Khác), Nhãn tuỳ chỉnh. */
+/** Chi tiết cho Thực thể mới: Nhãn che tự đặt (Khác), Tên nhãn tuỳ chỉnh. */
 export interface NewEntityDetails {
   category?: string;
   custom_label?: string;
@@ -232,13 +227,13 @@ export const mergeEntities = (doc: DocId, from: EntityId, into: EntityId) =>
   invoke<CaseView>("merge_entities", { doc, from, into });
 export const splitEntity = (doc: DocId, id: EntityId, indices: number[]) =>
   invoke<CaseView>("split_entity", { doc, id, indices });
-/** Sửa Thực thể: Loại, Tên loại (chỉ Loại Khác), Nhãn tuỳ chỉnh (`null`: Nhãn tự động). */
+/** Sửa Thực thể: Nhãn che, Nhãn che tự đặt (chỉ Khác), Tên nhãn tuỳ chỉnh (`null`: Tên nhãn tự động). */
 export interface EntityEdit {
   entityType: EntityType;
   category: string | null;
   customLabel: string | null;
 }
-/** Nhãn trùng thì báo lỗi và không đổi gì. */
+/** Tên nhãn trùng thì báo lỗi và không đổi gì. */
 export const editEntity = (doc: DocId, id: EntityId, edit: EntityEdit) =>
   invoke<CaseView>("edit_entity", { doc, id, ...edit });
 export const markReviewed = (doc: DocId, at: MentionRef) => invoke<CaseView>("mark_reviewed", { doc, at });

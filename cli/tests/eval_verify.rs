@@ -48,7 +48,7 @@ fn eval_scores_every_document_with_ground_truth_in_a_directory() {
 
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let s = stdout(&out);
-    assert!(s.contains("a.pdf") && s.contains("Người"), "{s}");
+    assert!(s.contains("a.pdf") && s.contains("Tên người"), "{s}");
     assert!(s.contains("100.0%"), "luật 'Bị cáo' + tên che được tên: {s}");
     assert!(s.contains("b.pdf") && s.contains("chưa có dữ liệu chuẩn"), "{s}");
     assert!(!s.contains("a_da-che"), "bỏ qua Bản đã che: {s}");

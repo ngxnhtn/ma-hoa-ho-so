@@ -32,7 +32,7 @@ pub use ocr::{OcrEngine, Tesseract};
 pub use output::{ColorMode, ExportOptions};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use reference_table::{ReferenceRow, ReferenceTable, TableFormat, reference_table_path};
-pub use review::{ManualRegion, Review, ReviewState};
+pub use review::{ManualRegion, Review, ReviewState, SEAL_LABEL};
 pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
@@ -60,10 +60,12 @@ pub enum Error {
     Cancelled,
     #[error("không có Lần nhắc mới: mọi kết quả đã thuộc Thực thể khác")]
     NothingToAdd,
-    #[error("Nhãn \"{0}\" đã được dùng cho Thực thể khác")]
+    #[error("Tên nhãn \"{0}\" đã được dùng cho Thực thể khác")]
     DuplicateLabel(String),
     #[error("dữ liệu chuẩn không hợp lệ: {0}")]
     InvalidGroundTruth(String),
+    #[error("dữ liệu chuẩn theo Nhãn che cũ ({0}), cần làm lại theo Nhãn che mới")]
+    OldGroundTruth(String),
     #[error("chưa có văn bản OCR (OCR chưa xong hoặc đã thất bại)")]
     NoCase,
     #[error("không có Vùng che vẽ tay {0:?}")]

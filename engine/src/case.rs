@@ -1,4 +1,4 @@
-//! Hồ sơ: văn bản OCR của Tài liệu cùng các Thực thể, Lần nhắc và Nhãn.
+//! Hồ sơ: văn bản OCR của Tài liệu cùng các Thực thể, Lần nhắc và Tên nhãn.
 //!
 //! Ticket 02: một Hồ sơ có đúng một Tài liệu (mặc định của spec).
 
@@ -26,61 +26,56 @@ use crate::{
 #[serde(transparent)]
 pub struct EntityId(pub u64);
 
-/// Loại thực thể; quyết định phần chữ của Nhãn.
+/// Nhãn che của Thực thể; quyết định phần chữ của Tên nhãn. Thứ tự khai báo là
+/// thứ tự Nhãn che ở mọi danh sách.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EntityType {
     Person,
     Address,
-    IdNumber,
     /// Số bản án, thụ lý, quyết định, cáo trạng, biên bản…: đủ để tra ra vụ án.
     DocumentNumber,
-    BirthDate,
-    Contact,
-    LicensePlate,
-    BankAccount,
-    Organization,
+    /// Giấy tờ: mọi số, mã định danh (CCCD, hộ chiếu, số giam, tài khoản, biển
+    /// số, điện thoại, email, số khung, số máy, IMEI).
+    IdNumber,
     /// Khu vực của Tòa án, Viện kiểm sát (phần địa danh sau "Tòa án nhân dân",
-    /// "Viện kiểm sát nhân dân"): Nhãn chữ cái theo cấp ("khu vực A", "tỉnh A").
+    /// "Viện kiểm sát nhân dân"): Tên nhãn chữ cái theo cấp ("khu vực A", "tỉnh A").
     /// Dữ liệu chuẩn cũ ghi "Court"/"Procuracy" vẫn đọc được.
     #[serde(alias = "Court", alias = "Procuracy")]
     Jurisdiction,
-    /// Loại người dùng tự đặt tên (xem `LabeledEntity::category`).
+    Organization,
+    /// Nhãn che tự đặt (xem `LabeledEntity::category`).
     Other,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 11] = [
+    pub const ALL: [EntityType; 7] = [
         Self::Person,
         Self::Address,
-        Self::IdNumber,
         Self::DocumentNumber,
-        Self::BirthDate,
-        Self::Contact,
-        Self::LicensePlate,
-        Self::BankAccount,
-        Self::Organization,
+        Self::IdNumber,
         Self::Jurisdiction,
+        Self::Organization,
         Self::Other,
     ];
 
-    /// Hai Đề xuất cùng chữ của Loại này là cùng một Thực thể. Không đúng với
-    /// Ngày sinh: hai người khác nhau có thể cùng năm sinh.
-    pub fn groups_identical_values(self) -> bool {
-        self != Self::BirthDate
+    /// Tên Nhãn che hiện trong các danh sách. Khác phần chữ của Tên nhãn ở
+    /// Tên người (`Người #1`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Person => "Tên người",
+            _ => self.label_prefix(),
+        }
     }
 
+    /// Phần chữ của Tên nhãn tự động.
     pub fn label_prefix(self) -> &'static str {
         match self {
             Self::Person => "Người",
             Self::Address => "Địa chỉ",
-            Self::IdNumber => "Giấy tờ",
             Self::DocumentNumber => "Số văn bản",
-            Self::BirthDate => "Ngày sinh",
-            Self::Contact => "Liên lạc",
-            Self::LicensePlate => "Biển số",
-            Self::BankAccount => "Tài khoản",
-            Self::Organization => "Tổ chức",
+            Self::IdNumber => "Giấy tờ",
             Self::Jurisdiction => "Khu vực",
+            Self::Organization => "Tổ chức",
             Self::Other => "Khác",
         }
     }
@@ -110,20 +105,20 @@ pub struct EntityMatch {
     pub rank: u8,
 }
 
-/// Thực thể kèm Nhãn hiện tại.
+/// Thực thể kèm Tên nhãn hiện tại.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LabeledEntity {
     pub id: EntityId,
     pub entity_type: EntityType,
-    /// Giữ lại: không che, không chiếm số Nhãn.
+    /// Giữ lại: không che, không chiếm số Tên nhãn.
     pub kept: bool,
     /// Sinh ra từ Đề xuất của nhận diện tự động (người dùng nên soát lại).
     pub suggested: bool,
-    /// Tên loại tự đặt của Thực thể Loại Khác ("Trường học").
+    /// Nhãn che tự đặt của Thực thể Nhãn che Khác ("Trường học").
     pub category: Option<String>,
-    /// Nhãn tuỳ chỉnh người dùng đặt (khi có, `label` chính là nó).
+    /// Tên nhãn tuỳ chỉnh người dùng đặt (khi có, `label` chính là nó).
     pub custom_label: Option<String>,
-    /// `None` khi Giữ lại: Thực thể không bị che thì không có Nhãn.
+    /// `None` khi Giữ lại: Thực thể không bị che thì không có Tên nhãn.
     pub label: Option<String>,
     /// Giá trị gốc.
     pub value: String,
@@ -164,7 +159,7 @@ fn value_key(entity_type: EntityType, value: &str) -> String {
     }
 }
 
-/// Nhãn tự động thứ `n` (từ 1) của Thực thể: "Người #n", "<tên loại> #n",
+/// Tên nhãn tự động thứ `n` (từ 1) của Thực thể: "Người #n", "<Nhãn che tự đặt> #n",
 /// hoặc chữ cái cho Khu vực ("khu vực A").
 fn automatic_label(e: &Entity, n: usize) -> String {
     if e.entity_type == EntityType::Jurisdiction {
@@ -257,7 +252,7 @@ impl Case {
         case
     }
 
-    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể cần che (trừ Giữ lại) theo thứ tự Nhãn.
+    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể cần che (trừ Giữ lại) theo thứ tự Tên nhãn.
     /// Bảng đối chiếu của Hồ sơ, cho Tài liệu tên `document`: mọi Thực thể, theo
     /// thứ tự danh sách Thực thể.
     pub fn reference_table(&self, document: &str) -> ReferenceTable {
@@ -282,15 +277,13 @@ impl Case {
         }
     }
 
-    /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Loại và
-    /// cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể, trừ Ngày
-    /// sinh: hai người cùng năm sinh là hai Thực thể. Đề xuất trùng chỗ với Lần
-    /// nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
+    /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Nhãn che
+    /// và cùng chữ (không phân biệt hoa/thường) gộp thành một Thực thể. Đề xuất
+    /// trùng chỗ với Lần nhắc đã có, hoặc với chỗ người dùng đã bỏ, thì bỏ.
     pub fn apply_suggestions(&mut self, suggestions: Vec<Suggestion>) {
         self.took_suggestions = true;
         struct Group {
             entity_type: EntityType,
-            category: Option<String>,
             value: String,
             mentions: Vec<Mention>,
         }
@@ -301,31 +294,25 @@ impl Case {
                 continue;
             }
             let key = value_key(s.entity_type, &s.mention.text);
-            let same = |g: &&mut Group| {
-                g.entity_type == s.entity_type
-                    && g.category == s.category
-                    && s.entity_type.groups_identical_values()
-                    && value_key(g.entity_type, &g.value) == key
-            };
+            let same = |g: &&mut Group| g.entity_type == s.entity_type && value_key(g.entity_type, &g.value) == key;
             match groups.iter_mut().find(same) {
                 Some(g) => g.mentions.push(s.mention),
                 None => groups.push(Group {
                     entity_type: s.entity_type,
-                    category: s.category,
                     value: s.mention.text.clone(),
                     mentions: vec![s.mention],
                 }),
             }
         }
         for g in groups {
-            self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion).category = g.category;
+            self.insert(g.entity_type, g.value, g.mentions, Origin::Suggestion);
         }
     }
 
-    /// Đề xuất của nhận diện bằng luật thuộc các Loại `types` thành Thực thể,
+    /// Đề xuất của nhận diện bằng luật thuộc các Nhãn che `types` thành Thực thể,
     /// rồi Lan truyền: khi mở Tài liệu với "Tự đề xuất khi mở", hoặc khi bấm Đề
-    /// xuất sau đó (Thực thể đã có giữ nguyên). Lọc sau khi luật đã chọn Loại
-    /// cho từng chỗ, nên tắt một Loại không làm chỗ đó thành Loại khác (như "xã
+    /// xuất sau đó (Thực thể đã có giữ nguyên). Lọc sau khi luật đã chọn Nhãn che
+    /// cho từng chỗ, nên tắt một Nhãn che không làm chỗ đó thành Nhãn che khác (như "xã
     /// X" trong một Địa chỉ thành Khu vực).
     pub fn suggest_and_propagate(&mut self, types: &[EntityType]) {
         let mut suggestions = crate::suggest(&self.text);
@@ -335,7 +322,7 @@ impl Case {
     }
 
     /// Vùng che của các Lần nhắc thuộc Thực thể Giữ lại (để đánh dấu khi Duyệt,
-    /// không che), kèm Lần nhắc sở hữu, không có Nhãn.
+    /// không che), kèm Lần nhắc sở hữu, không có Tên nhãn.
     pub fn kept_regions(&self) -> Vec<LabeledRegion> {
         self.entities
             .iter()
@@ -349,10 +336,10 @@ impl Case {
             .collect()
     }
 
-    /// Đặt Nhãn tuỳ chỉnh (chữ hiện nguyên văn trên Bản đã che, không đánh
-    /// số); `None` hoặc chữ rỗng thì quay về Nhãn tự động. Không được trùng
-    /// Nhãn hiện tại của Thực thể khác (tự động hay tuỳ chỉnh); Thực thể Giữ
-    /// lại không có Nhãn nên không chặn.
+    /// Đặt Tên nhãn tuỳ chỉnh (chữ hiện nguyên văn trên Bản đã che, không đánh
+    /// số); `None` hoặc chữ rỗng thì quay về Tên nhãn tự động. Không được trùng
+    /// Tên nhãn hiện tại của Thực thể khác (tự động hay tuỳ chỉnh); Thực thể Giữ
+    /// lại không có Tên nhãn nên không chặn.
     pub fn set_custom_label(&mut self, id: EntityId, label: Option<&str>) -> Result<()> {
         let label = label.map(str::trim).filter(|l| !l.is_empty()).map(String::from);
         if let Some(l) = &label {
@@ -362,13 +349,13 @@ impl Case {
         Ok(())
     }
 
-    /// Nhãn `label` chưa được Thực thể nào (ngoài `except`) dùng.
+    /// Tên nhãn `label` chưa được Thực thể nào (ngoài `except`) dùng.
     pub fn check_label_free(&self, except: Option<EntityId>, label: &str) -> Result<()> {
         let clash = self.entities().iter().any(|e| Some(e.id) != except && e.label.as_deref() == Some(label));
         if clash { Err(Error::DuplicateLabel(label.to_string())) } else { Ok(()) }
     }
 
-    /// Đặt tên loại cho Thực thể Loại Khác ("Trường học" → Nhãn "Trường học #1").
+    /// Đặt Nhãn che tự đặt cho Thực thể Nhãn che Khác ("Trường học" → Tên nhãn "Trường học #1").
     pub fn set_category(&mut self, id: EntityId, category: &str) -> Result<()> {
         let category = category.trim();
         self.entity_mut(id)?.category = (!category.is_empty()).then(|| category.to_string());
@@ -390,8 +377,8 @@ impl Case {
     }
 
     /// Các Thực thể khớp gần đúng `query`, giống nhất trước. Chữ gõ để lọc thì
-    /// so với Nhãn và Giá trị gốc; chữ vừa bôi đen thì chỉ so với Giá trị gốc
-    /// (Nhãn không có trên trang).
+    /// so với Tên nhãn và Giá trị gốc; chữ vừa bôi đen thì chỉ so với Giá trị gốc
+    /// (Tên nhãn không có trên trang).
     pub fn find_entities(&self, query: &str, kind: QueryKind) -> Vec<EntityMatch> {
         let mut found: Vec<EntityMatch> = self
             .entities()
@@ -514,8 +501,8 @@ impl Case {
         self.person_redaction = style;
     }
 
-    /// Thực thể bị Che Tên gọi: Người trong Hồ sơ Che Tên gọi, không có Nhãn
-    /// tuỳ chỉnh (Nhãn tuỳ chỉnh luôn che cả họ tên). Dùng chung cho Nhãn và
+    /// Thực thể bị Che Tên gọi: Người trong Hồ sơ Che Tên gọi, không có Tên nhãn
+    /// tuỳ chỉnh (Tên nhãn tuỳ chỉnh luôn che cả họ tên). Dùng chung cho Tên nhãn và
     /// Vùng che để hai bên không lệch nhau.
     fn covers_given_name(&self, entity_type: EntityType, custom_label: Option<&str>) -> bool {
         self.person_redaction == PersonRedaction::GivenName
@@ -523,19 +510,19 @@ impl Case {
             && custom_label.is_none()
     }
 
-    /// Chữ cái làm Nhãn của Người bị Che Tên gọi; `None` với Thực thể khác và
+    /// Chữ cái làm Tên nhãn của Người bị Che Tên gọi; `None` với Thực thể khác và
     /// Người Giữ lại.
     fn given_name_initial(&self, e: &Entity) -> Option<String> {
         let applies = !e.kept && self.covers_given_name(e.entity_type, e.custom_label.as_deref());
         applies.then(|| given_name::initial(&e.value)).flatten()
     }
 
-    /// Các Thực thể theo Loại, rồi theo số Nhãn. Nhãn đánh số theo thứ tự xuất
-    /// hiện đầu tiên trong từng Loại.
+    /// Các Thực thể theo Nhãn che, rồi theo số Tên nhãn. Tên nhãn đánh số theo thứ tự xuất
+    /// hiện đầu tiên trong từng Nhãn che.
     pub fn entities(&self) -> Vec<LabeledEntity> {
         let mut ordered: Vec<&Entity> = self.entities.iter().collect();
         ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
-        // Nhãn tuỳ chỉnh đã chiếm chỗ: Nhãn tự động bỏ qua chúng.
+        // Tên nhãn tuỳ chỉnh đã chiếm chỗ: Tên nhãn tự động bỏ qua chúng.
         let taken: Vec<&str> =
             self.entities.iter().filter(|e| !e.kept).filter_map(|e| e.custom_label.as_deref()).collect();
         // Che Tên gọi: chữ cái nhiều Người cùng mang thì đánh số (B1, B2).
@@ -579,9 +566,16 @@ impl Case {
         out
     }
 
-    /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc kèm Nhãn (nới cho vừa
-    /// Nhãn), cộng các Vùng che vẽ tay không Nhãn, cùng lớp chữ đã làm sạch.
+    /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc kèm Tên nhãn (nới cho vừa
+    /// Tên nhãn), cộng các Vùng che vẽ tay không Tên nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
+        self.redaction_plan_with(manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }).collect())
+    }
+
+    /// Như [`Case::redaction_plan`], nhưng Vùng che vẽ tay có thể mang Tên nhãn
+    /// (Con dấu, chữ ký): Vùng che đó được nới cho vừa chữ, và lớp chữ đọc ra Tên
+    /// nhãn ở chỗ đó.
+    pub(crate) fn redaction_plan_with(&self, manual: Vec<LabeledRegion>) -> RedactionPlan {
         // Thực thể Giữ lại: không che, chữ vẫn ở lớp chữ.
         let mut entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
         // Che Tên gọi: Lần nhắc của Người chỉ còn phần bị che, họ và tên đệm ở lại
@@ -605,7 +599,12 @@ impl Case {
                 }
             }
         }
-        regions.extend(manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }));
+        regions.extend(manual.into_iter().map(|mut r| {
+            if let (Some(text), Some(page)) = (&r.label, self.text.pages.get(r.region.page)) {
+                r.region.rect = label::fit(&r.region.rect, text, page.width_pt);
+            }
+            r
+        }));
         let text = text_layer(&self.text, &entities, &regions);
         RedactionPlan { regions, text: Some(text) }
     }
@@ -632,7 +631,7 @@ impl Case {
         self.entities[index].mentions = all;
     }
 
-    /// Thêm Thực thể mới (chưa Giữ lại, chưa có Tên loại hay Nhãn tuỳ chỉnh) và
+    /// Thêm Thực thể mới (chưa Giữ lại, chưa có Nhãn che tự đặt hay Tên nhãn tuỳ chỉnh) và
     /// trả về nó để người gọi đặt nốt các trường đó.
     fn insert(&mut self, entity_type: EntityType, value: String, mut mentions: Vec<Mention>, origin: Origin) -> &mut Entity {
         let id = EntityId(self.next_id);
@@ -663,15 +662,7 @@ impl Case {
         }
         let Some(r) = m.regions.first() else { return UNPLACED };
         let words = self.text.pages.get(r.page).map_or(&[][..], |p| &p.words[..]);
-        let at = words
-            .iter()
-            .position(|w| {
-                let center_y = w.bbox.y + w.bbox.height / 2.0;
-                let same_line = center_y >= r.rect.y && center_y < r.rect.bottom();
-                center_y >= r.rect.bottom() || (same_line && w.bbox.right() > r.rect.x)
-            })
-            .unwrap_or(words.len());
-        (r.page, at, 0)
+        (r.page, crate::text::reading_index(words, &r.rect), 0)
     }
 
     /// Hai Lần nhắc che cùng một chỗ: chung ký tự OCR; hoặc (khi một bên vẽ

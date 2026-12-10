@@ -3,15 +3,29 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Case, Error, RedactionPlan, RedactionRegion, Result};
+use crate::{Case, Error, LabeledRegion, RedactionPlan, RedactionRegion, Result};
 
 /// Vùng che người dùng vẽ tay, chưa gắn vào Thực thể nào. `id` do giao diện đặt.
-/// JSON phẳng: `{id, page, x, y, width, height}`.
+/// JSON phẳng: `{id, page, x, y, width, height, seal}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ManualRegion {
     pub id: String,
     #[serde(flatten)]
     pub region: RedactionRegion,
+    /// Mang Nhãn che Con dấu, chữ ký: Bản đã che in [`SEAL_LABEL`]. Không thì
+    /// là ô đen không chữ.
+    #[serde(default)]
+    pub seal: bool,
+}
+
+/// Tên nhãn của Vùng che vẽ tay mang Nhãn che Con dấu, chữ ký (không đánh số).
+pub const SEAL_LABEL: &str = "Con dấu, chữ ký";
+
+impl ManualRegion {
+    /// Vùng che trong Bản đã che, kèm Tên nhãn nếu có.
+    fn labeled(&self) -> LabeledRegion {
+        LabeledRegion { region: self.region, label: self.seal.then(|| SEAL_LABEL.to_string()), mention: None }
+    }
 }
 
 /// Những gì một thao tác Duyệt đổi được.
@@ -53,10 +67,10 @@ impl ReviewState {
     /// Những gì Bản đã che tô đặc: Vùng che vẽ tay cộng các Thực thể. OCR chưa
     /// xong hay thất bại thì chỉ có Vùng che vẽ tay, không có lớp chữ.
     pub fn redaction_plan(&self) -> RedactionPlan {
-        let manual: Vec<RedactionRegion> = self.manual_regions.iter().map(|r| r.region).collect();
+        let manual: Vec<LabeledRegion> = self.manual_regions.iter().map(ManualRegion::labeled).collect();
         match &self.case {
-            Some(case) => case.redaction_plan(&manual),
-            None => RedactionPlan::from_regions(&manual),
+            Some(case) => case.redaction_plan_with(manual),
+            None => RedactionPlan { regions: manual, text: None },
         }
     }
 

@@ -17,13 +17,10 @@ use crate::jurisdiction;
 use crate::search::{levenshtein, mention_from_spans, merge_spans};
 use crate::{DocumentText, EntityType, Mention, fold};
 
-/// Một Lần nhắc được đề xuất che, kèm Loại thực thể dự đoán.
+/// Một Lần nhắc được đề xuất che, kèm Nhãn che dự đoán.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
     pub entity_type: EntityType,
-    /// Tên loại của Đề xuất Loại Khác ("Số khung").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
     pub mention: Mention,
 }
 
@@ -40,8 +37,7 @@ pub fn suggest(text: &DocumentText) -> Vec<Suggestion> {
         for f in drop_overlaps(found) {
             let tokens = f.parts.into_iter().flat_map(|r| toks[r].iter());
             let spans = merge_spans(tokens.map(|t| (t.page, t.word, t.chars.clone())));
-            let category = f.category.map(String::from);
-            out.push(Suggestion { entity_type: f.entity_type, category, mention: mention_from_spans(text, spans) });
+            out.push(Suggestion { entity_type: f.entity_type, mention: mention_from_spans(text, spans) });
         }
     }
     out
@@ -405,8 +401,8 @@ const ACCOUNT_CUES: &[&[&str]] = &[&["so", "tai", "khoan"], &["tai", "khoan", "s
 
 const PLATE_CUES: &[&[&str]] = &[&["bien", "kiem", "soat"], &["bien", "so"], &["bks"]];
 
-/// Số nhận diện của xe, điện thoại: Đề xuất Loại Khác với Tên loại đi kèm.
-const CODE_CUES: &[(&[&str], &str)] = &[(&["so", "khung"], "Số khung"), (&["so", "may"], "Số máy"), (&["imei"], "IMEI")];
+/// Số nhận diện của xe, điện thoại: cũng là Giấy tờ.
+const CODE_CUES: &[&[&str]] = &[&["so", "khung"], &["so", "may"], &["imei"]];
 
 /// Số đứng sau những dấu hiệu này không phải số điện thoại.
 const NOT_PHONE_CUES: &[&[&str]] = &[&["ma", "so", "thue"], &["ma", "so", "doanh", "nghiep"], &["mst"]];
@@ -600,15 +596,13 @@ fn birth_cue_start(toks: &[Tok], i: usize) -> bool {
 /// Một Đề xuất tìm được, theo vị trí token.
 struct Found {
     entity_type: EntityType,
-    /// Tên loại của Loại Khác ("Số khung").
-    category: Option<&'static str>,
     /// Các đoạn token: một Lần nhắc có thể gồm nhiều đoạn không liền nhau.
     parts: Vec<Range<usize>>,
 }
 
 impl Found {
     fn new(entity_type: EntityType, part: Range<usize>) -> Self {
-        Found { entity_type, category: None, parts: vec![part] }
+        Found { entity_type, parts: vec![part] }
     }
 }
 
@@ -762,27 +756,27 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         found.push(Found::new(DocumentNumber, r));
     }
 
-    // Khác: số khung, số máy của xe, IMEI của điện thoại ("IMEI 1: …").
-    if let Some((j, category)) = CODE_CUES.iter().find_map(|(c, name)| cue_at(toks, i, c).map(|j| (j, *name))) {
+    // Giấy tờ: số khung, số máy của xe, IMEI của điện thoại ("IMEI 1: …").
+    if let Some(j) = any_cue_at(toks, i, CODE_CUES) {
         let label_number = toks.get(j).is_some_and(|n| n.is_number() && n.text.len() == 1 && colon_after(toks, j + 1));
         let value = j + usize::from(label_number);
         if phone_at(toks, value).is_none()
             && let Some(r) = number_at(toks, value, 4, 25)
         {
-            found.push(Found { category: Some(category), ..Found::new(Other, r) });
+            found.push(Found::new(IdNumber, r));
         }
     }
 
-    // Tài khoản, biển số.
+    // Giấy tờ: tài khoản, biển số.
     if let Some(j) = any_cue_at(toks, i, ACCOUNT_CUES)
         && let Some(r) = number_at(toks, skip_word(toks, j, &["so"]), 6, 20)
     {
-        found.push(Found::new(BankAccount, r));
+        found.push(Found::new(IdNumber, r));
     }
     if let Some(j) = PLATE_CUES.iter().find_map(|c| near_cue_at(toks, i, c))
         && let Some(r) = plate_at(toks, skip_word(toks, skip_word(toks, j, &["xe"]), &["so"]))
     {
-        found.push(Found::new(LicensePlate, r));
+        found.push(Found::new(IdNumber, r));
     }
 
     // Khu vực: địa danh sau tên Tòa án, Viện kiểm sát, Thi hành án (tên cơ quan
@@ -809,17 +803,17 @@ fn rules_at(toks: &[Tok], i: usize, found: &mut Vec<Found>) {
         found.push(Found::new(Organization, r));
     }
 
-    // Liên lạc: số điện thoại, email (không cần dấu hiệu).
+    // Giấy tờ: số điện thoại, email (không cần dấu hiệu).
     if (i == 0 || !t.in_number_group() || toks[i - 1].digits() == 0)
         && !cue_ends_at(toks, i, NOT_PHONE_CUES)
         && let Some(r) = phone_at(toks, i)
     {
-        found.push(Found::new(Contact, r));
+        found.push(Found::new(IdNumber, r));
     }
     if (i == 0 || toks[i - 1].word != t.word)
         && let Some(r) = email_at(toks, i)
     {
-        found.push(Found::new(Contact, r));
+        found.push(Found::new(IdNumber, r));
     }
 }
 

@@ -87,7 +87,7 @@ export function App() {
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   /** Tự biến Đề xuất thành Thực thể khi mở Tài liệu (tắt khi đánh dấu Dữ liệu chuẩn). */
   const [autoSuggest, setAutoSuggest] = useState(() => localStorage.getItem(SUGGEST_KEY) !== "off");
-  /** Các Loại thực thể được tự nhận diện (Cài đặt). */
+  /** Các Nhãn che được tự nhận diện (Cài đặt). */
   const [suggestTypes, setSuggestTypes] = useState<EntityType[]>(loadSuggestTypes);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
@@ -378,7 +378,7 @@ export function App() {
           <button
             className="btn btn-ghost btn-icon"
             onClick={() => setSettingsOpen(true)}
-            title="Cài đặt: Loại tự nhận diện, Tự đề xuất khi mở, cách che Người, Mẫu xuất, engine OCR"
+            title="Cài đặt: Nhãn che tự nhận diện, Tự đề xuất khi mở, cách che Người, Mẫu xuất, engine OCR"
             aria-label="Cài đặt"
           >
             <Settings size={18} />
@@ -487,7 +487,7 @@ function Welcome(p: { onOpen(): void; autoSuggest: boolean; onAutoSuggestChange(
           </div>
           <div className="welcome-step">
             <b>3. Xuất</b>
-            Bản đã che: thông tin đã thay bằng Nhãn.
+            Bản đã che: thông tin đã thay bằng Tên nhãn.
           </div>
         </div>
       </div>

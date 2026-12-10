@@ -77,6 +77,19 @@ pub struct Word {
     pub line: u32,
 }
 
+/// Vị trí trong thứ tự đọc của một chỗ `r` trên trang: chỉ số của từ OCR đầu
+/// tiên nằm dưới, hoặc sau, chỗ đó (từ cùng dòng ở bên phải, hoặc dòng dưới).
+pub(crate) fn reading_index(words: &[Word], r: &Rect) -> usize {
+    words
+        .iter()
+        .position(|w| {
+            let center_y = w.bbox.y + w.bbox.height / 2.0;
+            let same_line = center_y >= r.y && center_y < r.bottom();
+            center_y >= r.bottom() || (same_line && w.bbox.right() > r.x)
+        })
+        .unwrap_or(words.len())
+}
+
 impl Word {
     /// Từ nằm dưới Vùng che `r`. Chỉ xét phần lõi theo chiều dọc của khung
     /// từ, để Vùng che của dòng kề chạm nhẹ không tính.

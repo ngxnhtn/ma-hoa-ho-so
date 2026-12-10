@@ -1,4 +1,4 @@
-// Chọn Thực thể nhận Lần nhắc: Thực thể mới (Loại + giá trị gốc) hoặc Thực thể có sẵn.
+// Chọn Thực thể nhận Lần nhắc: Thực thể mới (Nhãn che + giá trị gốc) hoặc Thực thể có sẵn.
 import { useEffect, useState } from "react";
 import type { EntityId, EntityType, EntityTypeInfo, EntityView, NewEntityDetails, Target } from "./engine";
 
@@ -29,7 +29,7 @@ export function TargetPicker(p: Props) {
     let details: NewEntityDetails | undefined;
     if (kind === "new") {
       if (!value.trim()) return setMessage("Nhập giá trị gốc của Thực thể.");
-      if (entityType === "Other" && !category.trim()) return setMessage("Đặt tên cho loại Khác (ví dụ: Trường học).");
+      if (entityType === "Other" && !category.trim()) return setMessage("Đặt Nhãn che tự đặt cho Khác (ví dụ: Trường học).");
       target = { New: { entity_type: entityType, value: value.trim() } };
       details = {
         category: entityType === "Other" ? category.trim() : undefined,
@@ -69,7 +69,7 @@ export function TargetPicker(p: Props) {
               className="field"
               value={entityType}
               onChange={(e) => setEntityType(e.target.value as EntityType)}
-              aria-label="Loại thực thể"
+              aria-label="Nhãn che"
             >
               {p.entityTypes.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -91,16 +91,16 @@ export function TargetPicker(p: Props) {
               className="field"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder="Tên loại, ví dụ: Trường học"
-              aria-label="Tên loại"
+              placeholder="Nhãn che tự đặt, ví dụ: Trường học"
+              aria-label="Nhãn che tự đặt"
             />
           )}
           <input
             className="field"
             value={customLabel}
             onChange={(e) => setCustomLabel(e.target.value)}
-            placeholder="Nhãn tuỳ chỉnh (để trống: Nhãn tự động)"
-            aria-label="Nhãn tuỳ chỉnh"
+            placeholder="Tên nhãn tuỳ chỉnh (để trống: Tên nhãn tự động)"
+            aria-label="Tên nhãn tuỳ chỉnh"
             title="Chữ hiện nguyên văn trên Bản đã che"
           />
         </>

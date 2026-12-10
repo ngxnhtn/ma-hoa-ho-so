@@ -36,17 +36,14 @@
   --success: #17803d;
   --success-soft: #e8f6ed;
 
-  /* Chấm màu theo Loại thực thể. */
+  /* Chấm màu theo Nhãn che. */
   --t-person: #2563eb;
   --t-address: #0d9488;
+  --t-docnum: #7c3aed;
   --t-id: #d97706;
-  --t-docnum: #475569;
-  --t-birth: #db2777;
-  --t-contact: #0891b2;
-  --t-plate: #ea580c;
-  --t-bank: #16a34a;
-  --t-org: #a16207;
   --t-juris: #dc2626;
+  --t-org: #65a30d;
+  --t-seal: #db2777;
   --t-other: #6b7280;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
@@ -723,7 +720,7 @@ input[type="radio"] {
 .entity-row.open {
   background: var(--accent-soft);
 }
-/* Phần bấm để mở Thực thể: chấm Loại, Nhãn, Giá trị gốc, số Lần nhắc. */
+/* Phần bấm để mở Thực thể: chấm Nhãn che, Tên nhãn, Giá trị gốc, số Lần nhắc. */
 .entity-main {
   display: flex;
   flex: 1;
@@ -824,7 +821,7 @@ input[type="radio"] {
 }
 .form-grid {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: max-content 1fr;
   gap: 6px 8px;
   align-items: center;
 }

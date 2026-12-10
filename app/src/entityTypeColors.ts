@@ -1,18 +1,17 @@
-// Màu chấm của mỗi Loại thực thể (danh sách Thực thể, menu bôi đen chữ). Giá
-// trị là biến màu trong styles.css, để đổi màu (hay thêm giao diện tối) chỉ
-// sửa một chỗ.
+// Màu chấm của mỗi Nhãn che (danh sách Thực thể, menu bôi đen chữ, Vùng che vẽ
+// tay mang Con dấu, chữ ký). Giá trị là biến màu trong styles.css, để đổi màu
+// (hay thêm giao diện tối) chỉ sửa một chỗ.
 import type { EntityType } from "./engine";
 
 export const TYPE_COLOR: Record<EntityType, string> = {
   Person: "var(--t-person)",
   Address: "var(--t-address)",
-  IdNumber: "var(--t-id)",
   DocumentNumber: "var(--t-docnum)",
-  BirthDate: "var(--t-birth)",
-  Contact: "var(--t-contact)",
-  LicensePlate: "var(--t-plate)",
-  BankAccount: "var(--t-bank)",
-  Organization: "var(--t-org)",
+  IdNumber: "var(--t-id)",
   Jurisdiction: "var(--t-juris)",
+  Organization: "var(--t-org)",
   Other: "var(--t-other)",
 };
+
+/** Màu của Nhãn che Con dấu, chữ ký (chỉ có ở Vùng che vẽ tay). */
+export const SEAL_COLOR = "var(--t-seal)";

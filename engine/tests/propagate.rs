@@ -131,20 +131,23 @@ fn a_misread_full_name_matching_two_people_needs_review_but_exact_spellings_stay
 }
 
 #[test]
-fn other_types_propagate_by_their_whole_value_numbers_exactly_and_birth_dates_not_at_all() {
+fn other_types_propagate_by_their_whole_value_numbers_exactly_even_a_birth_year_marked_by_hand() {
+    // Năm sinh không có Nhãn che riêng: che tay vào Khác thì Lan truyền như mọi
+    // giá trị khác (che thừa "năm 1990 đã…" an toàn hơn để lọt).
     let mut case = case(&[
         "Điện thoại: 0912345678; còn số 0912345679 là của người khác. Sinh năm 1990.",
         "Gọi 0912345678 nhiều lần; trú tại thôn Đông, xã Tân Lập; về thôn Đông, xã Tân Lập; năm 1990 đã",
     ]);
-    let phone = add_first(&mut case, "0912345678", Contact);
+    let phone = add_first(&mut case, "0912345678", IdNumber);
     let home = add_first(&mut case, "thôn Đông, xã Tân Lập", Address);
-    let year = add_first(&mut case, "1990", BirthDate);
+    let year = add_first(&mut case, "1990", Other);
+    case.set_category(year, "Ngày sinh").unwrap();
 
     case.propagate();
 
     assert_eq!(mentions_of(&case, phone), ["0912345678", "0912345678"]);
     assert_eq!(mentions_of(&case, home).len(), 2);
-    assert_eq!(mentions_of(&case, year), ["1990"]);
+    assert_eq!(mentions_of(&case, year), ["1990", "1990"]);
 }
 
 #[test]

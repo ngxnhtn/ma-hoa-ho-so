@@ -22,7 +22,12 @@ fn opened() -> Review {
 
 /// Vùng che vẽ tay trên trang đầu, ở chỗ trống dưới các dòng chữ.
 fn drawn(id: &str, x: f32) -> ManualRegion {
-    ManualRegion { id: id.into(), region: region(0, (x, 300.0, 40.0, 12.0)) }
+    ManualRegion { id: id.into(), region: region(0, (x, 300.0, 40.0, 12.0)), seal: false }
+}
+
+/// Vùng che vẽ tay mang Nhãn che Con dấu, chữ ký.
+fn seal(region: ManualRegion) -> ManualRegion {
+    ManualRegion { seal: true, ..region }
 }
 
 /// Vẽ tay một Vùng che (một bước Hoàn tác).
@@ -242,4 +247,51 @@ fn the_redacted_output_covers_hand_drawn_regions_before_and_after_ocr() {
     let regions = covered(&review);
     assert_eq!(regions.len(), 3, "Vùng che của Thực thể và hai Vùng che vẽ tay: {regions:?}");
     assert!(regions.contains(&drawn("a", 50.0).region) && regions.contains(&drawn("b", 200.0).region));
+}
+
+/// Chữ của lớp chữ Bản đã che trên trang đầu.
+fn text_layer_words(review: &Review) -> Vec<String> {
+    let text = review.state().redaction_plan().text.expect("OCR đã xong");
+    text.pages[0].words.iter().map(|w| w.text.clone()).collect()
+}
+
+#[test]
+fn a_hand_drawn_region_is_unlabeled_until_marked_con_dau_chu_ky() {
+    let mut review = opened();
+    // Đè lên "Thẩm phán:" ở đầu dòng 1.
+    let over_words = ManualRegion { id: "a".into(), region: region(0, (45.0, 98.0, 70.0, 16.0)), seal: false };
+    review.change(|s| Ok(s.add_manual_region(over_words.clone()))).unwrap();
+    assert_eq!(review.state().redaction_plan().regions[0].label, None, "mặc định là ô đen không chữ");
+
+    act(&mut review, "gắn Con dấu, chữ ký", |s| Ok(s.update_manual_region(seal(over_words.clone()))));
+
+    let plan = review.state().redaction_plan();
+    assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
+    let words = text_layer_words(&review);
+    assert_eq!(words[..2], ["Con dấu, chữ ký", "Ông"], "chữ dưới Vùng che thay bằng Tên nhãn: {words:?}");
+
+    act(&mut review, "bỏ Con dấu, chữ ký", |s| Ok(s.update_manual_region(over_words.clone())));
+
+    assert_eq!(review.state().redaction_plan().regions[0].label, None, "lại là ô đen không chữ");
+    assert_eq!(text_layer_words(&review)[0], "Ông", "chữ dưới Vùng che vẫn bị bỏ khỏi lớp chữ");
+}
+
+#[test]
+fn the_text_layer_reads_con_dau_chu_ky_even_where_ocr_found_no_words() {
+    let mut review = opened();
+    // Chữ ký là hình: OCR không đọc ra chữ nào ở chỗ này (dưới các dòng chữ).
+    review.change(|s| Ok(s.add_manual_region(seal(drawn("a", 50.0))))).unwrap();
+
+    let words = text_layer_words(&review);
+    assert_eq!(words.iter().filter(|w| *w == "Con dấu, chữ ký").count(), 1, "{words:?}");
+    assert_eq!(words.last().map(String::as_str), Some("Con dấu, chữ ký"), "đứng sau các dòng chữ phía trên");
+}
+
+#[test]
+fn con_dau_chu_ky_is_printed_even_before_ocr_finishes() {
+    let mut review = Review::default();
+    review.change(|s| Ok(s.add_manual_region(seal(drawn("a", 50.0))))).unwrap();
+
+    let plan = review.state().redaction_plan();
+    assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
 }

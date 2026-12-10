@@ -197,10 +197,9 @@ fn same_words(a: &str, b: &str) -> bool {
     words(a) == words(b)
 }
 
-/// Thực thể được tìm lại theo nguyên giá trị. Không lan truyền: Ngày sinh (hai
-/// người có thể trùng ngày); Khu vực (chỉ địa danh trong tên Tòa án, Viện kiểm
-/// sát, Thi hành án là Khu vực, cùng địa danh ở chỗ khác thì không); Người chỉ có
-/// một chữ (đi theo đường tên gọi, vì tìm chịu lỗi thì "Hiện" khớp cả "điện"); Địa
+/// Thực thể được tìm lại theo nguyên giá trị. Không lan truyền: Khu vực (chỉ địa
+/// danh trong tên Tòa án, Viện kiểm sát, Thi hành án là Khu vực, cùng địa danh ở
+/// chỗ khác thì không); Người chỉ có một chữ (đi theo đường tên gọi, vì tìm chịu lỗi thì "Hiện" khớp cả "điện"); Địa
 /// chỉ dưới ba chữ ("Hà Nội" có ở khắp nơi); giá trị dưới bốn ký tự ("15").
 fn propagates_by_value(e: &Entity) -> bool {
     if e.entity_type == EntityType::Jurisdiction {
@@ -213,7 +212,7 @@ fn propagates_by_value(e: &Entity) -> bool {
         EntityType::Address => words >= 3,
         _ => true,
     };
-    e.entity_type.groups_identical_values() && enough_words && chars >= 4
+    enough_words && chars >= 4
 }
 
 /// Chữ nào viết hoa đầu (bỏ qua từ không bắt đầu bằng chữ cái).

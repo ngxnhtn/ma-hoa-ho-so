@@ -1,5 +1,5 @@
 // Menu hiện ngay khi bôi đen chữ trên trang: thêm vào Thực thể có sẵn (giống
-// chữ vừa bôi đen nhất đứng đầu), tạo Thực thể mới theo Loại, tuỳ chỉnh, hoặc
+// chữ vừa bôi đen nhất đứng đầu), tạo Thực thể mới theo Nhãn che, tuỳ chỉnh, hoặc
 // tìm mọi chỗ giống thế này.
 import { useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
@@ -116,7 +116,7 @@ export function SelectionMenu(p: Props) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Lọc Thực thể (không dấu, viết tắt được)…"
-            title="Khớp Nhãn hoặc Giá trị gốc: không dấu, sai một ký tự, đầu từ (ng v hung), chữ cái đầu (nvh)"
+            title="Khớp Tên nhãn hoặc Giá trị gốc: không dấu, sai một ký tự, đầu từ (ng v hung), chữ cái đầu (nvh)"
             style={{ width: "100%", marginBottom: 4 }}
           />
           {typed && found.key === key && listed.length === 0 && <p className="hint" style={{ padding: "4px" }}>Không có Thực thể nào khớp</p>}
@@ -151,7 +151,7 @@ export function SelectionMenu(p: Props) {
             value={otherName}
             onChange={(e) => setOtherName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && otherName.trim() && createNew("Other", { category: otherName.trim() })}
-            placeholder="Tên loại, rồi Enter (ví dụ: Trường học)"
+            placeholder="Nhãn che tự đặt, rồi Enter (ví dụ: Trường học)"
             style={{ width: "100%", marginTop: 6 }}
           />
         )}
@@ -160,7 +160,7 @@ export function SelectionMenu(p: Props) {
       <div className="menu-sep" />
       <button className="menu-item" onClick={() => setCustom((c) => !c)} aria-expanded={custom}>
         <SlidersHorizontal size={16} />
-        Tuỳ chỉnh (Nhãn tuỳ chỉnh, Giá trị gốc)…
+        Tuỳ chỉnh (Tên nhãn tuỳ chỉnh, Giá trị gốc)…
       </button>
       {custom && (
         <TargetPicker

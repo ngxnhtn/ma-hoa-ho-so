@@ -60,11 +60,11 @@ fn csv_starts_with_a_utf8_bom_for_excel_and_quotes_values_with_commas_or_quotes(
     assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "BOM UTF-8");
     let text = String::from_utf8(bytes[3..].to_vec()).unwrap();
     let lines: Vec<&str> = text.split("\r\n").collect();
-    assert_eq!(lines[0], "Nhãn,Loại,Tên loại,Giá trị gốc,Giữ lại,Số Lần nhắc");
-    assert!(lines.contains(&"Người #1,Người,,\"Nguyễn Văn \"\"Tý\"\" An\",,2"), "{lines:?}");
+    assert_eq!(lines[0], "Tên nhãn,Nhãn che,Nhãn che tự đặt,Giá trị gốc,Giữ lại,Số Lần nhắc");
+    assert!(lines.contains(&"Người #1,Tên người,,\"Nguyễn Văn \"\"Tý\"\" An\",,2"), "{lines:?}");
     assert!(lines.contains(&"Địa chỉ #1,Địa chỉ,,\"thôn 1, xã Phúc Hòa\",,1"), "{lines:?}");
     assert!(lines.contains(&"Trường học #1,Khác,Trường học,THCS Phú Minh,,1"), "{lines:?}");
-    assert!(lines.contains(&",Người,,Lê Văn Công,Có,1"), "{lines:?}");
+    assert!(lines.contains(&",Tên người,,Lê Văn Công,Có,1"), "{lines:?}");
 }
 
 #[test]
@@ -113,9 +113,9 @@ fn xlsx_reads_back_with_the_vietnamese_text_intact_and_counts_as_numbers() {
         other => panic!("ô lạ {other:?}"),
     };
     let rows: Vec<Vec<String>> = sheet.rows().map(|r| r.iter().map(text).collect()).collect();
-    assert_eq!(rows[0], ["Nhãn", "Loại", "Tên loại", "Giá trị gốc", "Giữ lại", "Số Lần nhắc"]);
+    assert_eq!(rows[0], ["Tên nhãn", "Nhãn che", "Nhãn che tự đặt", "Giá trị gốc", "Giữ lại", "Số Lần nhắc"]);
     assert!(rows.contains(&["Địa chỉ #1", "Địa chỉ", "", "thôn 1, xã Phúc Hòa", "", "1"].map(String::from).to_vec()), "{rows:?}");
-    assert!(rows.contains(&["", "Người", "", "Lê Văn Công", "Có", "1"].map(String::from).to_vec()), "{rows:?}");
+    assert!(rows.contains(&["", "Tên người", "", "Lê Văn Công", "Có", "1"].map(String::from).to_vec()), "{rows:?}");
     let an = sheet.rows().find(|r| text(&r[3]) == "Nguyễn Văn An").unwrap();
     assert_eq!(an[5], Data::Float(2.0), "số Lần nhắc là số");
 }
@@ -175,10 +175,10 @@ fn txt_has_one_readable_line_per_entity() {
     let lines: Vec<&str> = text.split("\r\n").collect();
     assert_eq!(lines[..2], ["Bảng đối chiếu: ban-an.pdf", ""]);
     for expected in [
-        "Người #1: Nguyễn Văn An (Người, 2 Lần nhắc)",
+        "Người #1: Nguyễn Văn An (Tên người, 2 Lần nhắc)",
         "Địa chỉ #1: thôn 1, xã Phúc Hòa (Địa chỉ, 1 Lần nhắc)",
         "Trường học #1: THCS Phú Minh (Khác: Trường học, 1 Lần nhắc)",
-        "(Giữ lại) Lê Văn Công (Người, 1 Lần nhắc)",
+        "(Giữ lại) Lê Văn Công (Tên người, 1 Lần nhắc)",
     ] {
         assert!(lines.contains(&expected), "thiếu {expected:?} trong {lines:?}");
     }

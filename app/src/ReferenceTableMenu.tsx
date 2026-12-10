@@ -49,7 +49,7 @@ export function ReferenceTableMenuItems(p: Props) {
             role="menuitem"
             onClick={() => void onExport(f.id)}
             disabled={!p.caseReady}
-            title={`Nhãn và Giá trị gốc của mọi Thực thể (giữ kín). ${f.hint}`}
+            title={`Tên nhãn và Giá trị gốc của mọi Thực thể (giữ kín). ${f.hint}`}
           >
             <Icon size={16} />
             Xuất Bảng đối chiếu ra {f.name}…

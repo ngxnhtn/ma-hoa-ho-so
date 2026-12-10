@@ -1,6 +1,6 @@
 # Spec: Redaction MVP
 
-Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay bằng Nhãn nhất quán. Thuật ngữ theo `GLOSSARY.md`. Quyết định kiến trúc: `docs/adr/`. Tra cứu công nghệ: `docs/research/offline-vietnamese-ocr-ner.md`.
+Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay bằng Tên nhãn nhất quán. Thuật ngữ theo `GLOSSARY.md`. Quyết định kiến trúc: `docs/adr/`. Tra cứu công nghệ: `docs/research/offline-vietnamese-ocr-ner.md`.
 
 ## Đầu vào
 - PDF từ máy scan, giả định 300dpi; đa số từ máy Canon iR-ADV (PDF dạng MRC: nền JPEG + nhiều mask CCITT). Không xử lý riêng ảnh chụp điện thoại hay bản scan kém (bỏ ticket 07).
@@ -8,7 +8,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Phải chịu được tài liệu tới ~200 trang.
 
 ## Tài liệu và tab
-- Mỗi Tài liệu độc lập: Thực thể, Nhãn, Vùng che và trạng thái Duyệt riêng (mỗi Tài liệu một Hồ sơ). Hai Tài liệu không dùng chung Nhãn.
+- Mỗi Tài liệu độc lập: Thực thể, Tên nhãn, Vùng che và trạng thái Duyệt riêng (mỗi Tài liệu một Hồ sơ). Hai Tài liệu không dùng chung Tên nhãn.
 - Mở nhiều Tài liệu cùng lúc (chọn nhiều file, kéo thả vào cửa sổ), mỗi Tài liệu một tab. OCR lần lượt theo hàng đợi; tab nào xong thì Duyệt được ngay.
 - Không lưu file công việc: đóng tab hoặc đóng app khi còn thay đổi chưa xuất thì hỏi lại.
 
@@ -17,7 +17,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - OCR: Tesseract `vie` (best) mặc định, đóng gói sẵn; Apple Vision là tuỳ chọn trên macOS. Engine OCR thay được qua một interface. Đã so hai engine trên `pdfs/` (`docs/research/so-sanh-tesseract-va-apple-vision.md`): giữ Tesseract mặc định.
 
 ## Nhận diện Thực thể
-- Loại thực thể và Nhãn: `Người`, `Địa chỉ`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam), `Ngày sinh` (cả năm sinh), `Liên lạc`, `Biển số`, `Tài khoản`, `Tổ chức`.
+- Nhãn che (xem `GLOSSARY.md`), theo thứ tự: `Tên người` (Tên nhãn `Người #1`), `Địa chỉ`, `Số văn bản`, `Giấy tờ` (CCCD/CMND/hộ chiếu/số giam, tài khoản, biển số, điện thoại, email, số khung, số máy, IMEI), `Khu vực`, `Tổ chức`, `Con dấu, chữ ký` (chỉ Vùng che vẽ tay), `Khác` (Nhãn che tự đặt). Ngày sinh mặc định không che (ticket 21).
 - Không che: số bản án/thụ lý/quyết định, ngày xét xử, giới tính, dân tộc, quốc tịch, nghề nghiệp, trình độ văn hoá.
 - Địa chỉ: che **toàn bộ cụm** kể cả tỉnh/thành.
 - **Mặc định che mọi Thực thể**, kể cả người tiến hành tố tụng; người dùng bật Giữ lại khi Duyệt.
@@ -28,22 +28,22 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Tên gọi ngắn ("bị cáo T") chỉ gán khi Hồ sơ có đúng **một** người mang tên gọi đó; mơ hồ → Cần duyệt.
 - Duyệt cho phép gộp/tách Thực thể.
 
-## Nhãn
-- Dạng `<Loại> #<n>`, duy nhất trong Hồ sơ, đánh số theo thứ tự xuất hiện đầu tiên.
+## Tên nhãn
+- Dạng `<Nhãn che> #<n>`, duy nhất trong Hồ sơ, đánh số theo thứ tự xuất hiện đầu tiên.
 - Thực thể Giữ lại không chiếm số.
 - Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
 - Nút chia ba cấp, mỗi cấp một chỗ: việc của cả app (mở, xuất tất cả, Cài đặt) trên thanh tab; việc của Tài liệu đang xem trên thanh công cụ (Hoàn tác/Làm lại, công cụ Bôi chữ/Vẽ Vùng che, Đề xuất; lật trang, zoom; menu ⋯ cho Dữ liệu chuẩn; nút chính Xuất Bản đã che); việc trên thứ đang chọn (gắn Vùng che vẽ tay vào Thực thể, xoá nó, bỏ một Lần nhắc) trong thẻ "Đang chọn" ở đầu cột phải.
-- Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Loại, Cần duyệt lên đầu; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
+- Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Tên nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Nhãn che, Cần duyệt lên đầu; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
 - Bấm vào một Thực thể thì tô sáng mọi Lần nhắc của nó.
 - Tìm để che hàng loạt: mặc định khớp chính xác, không phân biệt hoa/thường; tuỳ chọn "bỏ qua dấu" và "chịu lỗi OCR"; người dùng chọn từng kết quả rồi gắn vào một Thực thể có sẵn hoặc mới.
 - Undo/Redo. Giao diện tiếng Việt.
 
 ## Bản đã che (ADR-0001)
 - Dựng mỗi trang thành **một ảnh**, tô đặc pixel tại Vùng che, ghi vào PDF **mới**; không sao chép object hay metadata nào từ file gốc.
-- Ô đen, chữ Nhãn màu trắng; ô quá ngắn thì nới rộng theo chiều ngang cho vừa Nhãn.
-- Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Nhãn.
+- Ô đen, chữ Tên nhãn màu trắng; ô quá ngắn thì nới rộng theo chiều ngang cho vừa Tên nhãn.
+- Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Tên nhãn.
 - Ảnh trang ghi theo Mẫu xuất chọn trong Cài đặt: mặc định Giữ nguyên (màu JPEG, độ phân giải gốc); có Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng 1-bit, 300dpi) và Tuỳ chỉnh (kiểu màu, độ phân giải, chất lượng JPEG). Không bao giờ nét hơn bản scan.
 - Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi tab một lần.
 
@@ -53,6 +53,6 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Tiêu chí hoàn thành
 - Có dữ liệu chuẩn (đánh dấu tay, người dùng duyệt) cho 6 file trong `pdfs/`.
-- Độ phủ đề xuất tự động ≥ 95% với Người và Địa chỉ trên bản scan 300dpi, đo theo từng Loại qua `cli`.
+- Độ phủ đề xuất tự động ≥ 95% với Người và Địa chỉ trên bản scan 300dpi, đo theo từng Nhãn che qua `cli`.
 - Chạy OCR lại trên Bản đã che không tìm thấy chữ gốc nào của Thực thể bị che.
 - Dưới 5 giây/trang trên laptop bình thường; tài liệu ~200 trang vẫn chạy được.

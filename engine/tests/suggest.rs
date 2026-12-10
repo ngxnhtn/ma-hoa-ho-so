@@ -144,7 +144,7 @@ fn full_name_label_and_a_label_broken_across_lines() {
 }
 
 #[test]
-fn identity_numbers_contacts_plates_accounts_and_companies() {
+fn identity_numbers_contacts_plates_accounts_are_giay_to_and_companies_are_organizations() {
     let f = found(&[
         "CCCD số 001090012345 cấp ngày 01/02/2020, điện thoại 0912345678, email: hoang.long@gmail.com;",
         "điều khiển xe mô tô biển số 29A-123.45 chuyển tiền vào số tài khoản 1234567890 tại",
@@ -155,11 +155,33 @@ fn identity_numbers_contacts_plates_accounts_and_companies() {
         f,
         [
             (IdNumber, "001090012345".into()),
-            (Contact, "0912345678".into()),
-            (Contact, "hoang long gmail com".into()),
-            (LicensePlate, "29A 123 45".into()),
-            (BankAccount, "1234567890".into()),
+            (IdNumber, "0912345678".into()),
+            (IdNumber, "hoang long gmail com".into()),
+            (IdNumber, "29A 123 45".into()),
+            (IdNumber, "1234567890".into()),
             (Organization, "Công ty TNHH Thương mại Hoàng Long".into()),
+        ]
+    );
+}
+
+#[test]
+fn every_identifying_number_or_code_is_a_giay_to() {
+    let f = found(&[
+        "điện thoại 0912345678, email: hoang.long@gmail.com, số tài khoản 1234567890;",
+        "xe biển số 29A-123.45, số khung: RLHJA3907JY123456; số máy: JA39E-0123456;",
+        "điện thoại có IMEI: 356789012345678",
+    ]);
+
+    assert_eq!(
+        f,
+        [
+            (IdNumber, "0912345678".into()),
+            (IdNumber, "hoang long gmail com".into()),
+            (IdNumber, "1234567890".into()),
+            (IdNumber, "29A 123 45".into()),
+            (IdNumber, "RLHJA3907JY123456".into()),
+            (IdNumber, "JA39E 0123456".into()),
+            (IdNumber, "356789012345678".into()),
         ]
     );
 }
@@ -183,7 +205,7 @@ fn fields_that_must_stay_visible_are_never_suggested() {
         f.iter().all(|(_, s)| !["Nam", "Kinh", "Việt Nam", "Không", "Lao động tự do", "9 12"].contains(&s.as_str())),
         "{f:?}"
     );
-    assert!(f.iter().all(|(t, _)| *t != IdNumber && *t != Contact), "số bản án, thụ lý không phải Giấy tờ: {f:?}");
+    assert!(f.iter().all(|(t, _)| *t != IdNumber), "số bản án, thụ lý không phải Giấy tờ: {f:?}");
 }
 
 #[test]
@@ -208,7 +230,7 @@ fn names_that_look_like_label_words_without_diacritics_are_kept_whole() {
 fn a_licence_plate_split_by_spaces_around_the_dash_is_caught_whole() {
     let f = found(&["điều khiển xe mô tô biển số 29H1 - 123.45 đi trên đường"]);
 
-    assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
+    assert_eq!(f, [(IdNumber, "29H1 123 45".into())]);
 }
 
 // --- Các trường hợp từ review ---
@@ -268,11 +290,11 @@ fn numbers_split_by_ocr_spaces_are_caught_whole_after_their_cue() {
         f,
         [
             (IdNumber, "001 090 012 345".into()),
-            (Contact, "0912 345 678".into()),
-            (Contact, "84 912 345 678".into()),
-            (BankAccount, "0451 0001 23456".into()),
-            (LicensePlate, "29 A1 123 45".into()),
-            (LicensePlate, "30E1 234 56".into()),
+            (IdNumber, "0912 345 678".into()),
+            (IdNumber, "84 912 345 678".into()),
+            (IdNumber, "0451 0001 23456".into()),
+            (IdNumber, "29 A1 123 45".into()),
+            (IdNumber, "30E1 234 56".into()),
         ]
     );
 }
@@ -349,7 +371,7 @@ fn numbered_headings_in_capitals_are_not_names() {
 fn a_licence_plate_wrapped_after_its_dash_is_caught_whole() {
     let f = found(&["điều khiển xe mô tô, biển kiểm soát 29H1-", "123.45 do người khác đứng tên"]);
 
-    assert_eq!(f, [(LicensePlate, "29H1 123 45".into())]);
+    assert_eq!(f, [(IdNumber, "29H1 123 45".into())]);
 }
 
 // --- Khu vực của Tòa án, Viện kiểm sát (ticket 14): chỉ che địa danh ---
@@ -563,7 +585,7 @@ fn addresses_in_the_narrative_without_a_residence_label_are_caught() {
 fn plates_after_bien_kiem_soat_so_or_a_misread_cue_are_caught() {
     let f = found(&["xe mô tô biển kiểm soát số 29-", "B1 234.56 và xe biển klểm soát 30A - 123.45 đã"]);
 
-    assert_has(&f, &[(LicensePlate, "29 B1 234 56"), (LicensePlate, "30A 123 45")]);
+    assert_has(&f, &[(IdNumber, "29 B1 234 56"), (IdNumber, "30A 123 45")]);
 }
 
 #[test]
@@ -739,10 +761,10 @@ fn titles_institutions_and_places_after_a_kinship_word_are_not_names() {
 }
 
 #[test]
-fn so_may_followed_by_a_phone_number_is_a_contact() {
+fn so_may_followed_by_a_phone_number_is_a_single_giay_to() {
     let f = found(&["gọi vào số máy 0912345678 của bị cáo"]);
 
-    assert_eq!(f, [(Contact, "0912345678".into())]);
+    assert_eq!(f, [(IdNumber, "0912345678".into())]);
 }
 
 #[test]

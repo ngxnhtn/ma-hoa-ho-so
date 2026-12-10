@@ -195,3 +195,37 @@ fn hand_drawn_truth_is_clipped_to_the_ocr_words_under_it_for_scoring() {
 
     assert_eq!(clipped.entities[0].mentions[0].regions, [lia]);
 }
+
+#[test]
+fn ground_truth_with_a_removed_nhan_che_is_refused_with_a_clear_message() {
+    for old in ["BirthDate", "Contact", "LicensePlate", "BankAccount"] {
+        let json = format!(r#"{{"document":"x.pdf","entities":[{{"entity_type":"{old}","value":"1990","mentions":[]}}]}}"#);
+
+        let err = GroundTruth::from_json(json.as_bytes()).unwrap_err().to_string();
+
+        assert!(err.contains("Nhãn che cũ") && err.contains("làm lại"), "{old}: {err}");
+    }
+}
+
+#[test]
+fn ground_truth_marking_frame_engine_or_imei_numbers_as_khac_is_refused_as_old() {
+    // Hướng dẫn cũ bảo đánh dấu các số này vào Khác; giờ chúng là Giấy tờ.
+    for old in ["Số khung", "Số máy", "IMEI"] {
+        let json = format!(
+            r#"{{"document":"x.pdf","entities":[{{"entity_type":"Other","category":"{old}","value":"RLHJA3907","mentions":[]}}]}}"#
+        );
+
+        let err = GroundTruth::from_json(json.as_bytes()).unwrap_err().to_string();
+
+        assert!(err.contains("Nhãn che cũ") && err.contains(old), "{old}: {err}");
+    }
+}
+
+#[test]
+fn ground_truth_with_only_current_nhan_che_still_opens() {
+    let json = r#"{"document":"x.pdf","entities":[{"entity_type":"IdNumber","value":"0912345678","mentions":[]}]}"#;
+
+    let truth = GroundTruth::from_json(json.as_bytes()).unwrap();
+
+    assert_eq!(truth.entities[0].entity_type, EntityType::IdNumber);
+}

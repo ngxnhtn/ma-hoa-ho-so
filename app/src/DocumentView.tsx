@@ -107,7 +107,7 @@ interface Props {
   /** Mở với "Tự đề xuất khi mở": Đề xuất chạy ngay sau OCR. */
   suggestOnOpen: boolean;
   types: EntityTypeInfo[];
-  /** Các Loại được tự nhận diện (Cài đặt). */
+  /** Các Nhãn che được tự nhận diện (Cài đặt). */
   suggestTypes: EntityType[];
   /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
   onChanged(doc: DocId): void;
@@ -177,6 +177,7 @@ function DocumentViewImpl(p: Props) {
   const { onChanged } = p;
   /** Vùng che vẽ tay chưa gắn Thực thể. */
   const regions = caseState.manual_regions;
+  const selectedRegion = regions.find((r) => r.id === selectedId) ?? null;
 
   /**
    * Hồ sơ vừa đổi: chỉ số Lần nhắc đang chọn có thể đã trỏ sang Lần nhắc khác,
@@ -355,7 +356,7 @@ function DocumentViewImpl(p: Props) {
     if (message) setStatus(message);
   }
 
-  /** Đề xuất các Loại đã chọn trong Cài đặt; Thực thể đã có giữ nguyên. */
+  /** Đề xuất các Nhãn che đã chọn trong Cài đặt; Thực thể đã có giữ nguyên. */
   async function onSuggest() {
     const before = caseState.entities.length;
     setSuggesting(true);
@@ -402,6 +403,11 @@ function DocumentViewImpl(p: Props) {
   async function attachSelected(target: Target, details?: NewEntityDetails) {
     if (!selectedId) return;
     setCase(await attachManualRegion(doc, selectedId, target, details));
+  }
+
+  /** Gắn hay bỏ Nhãn che Con dấu, chữ ký cho Vùng che vẽ tay đang chọn. */
+  function setSelectedSeal(seal: boolean) {
+    if (selectedRegion) void apply(updateManualRegion(doc, { ...selectedRegion, seal }));
   }
 
   async function removeSelectedMention() {
@@ -480,7 +486,7 @@ function DocumentViewImpl(p: Props) {
                 !ocrDone
                   ? "Chờ OCR xong"
                   : p.suggestTypes.length === 0
-                    ? "Chưa chọn Loại nào trong Cài đặt"
+                    ? "Chưa chọn Nhãn che nào trong Cài đặt"
                     : `Nhận diện tự động (${chosenTypeNames}): thêm Đề xuất thành Thực thể, giữ nguyên các Thực thể đã có và chỗ đã bỏ. Không dùng khi đánh dấu Dữ liệu chuẩn.`
               }
             >
@@ -617,11 +623,12 @@ function DocumentViewImpl(p: Props) {
           <SelectionPanel
             entityTypes={p.types}
             entities={caseState.entities}
-            regionSelected={selectedId !== null}
+            region={selectedRegion}
             selectedMention={selectedMention}
             caseReady={ocrDone}
             onAttach={attachSelected}
             onDeleteRegion={deleteSelected}
+            onSealChange={setSelectedSeal}
             onRemoveMention={removeSelectedMention}
           />
           <div className="sidebar-tabs">

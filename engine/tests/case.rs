@@ -99,19 +99,53 @@ fn adding_to_an_unknown_entity_or_with_invalid_words_is_rejected() {
 }
 
 #[test]
-fn entity_types_use_the_glossary_label_prefixes() {
-    let prefixes: Vec<_> = EntityType::ALL.iter().map(|t| t.label_prefix()).collect();
-    assert_eq!(
-        prefixes,
-        ["Người", "Địa chỉ", "Giấy tờ", "Số văn bản", "Ngày sinh", "Liên lạc", "Biển số", "Tài khoản", "Tổ chức", "Khu vực", "Khác"]
-    );
+fn entities_are_listed_in_nhan_che_order() {
+    let mut case = Case::new(doc(&[
+        "Công ty TNHH Hoàng Long, Tòa án nhân dân huyện Gia Lâm, Trường Hoa Sen",
+        "điện thoại 0912345678, biển số 29A12345, CCCD 001090012345",
+        "Bản án số 12/2025/HS-ST, trú tại Xóm Minh Tiến, bị cáo Trương Minh Vương",
+    ]));
+
+    // Thêm theo thứ tự ngược với thứ tự Nhãn che.
+    let school = new_entity(&mut case, "Trường Hoa Sen", EntityType::Other);
+    case.set_category(school, "Trường học").unwrap();
+    new_entity(&mut case, "Hoàng Long", EntityType::Organization);
+    new_entity(&mut case, "huyện Gia Lâm", EntityType::Jurisdiction);
+    new_entity(&mut case, "001090012345", EntityType::IdNumber);
+    new_entity(&mut case, "29A12345", EntityType::IdNumber);
+    new_entity(&mut case, "0912345678", EntityType::IdNumber);
+    new_entity(&mut case, "12/2025/HS-ST", EntityType::DocumentNumber);
+    new_entity(&mut case, "Xóm Minh Tiến", EntityType::Address);
+    new_entity(&mut case, "Trương Minh Vương", EntityType::Person);
+
+    let got: Vec<_> = labels(&case).into_iter().map(|(label, value, _)| (label, value)).collect();
+    let expected = [
+        ("Người #1", "Trương Minh Vương"),
+        ("Địa chỉ #1", "Xóm Minh Tiến"),
+        ("Số văn bản #1", "12/2025/HS-ST"),
+        ("Giấy tờ #1", "0912345678"),
+        ("Giấy tờ #2", "29A12345"),
+        ("Giấy tờ #3", "001090012345"),
+        ("huyện A", "huyện Gia Lâm"),
+        ("Tổ chức #1", "Hoàng Long"),
+        ("Trường học #1", "Trường Hoa Sen"),
+    ];
+    assert_eq!(got, expected.map(|(l, v)| (l.to_string(), v.to_string())));
+}
+
+#[test]
+fn nhan_che_of_entities_are_named_as_in_the_glossary_in_order() {
+    // Con dấu, chữ ký là Nhãn che của Vùng che vẽ tay, không phải của Thực thể.
+    let names: Vec<_> = EntityType::ALL.iter().map(|t| t.name()).collect();
+    assert_eq!(names, ["Tên người", "Địa chỉ", "Số văn bản", "Giấy tờ", "Khu vực", "Tổ chức", "Khác"]);
 }
 
 #[test]
 fn text_layer_keeps_nothing_of_a_word_that_is_partly_a_mention() {
     // OCR hay dính liền: cả từ bị che trên ảnh nên lớp chữ cũng không được giữ phần còn lại.
     let mut case = Case::new(doc(&["sinh ngày 12/03/1990, Lê-Thành khai"]));
-    new_entity(&mut case, "1990", EntityType::BirthDate);
+    let year = new_entity(&mut case, "1990", EntityType::Other);
+    case.set_category(year, "Ngày sinh").unwrap();
     new_entity(&mut case, "Thành", EntityType::Person);
 
     let text = case.redaction_plan(&[]).text.unwrap();

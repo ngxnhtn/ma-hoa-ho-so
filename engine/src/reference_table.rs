@@ -50,10 +50,10 @@ pub struct ReferenceTable {
 /// Một Thực thể trong Bảng đối chiếu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReferenceRow {
-    /// `None` khi Giữ lại (không bị che, không có Nhãn).
+    /// `None` khi Giữ lại (không bị che, không có Tên nhãn).
     pub label: Option<String>,
     pub entity_type: EntityType,
-    /// Tên loại của Thực thể Loại Khác.
+    /// Nhãn che tự đặt của Thực thể Khác.
     pub category: Option<String>,
     /// Giá trị gốc.
     pub value: String,
@@ -76,7 +76,7 @@ impl From<LabeledEntity> for ReferenceRow {
 }
 
 /// Các cột chữ, theo thứ tự; cột cuối là [`MENTIONS_COLUMN`] (số).
-const TEXT_COLUMNS: [&str; 5] = ["Nhãn", "Loại", "Tên loại", "Giá trị gốc", "Giữ lại"];
+const TEXT_COLUMNS: [&str; 5] = ["Tên nhãn", "Nhãn che", "Nhãn che tự đặt", "Giá trị gốc", "Giữ lại"];
 const MENTIONS_COLUMN: &str = "Số Lần nhắc";
 
 impl ReferenceRow {
@@ -84,7 +84,7 @@ impl ReferenceRow {
     fn text_cells(&self) -> [String; 5] {
         [
             self.label.clone().unwrap_or_default(),
-            self.entity_type.label_prefix().to_string(),
+            self.entity_type.name().to_string(),
             self.category.clone().unwrap_or_default(),
             self.value.clone(),
             if self.kept { "Có".into() } else { String::new() },
@@ -146,15 +146,15 @@ impl ReferenceTable {
     }
 
     /// Văn bản đọc được trong mọi trình soạn thảo: mỗi Thực thể một dòng
-    /// ("Người #1: Nguyễn Văn A (Người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …"),
+    /// ("Người #1: Nguyễn Văn A (Tên người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …"),
     /// xuống dòng CRLF.
     pub fn to_txt(&self) -> Vec<u8> {
         let mut out = format!("Bảng đối chiếu: {}\r\n\r\n", self.document);
         for r in &self.rows {
             let head = r.label.as_ref().map_or("(Giữ lại) ".to_string(), |l| format!("{l}: "));
             let kind = match &r.category {
-                Some(c) => format!("{}: {c}", r.entity_type.label_prefix()),
-                None => r.entity_type.label_prefix().to_string(),
+                Some(c) => format!("{}: {c}", r.entity_type.name()),
+                None => r.entity_type.name().to_string(),
             };
             out.push_str(&format!("{head}{} ({kind}, {} Lần nhắc)\r\n", r.value, r.mentions));
         }

@@ -1,7 +1,8 @@
-// Danh sách Thực thể, nhóm theo Loại thực thể (Thực thể có Lần nhắc Cần duyệt
-// lên đầu). Mỗi dòng: chấm màu Loại, Nhãn, Giá trị gốc, số Lần nhắc; rê chuột
-// hiện Giữ lại, Sửa (Loại, Tên loại, Nhãn tuỳ chỉnh), Xoá. Bấm vào một Thực thể
-// để mở các Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác nhận, tách, gộp.
+// Danh sách Thực thể, nhóm theo Nhãn che (Thực thể có Lần nhắc Cần duyệt lên
+// đầu). Mỗi dòng: chấm màu Nhãn che, Tên nhãn, Giá trị gốc, số Lần nhắc; rê chuột
+// hiện Giữ lại, Sửa (Nhãn che, Nhãn che tự đặt, Tên nhãn tuỳ chỉnh), Xoá. Bấm vào
+// một Thực thể để mở các Lần nhắc của nó (tô sáng trên trang), nhảy tới, xác
+// nhận, tách, gộp.
 import { useEffect, useId, useState } from "react";
 import { Check, Eye, EyeOff, Pencil, Scissors, Sparkles, Tags, Trash2, TriangleAlert } from "lucide-react";
 import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
@@ -21,14 +22,14 @@ interface Props {
   onGoToMention(at: MentionRef, page: number): void;
   onRemove(id: EntityId): void;
   onKeep(id: EntityId, kept: boolean): void;
-  /** Ném lỗi khi Nhãn trùng (khi đó không đổi gì). */
+  /** Ném lỗi khi Tên nhãn trùng (khi đó không đổi gì). */
   onEdit(id: EntityId, edit: EntityEdit): Promise<void>;
   onMerge(from: EntityId, into: EntityId): Promise<void>;
   onSplit(id: EntityId, indices: number[]): Promise<void>;
   onReviewed(at: MentionRef): Promise<void>;
 }
 
-/** Khung sửa đang mở: Loại, Tên loại và Nhãn tuỳ chỉnh đang gõ. */
+/** Khung sửa đang mở: Nhãn che, Nhãn che tự đặt và Tên nhãn tuỳ chỉnh đang gõ. */
 interface Editing {
   id: EntityId;
   entityType: EntityType;
@@ -52,7 +53,7 @@ export function EntityList(p: Props) {
   async function saveEdit() {
     if (!editing) return;
     const { id, entityType, category, label } = editing;
-    if (entityType === "Other" && !category.trim()) return setError("Đặt tên cho loại Khác (ví dụ: Trường học).");
+    if (entityType === "Other" && !category.trim()) return setError("Đặt Nhãn che tự đặt cho Khác (ví dụ: Trường học).");
     await run(async () => {
       await p.onEdit(id, {
         entityType,
@@ -165,7 +166,7 @@ function EntityRow({
           title={open ? "Đóng" : "Xem các Lần nhắc (tô sáng trên trang)"}
         >
           <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
-          <span className={`entity-label${e.custom_label ? " custom" : ""}`} title={e.custom_label ? "Nhãn tuỳ chỉnh" : undefined}>
+          <span className={`entity-label${e.custom_label ? " custom" : ""}`} title={e.custom_label ? "Tên nhãn tuỳ chỉnh" : undefined}>
             {e.label ?? "Giữ lại"}
           </span>
           <span className="entity-value" title={e.value}>
@@ -200,7 +201,7 @@ function EntityRow({
             className="btn btn-ghost btn-icon btn-sm"
             aria-pressed={editing !== null}
             onClick={() => (editing ? onChangeEdit(null) : onStartEdit())}
-            title="Sửa Loại thực thể, Tên loại, Nhãn tuỳ chỉnh"
+            title="Sửa Nhãn che, Nhãn che tự đặt, Tên nhãn tuỳ chỉnh"
             aria-label="Sửa"
           >
             <Pencil size={14} />
@@ -229,7 +230,7 @@ function EntityRow({
   );
 }
 
-/** Khung sửa Loại, Tên loại (Loại Khác) và Nhãn tuỳ chỉnh của một Thực thể. */
+/** Khung sửa Nhãn che, Nhãn che tự đặt (chỉ Khác) và Tên nhãn tuỳ chỉnh của một Thực thể. */
 function EntityEditor({
   entityTypes,
   kept,
@@ -251,7 +252,7 @@ function EntityEditor({
   return (
     <div className="entity-panel">
       <div className="form-grid">
-        <label htmlFor={`${id}-type`}>Loại</label>
+        <label htmlFor={`${id}-type`}>Nhãn che</label>
         <select
           id={`${id}-type`}
           className="field"
@@ -268,7 +269,7 @@ function EntityEditor({
         </select>
         {edit.entityType === "Other" && (
           <>
-            <label htmlFor={`${id}-category`}>Tên loại</label>
+            <label htmlFor={`${id}-category`}>Nhãn che tự đặt</label>
             <input
               id={`${id}-category`}
               className="field"
@@ -279,7 +280,7 @@ function EntityEditor({
             />
           </>
         )}
-        <label htmlFor={`${id}-label`}>Nhãn</label>
+        <label htmlFor={`${id}-label`}>Tên nhãn</label>
         <input
           id={`${id}-label`}
           className="field"
@@ -287,8 +288,8 @@ function EntityEditor({
           onChange={(ev) => onChange({ ...edit, label: ev.target.value })}
           onKeyDown={keys}
           disabled={kept}
-          placeholder={kept ? "Giữ lại: không có Nhãn" : "Để trống: Nhãn tự động"}
-          title="Nhãn tuỳ chỉnh: chữ hiện nguyên văn trên Bản đã che"
+          placeholder={kept ? "Giữ lại: không có Tên nhãn" : "Để trống: Tên nhãn tự động"}
+          title="Tên nhãn tuỳ chỉnh: chữ hiện nguyên văn trên Bản đã che"
         />
       </div>
       <div className="actions" style={{ justifyContent: "flex-end", marginTop: 8 }}>
@@ -372,7 +373,7 @@ function EntityDetail({ entity: e, p, run }: { entity: EntityView; p: Props; run
           value=""
           disabled={others.length === 0}
           onChange={(ev) => void run(() => p.onMerge(e.id, Number(ev.target.value)))}
-          title="Gộp Thực thể này vào một Thực thể khác cùng Loại"
+          title="Gộp Thực thể này vào một Thực thể khác cùng Nhãn che"
         >
           <option value="">Gộp vào…</option>
           {others.map((o) => (

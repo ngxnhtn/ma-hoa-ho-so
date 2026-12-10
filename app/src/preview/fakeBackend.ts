@@ -104,16 +104,12 @@ function phraseBoxes(value: string): { page: number; rect: Rect }[] {
 }
 
 export const ENTITY_TYPES: EntityTypeInfo[] = [
-  { id: "Person", name: "Người" },
+  { id: "Person", name: "Tên người" },
   { id: "Address", name: "Địa chỉ" },
-  { id: "IdNumber", name: "Giấy tờ" },
   { id: "DocumentNumber", name: "Số văn bản" },
-  { id: "BirthDate", name: "Ngày sinh" },
-  { id: "Contact", name: "Liên lạc" },
-  { id: "LicensePlate", name: "Biển số" },
-  { id: "BankAccount", name: "Tài khoản" },
-  { id: "Organization", name: "Tổ chức" },
+  { id: "IdNumber", name: "Giấy tờ" },
   { id: "Jurisdiction", name: "Khu vực" },
+  { id: "Organization", name: "Tổ chức" },
   { id: "Other", name: "Khác" },
 ];
 

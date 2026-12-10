@@ -134,7 +134,7 @@ enum Command {
         ocr: OcrArgs,
     },
     /// So đề xuất tự động với dữ liệu chuẩn (`<tên>.truth.json` cạnh mỗi Tài
-    /// liệu); in độ phủ và độ chính xác theo Loại thực thể. Nhận đường dẫn tới
+    /// liệu); in độ phủ và độ chính xác theo Nhãn che. Nhận đường dẫn tới
     /// Tài liệu hoặc thư mục; bỏ qua Bản đã che (`*_da-che.pdf`). Kết quả OCR được lưu ở
     /// `<tên>.ocr.json` để lần sau khỏi chạy lại.
     Eval {

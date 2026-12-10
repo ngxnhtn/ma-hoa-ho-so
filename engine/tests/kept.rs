@@ -3,7 +3,7 @@
 mod common;
 
 use common::{add_entity, lines_doc};
-use engine::{Case, DocumentText, EntityType, Suggestion, suggest};
+use engine::{Case, DocumentText, EntityType, suggest};
 
 fn doc(lines: &[&str]) -> DocumentText {
     lines_doc(&[lines])
@@ -72,18 +72,6 @@ fn keeping_an_unknown_entity_is_an_error() {
 }
 
 #[test]
-fn identical_birth_years_of_different_people_stay_separate_entities() {
-    // Ngày sinh không còn tự Đề xuất, nhưng Đề xuất Loại này (nếu có) vẫn không gộp.
-    let mut case = Case::new(doc(&["Ông Trần Văn An, sinh năm 1990; Ông Lê Văn Bình, sinh năm 1990;"]));
-    let years = case.search("1990", common::EXACT).into_iter();
-    let s = years.map(|r| Suggestion { entity_type: EntityType::BirthDate, category: None, mention: r.mention }).collect();
-    case.apply_suggestions(s);
-
-    let years = case.entities().into_iter().filter(|e| e.entity_type == EntityType::BirthDate).count();
-    assert_eq!(years, 2, "Giữ lại năm sinh của người này không được bỏ che của người kia");
-}
-
-#[test]
 fn a_kept_entity_has_no_label() {
     let mut case = with_suggestions(&["Ông Trần Văn An"]);
     let id = case.entities()[0].id;
@@ -94,7 +82,7 @@ fn a_kept_entity_has_no_label() {
 }
 
 #[test]
-fn frame_engine_and_imei_numbers_become_other_entities_named_after_their_cue() {
+fn plate_frame_engine_and_imei_numbers_are_numbered_together_as_giay_to() {
     let case = with_suggestions(&[
         "xe biển số 29A-123.45, số khung: RLHJA3907JY123456; số máy: JA39E-0123456; điện thoại có IMEI: 356789012345678",
     ]);
@@ -103,10 +91,10 @@ fn frame_engine_and_imei_numbers_become_other_entities_named_after_their_cue() {
     assert_eq!(
         e,
         [
-            ("Biển số #1".to_string(), None),
-            ("Số khung #1".to_string(), Some("Số khung".to_string())),
-            ("Số máy #1".to_string(), Some("Số máy".to_string())),
-            ("IMEI #1".to_string(), Some("IMEI".to_string())),
+            ("Giấy tờ #1".to_string(), None),
+            ("Giấy tờ #2".to_string(), None),
+            ("Giấy tờ #3".to_string(), None),
+            ("Giấy tờ #4".to_string(), None),
         ]
     );
 }
