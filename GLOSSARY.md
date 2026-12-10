@@ -1,11 +1,11 @@
 # Ẩn danh hồ sơ (ma-hoa-ho-so)
 
-Phần mềm offline che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay mỗi thông tin bằng một nhãn nhất quán.
+Phần mềm offline che thông tin cá nhân trên bản án, cáo trạng tiếng Việt dạng PDF scan, thay mỗi thông tin bằng một Tên nhãn nhất quán.
 
 ## Language
 
 **Hồ sơ** (`Case`):
-Công việc Duyệt trên một **Tài liệu**: các Thực thể, Nhãn, Vùng che và trạng thái Duyệt của nó. Mỗi Tài liệu là một Hồ sơ riêng; hai Tài liệu không dùng chung Thực thể hay Nhãn, kể cả khi mở cùng lúc.
+Công việc Duyệt trên một **Tài liệu**: các Thực thể, Tên nhãn, Vùng che và trạng thái Duyệt của nó. Mỗi Tài liệu là một Hồ sơ riêng; hai Tài liệu không dùng chung Thực thể hay Tên nhãn, kể cả khi mở cùng lúc.
 _Avoid_: dự án, project, vụ án (vụ án là khái niệm pháp lý, không phải đơn vị làm việc của phần mềm)
 
 **Tài liệu** (`Document`):
@@ -13,21 +13,29 @@ Một file PDF scan đầu vào (ví dụ một bản án hoặc một cáo tr�
 _Avoid_: file, văn bản
 
 **Thực thể** (`Entity`):
-Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đời thực, có thể xuất hiện nhiều lần trong Hồ sơ. Mỗi Thực thể có đúng một **Nhãn**.
+Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đời thực, có thể xuất hiện nhiều lần trong Hồ sơ. Mỗi Thực thể có đúng một **Nhãn che** và một **Tên nhãn**.
 _Avoid_: đối tượng, tên
 
-**Loại thực thể** (`EntityType`):
-Phân loại của Thực thể, quyết định phần chữ của Nhãn. Gồm: Người, Địa chỉ, Giấy tờ (CCCD/CMND/hộ chiếu/số giam), Số văn bản (số bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định), Ngày sinh (cả năm sinh), Liên lạc (điện thoại/email), Biển số, Tài khoản, Tổ chức, Khu vực (địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án), và Khác (có Tên loại riêng, ví dụ "Trường học", "Số khung", dùng làm phần chữ của Nhãn).
+**Nhãn che** (`EntityType`):
+Phân loại của Thực thể (hoặc của Vùng che vẽ tay), quyết định phần chữ của Tên nhãn. Gồm, theo thứ tự: Tên người (phần chữ của Tên nhãn là `Người`), Địa chỉ, Số văn bản, Giấy tờ (CCCD/CMND/hộ chiếu/số giam, số tài khoản, biển số, số điện thoại, email, số khung, số máy, IMEI), Khu vực, Tổ chức, Con dấu, chữ ký, và Khác (người dùng đặt một Nhãn che tự đặt). Ngày sinh không có Nhãn che riêng và mặc định không bị che; cần che thì người dùng tự đánh dấu vào Khác.
+_Avoid_: loại thực thể, loại
 
 **Khu vực** (`Jurisdiction`):
-Phần địa danh trong tên Tòa án, Viện kiểm sát hoặc cơ quan thi hành án, dân sự hay hình sự ("Tòa án nhân dân khu vực 10 - Hà Nội", "Chi cục Thi hành án dân sự huyện Gia Lâm"); chỉ chỗ đứng ngay sau tên cơ quan đó mới là Lần nhắc, cùng địa danh nhắc ở chỗ khác thì không. Các cơ quan cùng khu vực là một Thực thể. Địa danh sau cơ quan khác (Công an, Ủy ban nhân dân) hay đứng riêng trong thân bài ("ở thị xã Sơn Tây") không phải Khu vực. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
+Phần địa danh có từ chỉ cấp (xã, phường, thị trấn, huyện, quận, thị xã, thành phố, khu vực…) đứng ngay sau tên một cơ quan nhà nước: Tòa án, Viện kiểm sát, cơ quan thi hành án, Công an, Cơ quan điều tra, Ủy ban nhân dân, Chi cục Thuế… ("Tòa án nhân dân khu vực 10 - Hà Nội", "Công an xã Phú Minh", "Ủy ban nhân dân huyện Gia Lâm"). Tên cơ quan vẫn đọc được; chỉ chỗ đứng ngay sau tên cơ quan mới là Lần nhắc, cùng địa danh nhắc ở chỗ khác thì không. Các cơ quan cùng khu vực là một Thực thể ("Tòa án nhân dân huyện Gia Lâm" và "Ủy ban nhân dân huyện Gia Lâm" cùng là `huyện A`), để người đọc vẫn biết hai cơ quan cùng thẩm quyền. Không có từ chỉ cấp ("Trường THCS Phú Minh") hay đứng riêng trong thân bài ("ở thị xã Sơn Tây") thì không phải Khu vực. Cấp tỉnh, thành phố trực thuộc trung ương đứng riêng ("Tòa án nhân dân thành phố Hà Nội", "Công an tỉnh Bắc Ninh") không phải Thực thể cần che; tên tỉnh đi kèm cấp dưới ("khu vực 10 - Hà Nội", "xã X, tỉnh Y") thuộc về Khu vực đó.
 _Avoid_: tòa án (khi nói về Thực thể này), địa hạt
 
 **Số văn bản** (`DocumentNumber`):
 Số hiệu của một văn bản tố tụng (bản án, thụ lý, quyết định, cáo trạng, biên bản, kết luận giám định) được nhắc trong Tài liệu. Che vì số này đủ để tra ra vụ án. Văn bản tố tụng ở đây là thứ được nhắc tới, không phải một **Tài liệu**; số của văn bản pháp luật công khai (Nghị quyết, Thông tư…) không phải Số văn bản.
 
-**Tên loại** (`category`):
-Tên riêng của một Thực thể Loại Khác, dùng làm phần chữ của Nhãn: `Trường học #1`, `Số khung #1`. Người dùng tự đặt, hoặc đi kèm Đề xuất (số khung, số máy, IMEI).
+**Tổ chức** (`Organization`):
+Doanh nghiệp, hợp tác xã, ngân hàng hay tổ chức khác không phải cơ quan nhà nước (cơ quan nhà nước thì địa danh trong tên là **Khu vực**). Cả cụm tên bị che, kể cả chi nhánh; Tên nhãn giữ nguyên loại hình như trong văn bản và thay tên riêng bằng chữ cái đầu của nó, viết hoa không dấu, theo Nghị quyết 03/2017/NQ-HĐTP: "Công ty TNHH Bình Minh" → `Công ty TNHH B`, "Hợp tác xã Tân Tiến" → `Hợp tác xã T`. Trùng chữ cái thì thêm số theo thứ tự xuất hiện (`B1`, `B2`).
+
+**Con dấu, chữ ký**:
+Nhãn che của Vùng che vẽ tay đặt lên hình con dấu hoặc chữ ký (thường đóng đè lên nhau, một Vùng che cho cả hai). Vùng che in chữ `Con dấu, chữ ký`, không đánh số; không phải Thực thể nên không có Giá trị gốc và không vào Bảng đối chiếu.
+
+**Nhãn che tự đặt** (`category`):
+Tên người dùng tự đặt cho một Thực thể có Nhãn che Khác, dùng làm phần chữ của Tên nhãn: `Trường học #1`, `Ngày sinh #1`.
+_Avoid_: tên loại
 
 **Địa chỉ** (`Address`):
 Toàn bộ cụm địa chỉ liền nhau, kể cả tỉnh/thành, được coi là một Lần nhắc của một Thực thể. Hai địa chỉ khác nhau ở bất kỳ cấp nào là hai Thực thể khác nhau.
@@ -41,23 +49,23 @@ Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong 
 _Avoid_: tên ngắn, tên riêng
 
 **Che Tên gọi**:
-Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại là **Che cả họ tên** (`Người #1`). Người có Nhãn tuỳ chỉnh luôn được Che cả họ tên.
+Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nhắc của Người chỉ bị che phần Tên gọi, họ và tên đệm vẫn đọc được ("Phạm Văn B"). Cách còn lại là **Che cả họ tên** (`Người #1`). Người có Tên nhãn tuỳ chỉnh luôn được Che cả họ tên.
 _Avoid_: che một phần, mã hoá tên
 
 **Lan truyền** (`propagate`):
 Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Khu vực không Lan truyền (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không được Lan truyền gắn lại.
 
 **Vùng che** (`RedactionRegion`):
-Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay thì có thể không gắn với Lần nhắc nào.
+Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay thì có thể không gắn với Lần nhắc nào, và mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
 _Avoid_: box, highlight
 
-**Nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<Loại thực thể> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Chi cục Thi hành án dân sự huyện A"). Người trong Hồ sơ Che Tên gọi có Nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
-_Avoid_: tag, bí danh
+**Tên nhãn** (`Label`):
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<phần chữ của Nhãn che> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Chi cục Thi hành án dân sự huyện A"). Tổ chức giữ loại hình và lấy chữ cái đầu tên riêng: `Công ty TNHH B`. Con dấu, chữ ký không đánh số. Người trong Hồ sơ Che Tên gọi có Tên nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
+_Avoid_: nhãn (dễ lẫn với Nhãn che), tag, bí danh
 
-**Nhãn tuỳ chỉnh** (`custom_label`):
-Nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên Bản đã che, không đánh số và không chiếm số của Loại. Không trùng Nhãn tuỳ chỉnh khác trong Hồ sơ.
-_Avoid_: nhãn riêng, alias
+**Tên nhãn tuỳ chỉnh** (`custom_label`):
+Tên nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên Bản đã che, không đánh số và không chiếm số của Nhãn che. Không trùng Tên nhãn tuỳ chỉnh khác trong Hồ sơ.
+_Avoid_: nhãn tuỳ chỉnh, nhãn riêng, alias
 
 **Cần duyệt** (`NeedsReview`):
 Cờ trên Lần nhắc mà phần mềm không chắc chắn thuộc Thực thể nào (gom Thực thể mơ hồ), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.
@@ -67,10 +75,10 @@ Trạng thái của một Thực thể được người duyệt chọn không c
 _Avoid_: whitelist, bỏ qua
 
 **Duyệt** (`Review`):
-Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Nhãn trước khi xuất.
+Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Tên nhãn trước khi xuất.
 
 **Bản đã che** (`RedactedOutput`):
-PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Nhãn.
+PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Tên nhãn.
 _Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
 
 **Mẫu xuất** (`ExportChoice`; engine nhận `ExportOptions`):
@@ -78,7 +86,7 @@ Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắn
 _Avoid_: nén mạnh, chế độ nén
 
 **Bảng đối chiếu** (`ReferenceTable`):
-Danh sách Nhãn và Giá trị gốc của mọi Thực thể trong một Hồ sơ (cả Thực thể Giữ lại, không có Nhãn), để người dùng tra một Nhãn trên Bản đã che là ai. Xuất riêng ra file XLSX, CSV hoặc TXT; không bao giờ nằm trong Bản đã che. Chứa Giá trị gốc dạng chữ, phải giữ kín như hồ sơ gốc.
+Danh sách Tên nhãn và Giá trị gốc của mọi Thực thể trong một Hồ sơ (cả Thực thể Giữ lại, không có Tên nhãn), để người dùng tra một Tên nhãn trên Bản đã che là ai. Xuất riêng ra file XLSX, CSV hoặc TXT; không bao giờ nằm trong Bản đã che. Chứa Giá trị gốc dạng chữ, phải giữ kín như hồ sơ gốc.
 _Avoid_: bảng mã, khoá giải mã, bảng tra
 
 **Giá trị gốc** (`value`):
@@ -86,7 +94,7 @@ Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên 
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
-Lần nhắc do phần mềm tự nhận diện, kèm Loại thực thể dự đoán. Mặc định Đề xuất trở thành Thực thể và bị che ngay; khi Duyệt, người dùng Giữ lại hoặc xoá những Thực thể không cần che.
+Lần nhắc do phần mềm tự nhận diện, kèm Nhãn che dự đoán. Mặc định Đề xuất trở thành Thực thể và bị che ngay; khi Duyệt, người dùng Giữ lại hoặc xoá những Thực thể không cần che.
 _Avoid_: dự đoán, prediction
 
 **Dữ liệu chuẩn** (`GroundTruth`):
