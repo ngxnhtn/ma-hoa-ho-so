@@ -113,7 +113,7 @@ fn ground_truth_keeps_category_and_custom_label_and_reads_older_files() {
     let an = add_entity(&mut case, "An", EntityType::Person);
     case.set_custom_label(an, Some("Nhân chứng")).unwrap();
 
-    let saved = serde_json::to_string(&case.ground_truth("x.pdf")).unwrap();
+    let saved = serde_json::to_string(&case.ground_truth("x.pdf").unwrap()).unwrap();
     let reopened = Case::from_ground_truth(d, &GroundTruth::from_json(saved.as_bytes()).unwrap());
     assert_eq!(labels(&reopened), labels(&case));
 

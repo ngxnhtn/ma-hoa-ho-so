@@ -28,7 +28,10 @@ mod verify;
 mod vision;
 
 pub use bundled::{Bundled, locate, locate_from};
-pub use case::{Case, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, PersonRedaction, SearchResult, Target};
+pub use case::{
+    Case, CaseDocument, DocumentId, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, PersonRedaction,
+    SearchResult, Target,
+};
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
 pub use output::{ColorMode, ExportOptions};
@@ -70,13 +73,21 @@ pub enum Error {
     #[error("dữ liệu chuẩn theo Nhãn che cũ ({0}), cần làm lại theo Nhãn che mới")]
     OldGroundTruth(String),
     #[error("chưa có văn bản OCR (OCR chưa xong hoặc đã thất bại)")]
-    NoCase,
+    NoOcrText,
     #[error("không có Vùng che vẽ tay {0:?}")]
     UnknownRegion(String),
     #[error("Hồ sơ đã có Thực thể: Hoàn tác hoặc xoá hết Thực thể trước khi đánh dấu Dữ liệu chuẩn")]
     CaseHasEntities,
     #[error("đang đánh dấu Dữ liệu chuẩn: không Đề xuất")]
     MarkingGroundTruth,
+    #[error("không có Tài liệu {0:?} trong Hồ sơ")]
+    UnknownDocument(DocumentId),
+    #[error("Tài liệu đã có văn bản OCR")]
+    DocumentHasText,
+    #[error("Tài liệu có {expected} trang nhưng văn bản OCR có {got} trang")]
+    PageCountMismatch { expected: usize, got: usize },
+    #[error("Dữ liệu chuẩn chỉ dùng được trong Hồ sơ có đúng một Tài liệu")]
+    GroundTruthNeedsOneDocument,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

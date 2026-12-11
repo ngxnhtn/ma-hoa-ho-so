@@ -7,10 +7,12 @@ use engine::{Case, EntityType::*, ReferenceRow};
 
 /// Hồ sơ giả: hai người (một Giữ lại), một địa chỉ, một Thực thể Loại Khác có Tên loại.
 fn case() -> Case {
-    let mut case = Case::new(lines_doc(&[&[
+    let mut case = Case::empty();
+    let text = lines_doc(&[&[
         "Bị cáo Nguyễn Văn An, trú tại thôn 1, xã Phúc Hòa; học tại THCS Phú Minh;",
         "Nguyễn Văn An khai; Thẩm phán Lê Văn Công; bị hại Trần Thị Bình đến.",
-    ]]));
+    ]]);
+    case.add_document("ban-an.pdf", text).unwrap();
     add_entity(&mut case, "Nguyễn Văn An", Person);
     add_entity(&mut case, "thôn 1, xã Phúc Hòa", Address);
     let school = add_entity(&mut case, "THCS Phú Minh", Other);
@@ -27,7 +29,7 @@ fn the_table_lists_every_entity_in_the_entity_list_order_and_kept_ones_have_no_l
 
     let table = case.reference_table("ban-an.pdf");
 
-    assert_eq!(table.document, "ban-an.pdf");
+    assert_eq!(table.case_name, "ban-an.pdf");
     let shown: Vec<(Option<&str>, &str)> = table.rows.iter().map(|r| (r.label.as_deref(), r.value.as_str())).collect();
     let listed: Vec<(Option<String>, String)> = case.entities().into_iter().map(|e| (e.label, e.value)).collect();
     let listed: Vec<(Option<&str>, &str)> = listed.iter().map(|(l, v)| (l.as_deref(), v.as_str())).collect();
@@ -42,7 +44,8 @@ fn the_table_lists_every_entity_in_the_entity_list_order_and_kept_ones_have_no_l
             category: None,
             value: "Nguyễn Văn An".into(),
             kept: false,
-            mentions: 2
+            mentions: 2,
+            documents: vec!["ban-an.pdf".into()],
         }
     );
     assert_eq!(row("THCS Phú Minh").label.as_deref(), Some("Trường học #1"));

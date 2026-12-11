@@ -3,7 +3,7 @@
 
 use super::{Case, Entity, EntityId, MentionRef, Origin, Position};
 use crate::suggest::lone_capitalized_words;
-use crate::{EntityType, Error, Mention, Result, SearchOptions, search};
+use crate::{EntityType, Error, Mention, Result, SearchOptions};
 
 /// Một Lần nhắc Che đồng loạt tìm được, chưa gắn vào Thực thể.
 struct Claim {
@@ -46,14 +46,20 @@ impl Case {
         }
         let word = m.text.trim().to_lowercase();
         let lone = !word.contains(char::is_whitespace);
-        let given = |e: &Entity| e.value.split_whitespace().last().map(str::to_lowercase);
+        let given_name_owners = if lone && owner.entity_type == EntityType::Person {
+            let people = self.people_by_given_name();
+            let sharing = people.iter().filter(|(_, g)| *g == word).map(|(id, _)| *id).collect();
+            self.named_in_same_document(sharing, self.position(m))
+        } else {
+            Vec::new()
+        };
         let mut owners: Vec<&Entity> = self
             .entities
             .iter()
             .filter(|e| e.entity_type == owner.entity_type)
             .filter(|e| {
                 e.id == owner.id
-                    || (lone && e.entity_type == EntityType::Person && given(e).as_deref() == Some(word.as_str()))
+                    || given_name_owners.contains(&e.id)
                     || self.value_hits(e).iter().any(|h| h.spans == m.spans)
             })
             .collect();
@@ -65,13 +71,16 @@ impl Case {
     /// dùng vừa tạo thêm một "… Hùng"): Chưa chắc, trừ chỗ người dùng đã quyết định.
     fn flag_shared_given_names(&mut self) {
         let people = self.people_by_given_name();
-        let shared = |word: &str| people.iter().filter(|(_, g)| g == word).count() > 1;
+        let shared = |word: &str, at: Position| {
+            let owners = people.iter().filter(|(_, g)| g == word).map(|(id, _)| *id).collect();
+            self.named_in_same_document(owners, at).len() > 1
+        };
         let mut flagged = Vec::new();
         for e in self.entities.iter().filter(|e| e.entity_type == EntityType::Person) {
             for m in &e.mentions {
                 let word = m.text.trim().to_lowercase();
                 let at = self.position(m);
-                if !word.contains(char::is_whitespace) && shared(&word) && !self.confirmed.contains(&at) {
+                if !word.contains(char::is_whitespace) && shared(&word, at) && !self.confirmed.contains(&at) {
                     flagged.push(at);
                 }
             }
@@ -165,7 +174,7 @@ impl Case {
         // Số (điện thoại, giấy tờ…) phải khớp đúng: sai một chữ số là số khác.
         let numeric = e.value.chars().any(|c| c.is_ascii_digit());
         let opts = SearchOptions { ignore_diacritics: true, ocr_tolerant: !numeric };
-        let hits = search(&self.text, &e.value, opts).into_iter();
+        let hits = self.find_text(&e.value, opts).into_iter();
         // Viết hoa như giá trị: "xã hội" không phải "Xã Hội", "nguyễn văn an" không phải tên.
         hits.filter(|m| capitals(&m.text) == capitals(&e.value)).collect()
     }
@@ -184,13 +193,36 @@ impl Case {
             .collect()
     }
 
-    /// Gán Lần nhắc tên gọi `given` cho người mang tên đó (có ít nhất một người).
+    /// Gán Lần nhắc Tên gọi `given` cho người mang Tên gọi đó (có ít nhất một
+    /// người), ưu tiên người có họ tên trong cùng Tài liệu.
     fn given_name_claim(&self, people: &[(EntityId, String)], given: &str, mention: Mention) -> Claim {
-        let owners: Vec<EntityId> = people.iter().filter(|(_, g)| g == given).map(|(id, _)| *id).collect();
+        let at = self.position(&mention);
+        let sharing = people.iter().filter(|(_, g)| g == given).map(|(id, _)| *id).collect();
+        let owners = self.named_in_same_document(sharing, at);
         match owners[..] {
             [entity] => Claim { entity, mention, needs_review: false },
-            _ => Claim { entity: self.nearest(&owners, self.position(&mention)), mention, needs_review: true },
+            _ => Claim { entity: self.nearest(&owners, at), mention, needs_review: true },
         }
+    }
+
+    /// Trong các Người `owners` cùng mang một Tên gọi, những người được nêu tên
+    /// trong Tài liệu chứa vị trí `at`: có Lần nhắc từ hai chữ (họ tên) ở đó,
+    /// hay chỉ biết Tên gọi (Giá trị gốc một chữ) và có Lần nhắc ở đó. Tài liệu
+    /// đó không nêu tên ai trong số họ thì cả `owners`.
+    fn named_in_same_document(&self, owners: Vec<EntityId>, at: Position) -> Vec<EntityId> {
+        let pages = self.pages_of_document_at(at.0);
+        let named_here = |id: &EntityId| {
+            self.entities.iter().any(|e| {
+                let given_name_only = e.value.split_whitespace().count() < 2;
+                e.id == *id
+                    && e.mentions.iter().any(|m| {
+                        pages.contains(&self.position(m).0)
+                            && (given_name_only || m.text.split_whitespace().count() >= 2)
+                    })
+            })
+        };
+        let here: Vec<EntityId> = owners.iter().copied().filter(named_here).collect();
+        if here.is_empty() { owners } else { here }
     }
 
     /// Trong `candidates`, Thực thể có Lần nhắc gần nhất phía trước `at`; không

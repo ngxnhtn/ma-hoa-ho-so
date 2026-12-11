@@ -1,25 +1,29 @@
-//! Hồ sơ: văn bản OCR của Tài liệu cùng các Thực thể, Lần nhắc và Tên nhãn.
-//!
-//! Ticket 02: một Hồ sơ có đúng một Tài liệu (mặc định của spec).
+//! Hồ sơ: văn bản OCR của các Tài liệu cùng các Thực thể, Lần nhắc và Tên nhãn
+//! dùng chung (xem `documents` về trang của Hồ sơ).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+mod documents;
 pub(crate) mod given_name;
 mod propagate;
 mod review;
 
+pub use documents::{CaseDocument, DocumentId};
+pub(crate) use documents::page_after_removal;
 pub use given_name::PersonRedaction;
 
+use documents::DocumentEntry;
+
 use crate::plan::{LabeledRegion, RedactionPlan, text_layer};
-use crate::reference_table::ReferenceTable;
-use crate::search::{mention_from_spans, similarity_rank};
+use crate::reference_table::{ReferenceRow, ReferenceTable};
+use crate::search::{mention_from_spans, search_parts, similarity_rank};
 use crate::{jurisdiction, organization};
 use crate::{
     DocumentText, Error, GroundTruth, Mention, QueryKind, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
-    fold, label, search,
+    fold, label,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -184,7 +188,7 @@ enum Origin {
     Suggestion,
 }
 
-/// Vị trí trong thứ tự đọc: (trang, chỉ số từ, ký tự).
+/// Vị trí trong thứ tự đọc của Hồ sơ: (trang của Hồ sơ, chỉ số từ, ký tự).
 type Position = (usize, usize, usize);
 
 /// Lần nhắc không xác định được vị trí: xếp cuối.
@@ -197,7 +201,10 @@ pub(crate) const MENTION_PADDING_PT: f32 = 1.0;
 /// Hoàn tác.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Case {
+    /// Trang của mọi Tài liệu, nối theo thứ tự `documents`.
     text: Arc<DocumentText>,
+    documents: Vec<DocumentEntry>,
+    next_document: u64,
     entities: Vec<Entity>,
     next_id: u64,
     /// Vị trí các Lần nhắc Chưa chắc.
@@ -215,9 +222,19 @@ pub struct Case {
 }
 
 impl Case {
+    /// Hồ sơ có đúng một Tài liệu (không tên), đã OCR xong.
     pub fn new(text: DocumentText) -> Self {
+        let text = text.normalized();
+        let pages = text.pages.len();
+        let document = DocumentEntry { id: DocumentId(1), name: String::new(), pages, has_text: true };
+        Self::with_text(text, vec![document])
+    }
+
+    fn with_text(text: DocumentText, documents: Vec<DocumentEntry>) -> Self {
         Self {
-            text: Arc::new(text.normalized()),
+            next_document: documents.iter().map(|d| d.id.0).max().unwrap_or(0) + 1,
+            text: Arc::new(text),
+            documents,
             entities: Vec::new(),
             next_id: 1,
             needs_review: BTreeSet::new(),
@@ -228,7 +245,7 @@ impl Case {
         }
     }
 
-    /// Văn bản OCR của Tài liệu (dạng NFC).
+    /// Văn bản OCR của mọi Tài liệu nối lại, theo trang của Hồ sơ (dạng NFC).
     pub fn text(&self) -> &DocumentText {
         &self.text
     }
@@ -258,43 +275,71 @@ impl Case {
         self.marking_ground_truth = on;
     }
 
-    /// Mở lại Hồ sơ từ Dữ liệu chuẩn để sửa tiếp, ở chế độ đánh dấu Dữ liệu
-    /// chuẩn. Lần nhắc giữ nguyên Vùng che đã lưu; các đoạn ký tự OCR chỉ được
-    /// giữ khi vẫn khớp với văn bản OCR hiện tại. Lần nhắc có Vùng che nằm
-    /// ngoài Tài liệu bị bỏ; Thực thể không còn Lần nhắc nào cũng bị bỏ.
+    /// Mở lại Hồ sơ một Tài liệu từ Dữ liệu chuẩn để sửa tiếp (xem
+    /// [`Case::load_ground_truth`]).
     pub fn from_ground_truth(text: DocumentText, truth: &GroundTruth) -> Self {
         let mut case = Self::new(text);
-        case.marking_ground_truth = true;
-        let pages = case.text.pages.len();
+        case.load_ground_truth(truth).expect("Hồ sơ mới có đúng một Tài liệu");
+        case
+    }
+
+    /// Thay mọi Thực thể của Hồ sơ bằng Dữ liệu chuẩn để sửa tiếp, ở chế độ đánh
+    /// dấu Dữ liệu chuẩn (giữ Tài liệu, Cách che Người). Lần nhắc giữ nguyên Vùng
+    /// che đã lưu; các đoạn ký tự OCR chỉ được giữ khi vẫn khớp với văn bản OCR
+    /// hiện tại. Lần nhắc có Vùng che nằm ngoài Tài liệu bị bỏ; Thực thể không còn
+    /// Lần nhắc nào cũng bị bỏ. Chỉ dùng được với Hồ sơ có đúng một Tài liệu.
+    pub fn load_ground_truth(&mut self, truth: &GroundTruth) -> Result<()> {
+        self.check_one_document()?;
+        self.clear();
+        self.marking_ground_truth = true;
+        let pages = self.text.pages.len();
         for e in &truth.entities {
             let mentions: Vec<Mention> = e
                 .mentions
                 .iter()
                 .filter(|m| !m.regions.is_empty() && m.regions.iter().all(|r| r.page < pages))
                 .map(|m| {
-                    let still_valid = case.validate(m).is_ok()
-                        && mention_from_spans(&case.text, m.spans.clone()).regions == m.regions;
+                    let still_valid = self.validate(m).is_ok()
+                        && mention_from_spans(&self.text, m.spans.clone()).regions == m.regions;
                     if still_valid { m.clone() } else { Mention { spans: Vec::new(), ..m.clone() } }
                 })
                 .collect();
             if !mentions.is_empty() {
-                let entity = case.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
+                let entity = self.insert(e.entity_type, e.value.clone(), mentions, Origin::User);
                 entity.category = e.category.clone();
                 entity.custom_label = e.custom_label.clone();
             }
         }
-        case
+        Ok(())
     }
 
-    /// Dữ liệu chuẩn của Hồ sơ: các Thực thể cần che (trừ Giữ lại) theo thứ tự Tên nhãn.
-    /// Bảng đối chiếu của Hồ sơ, cho Tài liệu tên `document`: mọi Thực thể, theo
-    /// thứ tự danh sách Thực thể.
-    pub fn reference_table(&self, document: &str) -> ReferenceTable {
-        ReferenceTable { document: document.to_string(), rows: self.entities().into_iter().map(Into::into).collect() }
+    /// Dữ liệu chuẩn chỉ dùng được trong Hồ sơ có đúng một Tài liệu.
+    pub(crate) fn check_one_document(&self) -> Result<()> {
+        if self.documents.len() == 1 { Ok(()) } else { Err(Error::GroundTruthNeedsOneDocument) }
     }
 
-    pub fn ground_truth(&self, document: &str) -> GroundTruth {
-        GroundTruth {
+    /// Bảng đối chiếu của Hồ sơ tên `case_name`: mọi Thực thể, theo thứ tự danh
+    /// sách Thực thể, kèm các Tài liệu nhắc tới nó.
+    pub fn reference_table(&self, case_name: &str) -> ReferenceTable {
+        let documents = self.documents();
+        let rows = self
+            .entities()
+            .into_iter()
+            .map(|e| {
+                let mentioned = |d: &&CaseDocument| e.mentions.iter().any(|m| d.pages.contains(&self.position(m).0));
+                let names = documents.iter().filter(mentioned).map(|d| d.name.clone()).collect();
+                ReferenceRow::new(e, names)
+            })
+            .collect();
+        let documents = documents.into_iter().map(|d| d.name).collect();
+        ReferenceTable { case_name: case_name.to_string(), documents, rows }
+    }
+
+    /// Dữ liệu chuẩn của Hồ sơ một Tài liệu, tên `document`: các Thực thể cần che
+    /// (trừ Giữ lại) theo thứ tự Tên nhãn.
+    pub fn ground_truth(&self, document: &str) -> Result<GroundTruth> {
+        self.check_one_document()?;
+        Ok(GroundTruth {
             document: document.to_string(),
             entities: self
                 .entities()
@@ -308,7 +353,7 @@ impl Case {
                     mentions: e.mentions,
                 })
                 .collect(),
-        }
+        })
     }
 
     /// Biến Đề xuất thành Thực thể (bị che theo mặc định). Đề xuất cùng Nhãn che
@@ -344,17 +389,22 @@ impl Case {
         }
     }
 
-    /// Đề xuất của nhận diện bằng luật thuộc các Nhãn che `types` thành Thực thể,
-    /// rồi Che đồng loạt: khi bấm Đề xuất che (Thực thể đã có giữ nguyên). Lọc
-    /// sau khi luật đã chọn Nhãn che cho từng chỗ, nên bỏ một Nhãn che không làm
-    /// chỗ đó thành Nhãn che khác (như "xã X" trong một Địa chỉ thành Khu vực).
-    /// Đang đánh dấu Dữ liệu chuẩn thì báo lỗi, không đổi gì.
-    pub fn suggest_and_propagate(&mut self, types: &[EntityType]) -> Result<()> {
+    /// Đề xuất của nhận diện bằng luật trên Tài liệu `doc`, thuộc các Nhãn che
+    /// `types`, thành Thực thể, rồi Che đồng loạt trên cả Hồ sơ: khi bấm Đề xuất
+    /// che (Thực thể đã có giữ nguyên). Lọc sau khi luật đã chọn Nhãn che cho
+    /// từng chỗ, nên bỏ một Nhãn che không làm chỗ đó thành Nhãn che khác (như
+    /// "xã X" trong một Địa chỉ thành Khu vực). Đang đánh dấu Dữ liệu chuẩn, hay
+    /// Tài liệu chưa có văn bản OCR, thì báo lỗi, không đổi gì.
+    pub fn suggest_and_propagate(&mut self, doc: DocumentId, types: &[EntityType]) -> Result<()> {
         if self.marking_ground_truth {
             return Err(Error::MarkingGroundTruth);
         }
-        let mut suggestions = crate::suggest(&self.text);
+        let first_page = self.document_pages(doc)?.start;
+        let mut suggestions = crate::suggest(&self.document_text(doc)?);
         suggestions.retain(|s| types.contains(&s.entity_type));
+        for s in &mut suggestions {
+            s.mention.map_pages(|p| p + first_page);
+        }
         self.apply_suggestions(suggestions);
         self.propagate();
         Ok(())
@@ -401,6 +451,11 @@ impl Case {
         Ok(())
     }
 
+    /// Mọi chỗ khớp `query` trong các Tài liệu, không vắt qua hai Tài liệu.
+    fn find_text(&self, query: &str, opts: SearchOptions) -> Vec<Mention> {
+        search_parts(&self.text, query, opts, &self.document_starts())
+    }
+
     fn index_of(&self, id: EntityId) -> Result<usize> {
         self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))
     }
@@ -433,8 +488,9 @@ impl Case {
         found
     }
 
+    /// Tìm trên mọi Tài liệu của Hồ sơ; một kết quả không vắt qua hai Tài liệu.
     pub fn search(&self, query: &str, opts: SearchOptions) -> Vec<SearchResult> {
-        search(&self.text, query, opts)
+        self.find_text(query, opts)
             .into_iter()
             .map(|mention| {
                 let taken_by = self
@@ -627,6 +683,32 @@ impl Case {
         self.redaction_plan_with(manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }).collect())
     }
 
+    /// Kế hoạch xuất Bản đã che của riêng Tài liệu `doc`, với Tên nhãn của cả Hồ
+    /// sơ: chỉ các Vùng che trên trang của nó, trang đánh số từ 0 như trong file
+    /// của nó. `manual`: Vùng che vẽ tay, theo trang của Hồ sơ. Tài liệu chưa có
+    /// văn bản OCR thì không có lớp chữ.
+    pub fn redaction_plan_for(&self, doc: DocumentId, manual: &[RedactionRegion]) -> Result<RedactionPlan> {
+        let manual = manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }).collect();
+        self.document_plan(doc, manual)
+    }
+
+    /// Như [`Case::redaction_plan_for`], với Vùng che vẽ tay có thể mang Tên nhãn.
+    pub(crate) fn document_plan(&self, doc: DocumentId, manual: Vec<LabeledRegion>) -> Result<RedactionPlan> {
+        let pages = self.document_pages(doc)?;
+        let whole = self.redaction_plan_with(manual);
+        let regions = whole
+            .regions
+            .into_iter()
+            .filter(|r| pages.contains(&r.region.page))
+            .map(|mut r| {
+                r.region.page -= pages.start;
+                r
+            })
+            .collect();
+        let text = whole.text.filter(|_| self.has_text(doc)).map(|t| DocumentText { pages: t.pages[pages].to_vec() });
+        Ok(RedactionPlan { regions, text })
+    }
+
     /// Như [`Case::redaction_plan`], nhưng Vùng che vẽ tay có thể mang Tên nhãn
     /// (Con dấu, chữ ký): Vùng che đó được nới cho vừa chữ, và lớp chữ đọc ra Tên
     /// nhãn ở chỗ đó.
@@ -723,6 +805,11 @@ impl Case {
         }
         self.insert(entity_type, value, Vec::new(), origin);
         (self.entities.len() - 1, false)
+    }
+
+    /// Vị trí các Lần nhắc Chưa chắc trên các trang `pages` của Hồ sơ.
+    pub(crate) fn uncertain_places(&self, pages: &std::ops::Range<usize>) -> Vec<Position> {
+        self.needs_review.iter().filter(|p| pages.contains(&p.0)).copied().collect()
     }
 
     fn first_appearance(&self, e: &Entity) -> Position {

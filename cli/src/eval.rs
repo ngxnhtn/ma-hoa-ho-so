@@ -46,7 +46,8 @@ pub fn run(engine: &Engine, ocr: &ChosenOcr, paths: &[PathBuf], show_misses: boo
 /// Thực thể là một Đề xuất để chấm.
 fn suggested_and_propagated(text: DocumentText) -> Vec<Suggestion> {
     let mut case = Case::new(text);
-    case.suggest_and_propagate(&engine::EntityType::ALL).expect("Hồ sơ mới không ở chế độ đánh dấu Dữ liệu chuẩn");
+    let doc = case.documents()[0].id;
+    case.suggest_and_propagate(doc, &engine::EntityType::ALL).expect("Hồ sơ mới không ở chế độ đánh dấu Dữ liệu chuẩn");
     case.entities()
         .into_iter()
         .flat_map(|e| {

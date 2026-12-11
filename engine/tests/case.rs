@@ -244,7 +244,7 @@ fn after_clearing_suggesting_again_redacts_everything_a_new_case_would() {
     let suggested = || {
         let mut case = Case::new(doc(COURT));
         case.set_person_redaction(engine::PersonRedaction::GivenName);
-        case.suggest_and_propagate(&[EntityType::Person]).unwrap();
+        common::suggest_in_the_document(&mut case, &[EntityType::Person]).unwrap();
         case
     };
     let fresh = suggested();
@@ -264,7 +264,7 @@ fn after_clearing_suggesting_again_redacts_everything_a_new_case_would() {
 
     assert!(case.entities().is_empty(), "kể cả Thực thể Giữ lại, có Tên nhãn tuỳ chỉnh");
     assert_eq!(case.person_redaction(), engine::PersonRedaction::GivenName, "Cách che Người giữ nguyên");
-    case.suggest_and_propagate(&[EntityType::Person]).unwrap();
+    common::suggest_in_the_document(&mut case, &[EntityType::Person]).unwrap();
     assert_eq!(shown(&case), shown(&fresh), "che lại cả chỗ đã xoá, Chưa chắc như mới, Tên nhãn đánh lại từ đầu");
 }
 

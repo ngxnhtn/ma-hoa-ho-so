@@ -1,11 +1,11 @@
-//! Duyệt một Tài liệu: Vùng che vẽ tay, Hoàn tác (Undo) và Làm lại (Redo)
-//! các thao tác Duyệt.
+//! Duyệt một Hồ sơ: Vùng che vẽ tay, Hoàn tác (Undo) và Làm lại (Redo) các
+//! thao tác Duyệt.
 
 mod common;
 
 use common::{EXACT, add_entity, lines_doc, region};
 use engine::EntityType::*;
-use engine::{Case, EntityId, GroundTruth, ManualRegion, MentionRef, Review, ReviewState, Target};
+use engine::{Case, DocumentId, EntityId, GroundTruth, ManualRegion, MentionRef, Review, ReviewState, Target};
 
 const TEXT: &[&str] = &[
     "Thẩm phán: Ông Nguyễn Văn An; Thư ký: Bà Lê Thị Hoa;",
@@ -15,9 +15,15 @@ const TEXT: &[&str] = &[
 
 /// Hồ sơ vừa OCR xong, chưa có Thực thể nào.
 fn opened() -> Review {
-    let mut review = Review::default();
-    review.start_case(Case::new(lines_doc(&[TEXT])));
-    review
+    Review::new(Case::new(lines_doc(&[TEXT])))
+}
+
+/// Hồ sơ một Tài liệu (một trang) đang chờ OCR.
+fn awaiting_ocr() -> (Review, DocumentId) {
+    let mut review = Review::new(Case::empty());
+    let page = engine::PageInfo { width_pt: 600.0, height_pt: 800.0, native_dpi: 300.0 };
+    let doc = review.add_document_awaiting_ocr("ban-an.pdf", &[page]).unwrap();
+    (review, doc)
 }
 
 /// Vùng che vẽ tay trên trang đầu, ở chỗ trống dưới các dòng chữ.
@@ -41,7 +47,7 @@ fn draw(review: &mut Review, id: &str, x: f32) {
 }
 
 fn case(review: &Review) -> &Case {
-    review.state().case().expect("OCR đã xong")
+    review.state().case()
 }
 
 fn id_of(review: &Review, value: &str) -> EntityId {
@@ -60,9 +66,9 @@ fn act(review: &mut Review, what: &str, action: impl FnOnce(&mut ReviewState) ->
     let after = review.state().clone();
     assert_ne!(after, before, "{what}: thao tác phải đổi gì đó");
 
-    assert!(review.undo(), "{what}: Hoàn tác được");
+    assert!(review.undo().is_some(), "{what}: Hoàn tác được");
     assert_eq!(review.state(), &before, "{what}: Hoàn tác trả về đúng như trước");
-    assert!(review.redo(), "{what}: Làm lại được");
+    assert!(review.redo().is_some(), "{what}: Làm lại được");
     assert_eq!(review.state(), &after, "{what}: Làm lại trả về đúng như sau");
 }
 
@@ -72,18 +78,18 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
     let start = review.state().clone();
 
     act(&mut review, "thêm Thực thể", |s| {
-        add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person);
-        add_entity(s.case_mut()?, "Trần Mạnh Hùng", Person);
+        add_entity(s.case_mut(), "Nguyễn Văn Hùng", Person);
+        add_entity(s.case_mut(), "Trần Mạnh Hùng", Person);
         Ok(())
     });
     let nguyen = id_of(&review, "Nguyễn Văn Hùng");
     act(&mut review, "thêm Lần nhắc vào Thực thể có sẵn", |s| {
-        let case = s.case_mut()?;
+        let case = s.case_mut();
         let lone = case.search("Hùng", EXACT).into_iter().find(|r| r.taken_by.is_none()).expect("chữ Hùng đứng một mình");
         case.add_mentions(Target::Existing(nguyen), vec![lone.mention]).map(drop)
     });
     act(&mut review, "Đề xuất", |s| {
-        s.case_mut()?.suggest_and_propagate(&[Person])
+        common::suggest_in_the_document(s.case_mut(), &[Person])
     });
     let flagged = case(&review)
         .entities()
@@ -96,20 +102,20 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
         .iter()
         .find(|id| **id != flagged.entity)
         .expect("chữ Hùng có thể là người kia");
-    act(&mut review, "chuyển Lần nhắc Chưa chắc sang người kia", |s| s.case_mut()?.move_mention(flagged, other));
+    act(&mut review, "chuyển Lần nhắc Chưa chắc sang người kia", |s| s.case_mut().move_mention(flagged, other));
 
     let tran = id_of(&review, "Trần Mạnh Hùng");
-    act(&mut review, "gộp", |s| s.case_mut()?.merge(tran, nguyen));
-    act(&mut review, "tách", |s| s.case_mut()?.split(nguyen, &[1]).map(drop));
+    act(&mut review, "gộp", |s| s.case_mut().merge(tran, nguyen));
+    act(&mut review, "tách", |s| s.case_mut().split(nguyen, &[1]).map(drop));
     act(&mut review, "sửa Loại, Tên loại, Nhãn tuỳ chỉnh", |s| {
-        s.case_mut()?.edit_entity(nguyen, Other, Some("Bị cáo"), Some("Bị cáo A"))
+        s.case_mut().edit_entity(nguyen, Other, Some("Bị cáo"), Some("Bị cáo A"))
     });
     let an = id_of(&review, "Nguyễn Văn An");
-    act(&mut review, "Giữ lại", |s| s.case_mut()?.set_kept(an, true));
-    act(&mut review, "xoá Lần nhắc", |s| s.case_mut()?.remove_mention(MentionRef { entity: nguyen, index: 0 }));
+    act(&mut review, "Giữ lại", |s| s.case_mut().set_kept(an, true));
+    act(&mut review, "xoá Lần nhắc", |s| s.case_mut().remove_mention(MentionRef { entity: nguyen, index: 0 }));
     let hoa = id_of(&review, "Lê Thị Hoa");
     act(&mut review, "xoá Thực thể", |s| {
-        s.case_mut()?.remove_entity(hoa);
+        s.case_mut().remove_entity(hoa);
         Ok(())
     });
 
@@ -128,7 +134,7 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
     });
     act(&mut review, "gắn Vùng che vào Thực thể", |s| {
         let region = s.take_manual_region("a")?;
-        s.case_mut()?.add_region(Target::New { entity_type: Person, value: "Hùng".into() }, region).map(drop)
+        s.case_mut().add_region(Target::New { entity_type: Person, value: "Hùng".into() }, region).map(drop)
     });
     // Nhãn tự động của các Người (không kể Nhãn tuỳ chỉnh).
     let people = |r: &Review| -> Vec<String> {
@@ -137,18 +143,16 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
     };
     assert!(!people(&review).is_empty() && people(&review).iter().all(|l| l.starts_with("Người #")), "{:?}", people(&review));
     act(&mut review, "đổi cách che Người", |s| {
-        s.case_mut()?.set_person_redaction(engine::PersonRedaction::GivenName);
+        s.case_mut().set_person_redaction(engine::PersonRedaction::GivenName);
         Ok(())
     });
     assert!(people(&review).iter().all(|l| !l.starts_with("Người")), "Che Tên gọi: Nhãn chữ cái {:?}", people(&review));
     act(&mut review, "mở dữ liệu chuẩn", |s| {
-        let case = s.case_mut()?;
-        *case = Case::from_ground_truth(case.text().clone(), &GroundTruth { document: "x".into(), entities: vec![] });
-        Ok(())
+        s.case_mut().load_ground_truth(&GroundTruth { document: "x".into(), entities: vec![] })
     });
 
     let mut steps = 0;
-    while review.undo() {
+    while review.undo().is_some() {
         steps += 1;
     }
     assert_eq!(steps, 16, "mỗi thao tác là đúng một bước");
@@ -163,61 +167,63 @@ fn a_new_action_after_undo_drops_what_could_be_redone() {
 
     draw(&mut review, "b", 200.0);
 
-    assert!(!review.redo(), "không còn gì để Làm lại");
+    assert!(review.redo().is_none(), "không còn gì để Làm lại");
     assert_eq!(review.state().manual_regions(), [drawn("b", 200.0)]);
 }
 
 #[test]
 fn a_failed_action_leaves_no_trace_and_is_not_a_step() {
     let mut review = opened();
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn An", Person))).unwrap();
     let an = id_of(&review, "Nguyễn Văn An");
-    review.change(|s| s.case_mut()?.set_custom_label(an, Some("Thẩm phán"))).unwrap();
+    review.change(|s| s.case_mut().set_custom_label(an, Some("Thẩm phán"))).unwrap();
     let before = review.state().clone();
 
     let failed = review.change(|s| {
         s.add_manual_region(drawn("a", 50.0));
-        add_entity(s.case_mut()?, "Lê Thị Hoa", Person);
-        let hoa = id_of_in(s.case().unwrap(), "Lê Thị Hoa");
-        s.case_mut()?.set_custom_label(hoa, Some("Thẩm phán"))
+        add_entity(s.case_mut(), "Lê Thị Hoa", Person);
+        let hoa = id_of_in(s.case(), "Lê Thị Hoa");
+        s.case_mut().set_custom_label(hoa, Some("Thẩm phán"))
     });
 
     assert!(failed.is_err(), "Nhãn tuỳ chỉnh trùng thì báo lỗi");
     assert_eq!(review.state(), &before, "phần đã làm trước khi lỗi cũng bị bỏ");
-    assert!(review.undo());
+    assert!(review.undo().is_some());
     assert_eq!(case(&review).entities()[0].custom_label, None, "bước Hoàn tác gần nhất là bước đặt Nhãn, không phải bước lỗi");
 }
 
 #[test]
 fn an_action_that_changes_nothing_is_not_a_step() {
     let mut review = opened();
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn An", Person))).unwrap();
     let an = id_of(&review, "Nguyễn Văn An");
 
-    review.change(|s| s.case_mut()?.set_kept(an, false)).unwrap();
+    review.change(|s| s.case_mut().set_kept(an, false)).unwrap();
     review.change(|s| {
         s.update_manual_region(drawn("không có", 50.0));
         Ok(())
     })
     .unwrap();
 
-    assert!(review.undo());
-    assert!(!review.undo(), "chỉ có một bước: thêm Thực thể");
+    assert!(review.undo().is_some());
+    assert!(review.undo().is_none(), "chỉ có một bước: thêm Thực thể");
 }
 
 #[test]
 fn regions_drawn_while_ocr_runs_can_be_undone_once_it_has_finished() {
-    let mut review = Review::default();
+    let (mut review, doc) = awaiting_ocr();
     draw(&mut review, "a", 50.0);
-    review.start_case(Case::new(lines_doc(&[TEXT])));
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    review.set_document_text(doc, lines_doc(&[TEXT])).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn An", Person))).unwrap();
 
-    assert!(review.undo());
-    assert!(review.undo(), "Hoàn tác được cả Vùng che vẽ trước khi OCR xong");
+    assert!(review.undo().is_some());
+    assert!(review.undo().is_some(), "Hoàn tác được cả Vùng che vẽ trước khi OCR xong");
 
     assert_eq!(review.state().manual_regions(), []);
-    assert!(case(&review).entities().is_empty(), "Hồ sơ vẫn còn, chỉ bỏ các bước đã làm");
-    assert!(review.redo() && review.redo());
+    let case_after = case(&review);
+    let kept_ocr = case_after.entities().is_empty() && case_after.has_text(doc);
+    assert!(kept_ocr, "vẫn còn văn bản OCR, chỉ bỏ các bước đã làm");
+    assert!(review.redo().is_some() && review.redo().is_some());
     assert_eq!(review.state().manual_regions(), [drawn("a", 50.0)]);
     assert_eq!(case(&review).entities().len(), 1);
 }
@@ -230,7 +236,7 @@ fn only_the_latest_200_steps_are_kept() {
     }
 
     let mut steps = 0;
-    while review.undo() {
+    while review.undo().is_some() {
         steps += 1;
     }
 
@@ -240,13 +246,15 @@ fn only_the_latest_200_steps_are_kept() {
 
 #[test]
 fn the_redacted_output_covers_hand_drawn_regions_before_and_after_ocr() {
-    let mut review = Review::default();
+    let (mut review, doc) = awaiting_ocr();
     draw(&mut review, "a", 50.0);
-    let covered = |review: &Review| review.state().redaction_plan().regions.into_iter().map(|r| r.region).collect::<Vec<_>>();
+    let plan = |review: &Review| review.state().redaction_plan_for(doc).unwrap();
+    let covered = |review: &Review| plan(review).regions.into_iter().map(|r| r.region).collect::<Vec<_>>();
     assert_eq!(covered(&review), [drawn("a", 50.0).region], "OCR chưa xong (hay thất bại): chỉ có Vùng che vẽ tay");
+    assert_eq!(plan(&review).text, None, "chưa có lớp chữ");
 
-    review.start_case(Case::new(lines_doc(&[TEXT])));
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    review.set_document_text(doc, lines_doc(&[TEXT])).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn An", Person))).unwrap();
     draw(&mut review, "b", 200.0);
 
     let regions = covered(&review);
@@ -294,10 +302,10 @@ fn the_text_layer_reads_con_dau_chu_ky_even_where_ocr_found_no_words() {
 
 #[test]
 fn con_dau_chu_ky_is_printed_even_before_ocr_finishes() {
-    let mut review = Review::default();
+    let (mut review, doc) = awaiting_ocr();
     review.change(|s| Ok(s.add_manual_region(seal(drawn("a", 50.0))))).unwrap();
 
-    let plan = review.state().redaction_plan();
+    let plan = review.state().redaction_plan_for(doc).unwrap();
     assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
 }
 
@@ -350,7 +358,7 @@ fn a_suggested_seal_the_user_deleted_is_not_placed_again() {
 fn a_small_mention_box_inside_a_seal_does_not_stop_the_seal_being_covered() {
     let mut review = opened();
     // OCR đọc được chữ trong con dấu và chữ đó đã là một Lần nhắc ("Nguyễn Văn An", dòng 1).
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn An", Person))).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn An", Person))).unwrap();
     let over_line_one = region(0, (40.0, 60.0, 260.0, 120.0));
 
     review.change(|s| Ok(s.suggest_seals(vec![over_line_one]))).unwrap();
@@ -384,7 +392,7 @@ fn marking_ground_truth_can_be_switched_on_only_while_the_case_has_no_entities()
     review.set_marking_ground_truth(false).unwrap();
     review
         .change(|s| {
-            add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person);
+            add_entity(s.case_mut(), "Nguyễn Văn Hùng", Person);
             Ok(())
         })
         .unwrap();
@@ -400,25 +408,26 @@ fn switching_marking_ground_truth_is_not_a_step_and_survives_undo_and_redo() {
 
     review.set_marking_ground_truth(true).unwrap();
     assert!(!review.can_redo(), "Làm lại vẫn như trước");
-    assert!(review.undo(), "bước Hoàn tác là bước vẽ tay");
+    assert!(review.undo().is_some(), "bước Hoàn tác là bước vẽ tay");
 
     assert!(review.state().manual_regions().is_empty() && marking(&review), "Hoàn tác không tắt chế độ");
-    assert!(review.redo());
+    assert!(review.redo().is_some());
     assert!(marking(&review), "Làm lại không tắt chế độ");
     review.set_marking_ground_truth(false).unwrap();
-    assert!(review.undo());
+    assert!(review.undo().is_some());
     assert!(!marking(&review), "Hoàn tác không bật lại chế độ");
 }
 
 #[test]
 fn seals_can_be_suggested_when_ocr_failed() {
-    let mut review = Review::default();
+    let (mut review, doc) = awaiting_ocr();
 
     review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
 
     assert_eq!(seals(&review), [seal_at(300.0)]);
-    assert_eq!(review.state().redaction_plan().regions.len(), 1, "Bản đã che che con dấu dù không có chữ OCR");
-    assert!(review.undo(), "Hoàn tác được");
+    let plan = review.state().redaction_plan_for(doc).unwrap();
+    assert_eq!(plan.regions.len(), 1, "Bản đã che che con dấu dù không có chữ OCR");
+    assert!(review.undo().is_some(), "Hoàn tác được");
 }
 
 #[test]
@@ -427,15 +436,15 @@ fn undoing_back_to_entities_made_before_marking_ground_truth_leaves_the_mode() {
     // quay lại dưới chế độ đánh dấu Dữ liệu chuẩn.
     let mut review = opened();
     let hung = review
-        .change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person)))
+        .change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn Hùng", Person)))
         .unwrap();
-    review.change(|s| Ok(s.case_mut()?.remove_entity(hung))).unwrap();
+    review.change(|s| Ok(s.case_mut().remove_entity(hung))).unwrap();
     review.set_marking_ground_truth(true).unwrap();
 
-    assert!(review.undo());
+    assert!(review.undo().is_some());
 
     assert!(!case(&review).entities().is_empty() && !marking(&review), "Thực thể có từ trước: chế độ tắt");
-    assert!(review.redo());
+    assert!(review.redo().is_some());
     assert!(marking(&review), "Làm lại về Hồ sơ trống: chế độ vẫn bật");
 }
 
@@ -446,7 +455,7 @@ fn a_new_entity_is_not_propagated_once_marking_ground_truth_is_switched_on() {
 
     review
         .change(|s| {
-            let case = s.case_mut()?;
+            let case = s.case_mut();
             let first = case.search("Hùng", EXACT).into_iter().next().expect("có trong văn bản").mention;
             case.add_mentions(Target::New { entity_type: Person, value: "Hùng".into() }, vec![first])?;
             case.propagate_after_new_entity();
@@ -461,11 +470,11 @@ fn a_new_entity_is_not_propagated_once_marking_ground_truth_is_switched_on() {
 #[test]
 fn clearing_removes_everything_redacted_in_one_step_that_undo_brings_back() {
     let mut review = opened();
-    review.change(|s| s.case_mut()?.suggest_and_propagate(&[Person])).unwrap();
+    review.change(|s| common::suggest_in_the_document(s.case_mut(), &[Person])).unwrap();
     let an = id_of(&review, "Nguyễn Văn An");
-    review.change(|s| s.case_mut()?.set_kept(an, true)).unwrap();
+    review.change(|s| s.case_mut().set_kept(an, true)).unwrap();
     let hoa = id_of(&review, "Lê Thị Hoa");
-    review.change(|s| Ok(s.case_mut()?.remove_entity(hoa))).unwrap();
+    review.change(|s| Ok(s.case_mut().remove_entity(hoa))).unwrap();
     draw(&mut review, "a", 50.0);
     review.change(|s| Ok(s.suggest_seals(vec![seal_at(300.0)]))).unwrap();
 
@@ -496,8 +505,8 @@ fn after_clearing_a_deleted_seal_is_suggested_again() {
 fn clearing_is_possible_while_only_removed_places_are_remembered() {
     let mut review = opened();
     assert!(!review.state().can_clear(), "Hồ sơ vừa mở: không có gì để xoá");
-    let hung = review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person))).unwrap();
-    review.change(|s| Ok(s.case_mut()?.remove_entity(hung))).unwrap();
+    let hung = review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn Hùng", Person))).unwrap();
+    review.change(|s| Ok(s.case_mut().remove_entity(hung))).unwrap();
     assert!(case(&review).entities().is_empty() && review.state().manual_regions().is_empty());
 
     assert!(review.state().can_clear(), "còn nhớ chỗ đã xoá");
@@ -507,21 +516,21 @@ fn clearing_is_possible_while_only_removed_places_are_remembered() {
 
 #[test]
 fn clearing_before_ocr_finishes_removes_hand_drawn_regions() {
-    let mut review = Review::default();
+    let (mut review, _) = awaiting_ocr();
     draw(&mut review, "a", 50.0);
     assert!(review.state().can_clear());
 
     review.change(|s| Ok(s.clear())).unwrap();
 
     assert_eq!(review.state().manual_regions(), []);
-    assert!(review.undo(), "Hoàn tác được");
+    assert!(review.undo().is_some(), "Hoàn tác được");
     assert_eq!(review.state().manual_regions(), [drawn("a", 50.0)]);
 }
 
 #[test]
 fn marking_ground_truth_can_be_switched_on_after_clearing() {
     let mut review = opened();
-    review.change(|s| Ok(add_entity(s.case_mut()?, "Nguyễn Văn Hùng", Person))).unwrap();
+    review.change(|s| Ok(add_entity(s.case_mut(), "Nguyễn Văn Hùng", Person))).unwrap();
 
     review.change(|s| Ok(s.clear())).unwrap();
 

@@ -100,7 +100,7 @@ fn a_case_saved_as_ground_truth_reopens_with_the_same_entities() {
     case.add_mentions(Target::Existing(id), short.collect()).unwrap();
     case.add_region(Target::New { entity_type: EntityType::Address, value: "Hà Nội".into() }, lia).unwrap();
 
-    let saved = serde_json::to_string(&case.ground_truth("ban-an.pdf")).unwrap();
+    let saved = serde_json::to_string(&case.ground_truth("ban-an.pdf").unwrap()).unwrap();
     let truth: GroundTruth = serde_json::from_str(&saved).unwrap();
     let reopened = Case::from_ground_truth(d, &truth);
 
@@ -116,7 +116,7 @@ fn ground_truth_whose_ocr_words_no_longer_match_keeps_its_regions() {
     let d = doc(&["bị cáo Thành khai"]);
     let mut case = Case::new(d);
     add_entity(&mut case, "Thành", EntityType::Person);
-    let mut truth = case.ground_truth("x.pdf");
+    let mut truth = case.ground_truth("x.pdf").unwrap();
     truth.entities[0].mentions[0].spans[0].word = 99; // OCR đã đổi
 
     let reopened = Case::from_ground_truth(doc(&["bị cáo Thành khai"]), &truth);
@@ -156,7 +156,7 @@ fn reopening_ground_truth_drops_mentions_on_missing_pages_and_empty_entities() {
     let d = doc(&["bị cáo Thành khai"]);
     let mut case = Case::new(d.clone());
     add_entity(&mut case, "Thành", EntityType::Person);
-    let mut truth = case.ground_truth("x.pdf");
+    let mut truth = case.ground_truth("x.pdf").unwrap();
     let mut stray = truth.entities[0].mentions[0].clone();
     stray.spans.clear();
     stray.regions[0].page = 7;
@@ -177,7 +177,7 @@ fn ground_truth_values_to_check_include_every_mention_text() {
     let short = case.search("Thanh", EXACT).into_iter().filter(|r| r.taken_by.is_none()).map(|r| r.mention);
     case.add_mentions(Target::Existing(id), short.collect()).unwrap();
 
-    let values = case.ground_truth("x.pdf").values();
+    let values = case.ground_truth("x.pdf").unwrap().values();
 
     assert_eq!(values, ["Khuất Văn Thanh", "Thanh"]);
 }
@@ -191,7 +191,7 @@ fn hand_drawn_truth_is_clipped_to_the_ocr_words_under_it_for_scoring() {
     let mut case = Case::new(d.clone());
     case.add_region(Target::New { entity_type: EntityType::Address, value: "Hà Nội".into() }, drawn).unwrap();
 
-    let clipped = case.ground_truth("x.pdf").clipped_to_words(&d);
+    let clipped = case.ground_truth("x.pdf").unwrap().clipped_to_words(&d);
 
     assert_eq!(clipped.entities[0].mentions[0].regions, [lia]);
 }

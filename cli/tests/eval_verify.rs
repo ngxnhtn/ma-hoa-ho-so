@@ -75,7 +75,7 @@ fn verify_exits_with_an_error_when_a_value_is_still_visible() {
     assert!(clean.status.success(), "{}", stdout(&clean));
 
     let truth = dir.join("x.truth.json");
-    std::fs::write(&truth, serde_json::to_vec(&case.ground_truth("x.pdf")).unwrap()).unwrap();
+    std::fs::write(&truth, serde_json::to_vec(&case.ground_truth("x.pdf").unwrap()).unwrap()).unwrap();
     let from_truth = hoso(&[Path::new("verify"), &partial, Path::new("--values"), &truth]);
     assert_eq!(from_truth.status.code(), Some(1), "đọc giá trị từ dữ liệu chuẩn");
     std::fs::remove_dir_all(&dir).ok();

@@ -349,6 +349,12 @@ pub fn add_entity(case: &mut engine::Case, query: &str, entity_type: engine::Ent
     case.add_mentions(engine::Target::New { entity_type, value: query.into() }, hits).unwrap()
 }
 
+/// Đề xuất che các Nhãn che `types` trên Tài liệu duy nhất của Hồ sơ.
+pub fn suggest_in_the_document(case: &mut engine::Case, types: &[engine::EntityType]) -> engine::Result<()> {
+    let doc = case.documents()[0].id;
+    case.suggest_and_propagate(doc, types)
+}
+
 /// Nạp PDF (Tài liệu hoặc Bản đã che) để dựng trang, OCR, xuất.
 pub fn load(engine: &Engine, pdf: &[u8]) -> engine::Document {
     engine.load(pdf.to_vec()).expect("PDF đọc được")

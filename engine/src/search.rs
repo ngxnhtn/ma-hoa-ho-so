@@ -52,6 +52,17 @@ impl Mention {
         })
     }
 
+    /// Đánh số lại trang của mọi đoạn ký tự và Vùng che (khi đổi giữa trang của
+    /// một Tài liệu và trang của Hồ sơ).
+    pub(crate) fn map_pages(&mut self, page: impl Fn(usize) -> usize) {
+        for s in &mut self.spans {
+            s.page = page(s.page);
+        }
+        for r in &mut self.regions {
+            r.page = page(r.page);
+        }
+    }
+
     /// Trang của Vùng che đầu tiên.
     pub fn first_page(&self) -> usize {
         self.regions.first().map_or(0, |r| r.page)
@@ -128,18 +139,26 @@ pub struct MentionContext {
 /// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc. Chữ của
 /// Tài liệu phải ở dạng NFC (xem [`DocumentText::normalized`]).
 pub fn search(doc: &DocumentText, query: &str, opts: SearchOptions) -> Vec<Mention> {
+    search_parts(doc, query, opts, &[])
+}
+
+/// Như [`search`], trên văn bản nối từ nhiều phần (các Tài liệu của Hồ sơ):
+/// `starts` là trang đầu của mỗi phần sau phần đầu, và một kết quả không vắt qua
+/// chỗ nối.
+pub(crate) fn search_parts(doc: &DocumentText, query: &str, opts: SearchOptions, starts: &[usize]) -> Vec<Mention> {
     let needle = words(query, opts);
     if needle.is_empty() {
         return Vec::new();
     }
     let hay = doc_tokens(doc, opts);
     let budget = phrase_budget(&needle, opts);
+    let crosses = |w: &[Token]| starts.iter().any(|&s| w[0].page < s && s <= w[w.len() - 1].page);
 
     let mut hits = Vec::new();
     let mut i = 0;
     while i + needle.len() <= hay.len() {
         let window = &hay[i..i + needle.len()];
-        if matches(window, &needle, budget) {
+        if !crosses(window) && matches(window, &needle, budget) {
             hits.push(mention(doc, window));
             i += needle.len();
         } else {

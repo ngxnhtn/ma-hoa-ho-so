@@ -108,7 +108,7 @@ fn the_same_place_after_any_agency_is_one_khu_vuc_even_when_marked_by_hand() {
         "Tòa án nhân dân huyện Gia Lâm xét xử; Công an huyện Gia Lâm khởi tố;",
         "Ủy ban nhân dân huyện Gia Lâm xác nhận; Chi cục Thuế huyện Gia Lâm thu thuế.",
     ]]));
-    case.suggest_and_propagate(&[EntityType::Jurisdiction]).unwrap();
+    common::suggest_in_the_document(&mut case, &[EntityType::Jurisdiction]).unwrap();
 
     // Chi cục Thuế không tự nhận diện: người dùng bôi đen địa danh, chọn Khu vực.
     let id = common::add_entity(&mut case, "huyện Gia Lâm", EntityType::Jurisdiction);
@@ -124,7 +124,7 @@ fn suggesting_after_marking_a_place_by_hand_joins_the_same_khu_vuc() {
     let first: Vec<_> = case.search("huyện Gia Lâm", common::EXACT).into_iter().map(|r| r.mention).take(1).collect();
     case.add_mentions(Target::New { entity_type: EntityType::Jurisdiction, value: "huyện Gia Lâm".into() }, first).unwrap();
 
-    case.suggest_and_propagate(&[EntityType::Jurisdiction]).unwrap();
+    common::suggest_in_the_document(&mut case, &[EntityType::Jurisdiction]).unwrap();
 
     let places = khu_vuc(&case);
     assert_eq!(places.len(), 1, "{places:?}");
@@ -134,7 +134,7 @@ fn suggesting_after_marking_a_place_by_hand_joins_the_same_khu_vuc() {
 #[test]
 fn marking_by_hand_a_place_whose_khu_vuc_is_kept_redacts_that_place_again() {
     let mut case = Case::new(lines_doc(&[&["Công an huyện Gia Lâm khởi tố; Chi cục Thuế huyện Gia Lâm thu thuế."]]));
-    case.suggest_and_propagate(&[EntityType::Jurisdiction]).unwrap();
+    common::suggest_in_the_document(&mut case, &[EntityType::Jurisdiction]).unwrap();
     case.set_kept(khu_vuc(&case)[0].id, true).unwrap();
 
     common::add_entity(&mut case, "huyện Gia Lâm", EntityType::Jurisdiction);

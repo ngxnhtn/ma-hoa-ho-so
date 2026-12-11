@@ -1,10 +1,13 @@
-//! Duyệt một Tài liệu: Hồ sơ, các Vùng che không gắn Thực thể (vẽ tay, hay đặt
-//! lên con dấu khi Đề xuất), và lịch sử để Hoàn tác (Undo), Làm lại (Redo) từng
-//! thao tác.
+//! Duyệt một Hồ sơ: Hồ sơ, các Vùng che không gắn Thực thể (vẽ tay, hay đặt lên
+//! con dấu khi Đề xuất), và một lịch sử chung cho mọi Tài liệu để Hoàn tác (Undo),
+//! Làm lại (Redo) từng thao tác.
+
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Case, Error, LabeledRegion, RedactionPlan, RedactionRegion, Result};
+use crate::case::page_after_removal;
+use crate::{Case, DocumentId, DocumentText, Error, LabeledRegion, PageInfo, RedactionPlan, RedactionRegion, Result};
 
 /// Vùng che không gắn Thực thể nào: người dùng vẽ tay (`id` do giao diện đặt),
 /// hay Đề xuất đặt lên một con dấu (`id` dạng `dau-<số>`). Kéo, đổi cỡ, xoá như
@@ -30,11 +33,12 @@ impl ManualRegion {
     }
 }
 
-/// Những gì một thao tác Duyệt đổi được.
+/// Những gì một thao tác Duyệt đổi được. Vùng che tính theo trang của Hồ sơ.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ReviewState {
-    /// `None` khi OCR chưa xong hoặc thất bại: vẫn vẽ Vùng che tay được.
-    case: Option<Case>,
+    /// Luôn có: Tài liệu chưa OCR xong (hay OCR thất bại) vẫn giữ chỗ trong Hồ
+    /// sơ, trang không có chữ, vẫn vẽ Vùng che tay được.
+    case: Case,
     manual_regions: Vec<ManualRegion>,
     /// Chỗ Đề xuất đã đặt Vùng che con dấu (chỗ ban đầu): Đề xuất lại không đặt
     /// thêm ở đó, kể cả khi người dùng đã xoá hay kéo Vùng che đó đi.
@@ -42,12 +46,12 @@ pub struct ReviewState {
 }
 
 impl ReviewState {
-    pub fn case(&self) -> Option<&Case> {
-        self.case.as_ref()
+    pub fn case(&self) -> &Case {
+        &self.case
     }
 
-    pub fn case_mut(&mut self) -> Result<&mut Case> {
-        self.case.as_mut().ok_or(Error::NoCase)
+    pub fn case_mut(&mut self) -> &mut Case {
+        &mut self.case
     }
 
     pub fn manual_regions(&self) -> &[ManualRegion] {
@@ -86,13 +90,11 @@ impl ReviewState {
         }
     }
 
-    /// Xoá hết chỗ che: về như lúc vừa OCR xong (xem [`Case::clear`]), bỏ mọi
-    /// Vùng che vẽ tay và con dấu, quên chỗ đã Đề xuất con dấu. OCR chưa xong
-    /// hay thất bại thì chỉ có Vùng che vẽ tay, con dấu.
+    /// Xoá hết chỗ che trên cả Hồ sơ: về như lúc vừa OCR xong (xem
+    /// [`Case::clear`]), bỏ mọi Vùng che vẽ tay và con dấu, quên chỗ đã Đề xuất
+    /// con dấu.
     pub fn clear(&mut self) {
-        if let Some(case) = &mut self.case {
-            case.clear();
-        }
+        self.case.clear();
         self.manual_regions.clear();
         self.suggested_seals.clear();
     }
@@ -106,14 +108,35 @@ impl ReviewState {
         cleared != *self
     }
 
-    /// Những gì Bản đã che tô đặc: Vùng che vẽ tay cộng các Thực thể. OCR chưa
-    /// xong hay thất bại thì chỉ có Vùng che vẽ tay, không có lớp chữ.
+    /// Những gì các Bản đã che tô đặc, trên cả Hồ sơ (trang của Hồ sơ): Vùng che
+    /// vẽ tay cộng các Thực thể.
     pub fn redaction_plan(&self) -> RedactionPlan {
-        let manual: Vec<LabeledRegion> = self.manual_regions.iter().map(ManualRegion::labeled).collect();
-        match &self.case {
-            Some(case) => case.redaction_plan_with(manual),
-            None => RedactionPlan { regions: manual, text: None },
-        }
+        self.case.redaction_plan_with(self.labeled_manual_regions())
+    }
+
+    /// Kế hoạch xuất Bản đã che của Tài liệu `doc` (xem
+    /// [`Case::redaction_plan_for`]): Tài liệu chưa có văn bản OCR thì chỉ có Vùng
+    /// che vẽ tay, không có lớp chữ.
+    pub fn redaction_plan_for(&self, doc: DocumentId) -> Result<RedactionPlan> {
+        self.case.document_plan(doc, self.labeled_manual_regions())
+    }
+
+    fn labeled_manual_regions(&self) -> Vec<LabeledRegion> {
+        self.manual_regions.iter().map(ManualRegion::labeled).collect()
+    }
+
+    /// Các trang `gone` vừa bị gỡ khỏi Hồ sơ: bỏ Vùng che vẽ tay và chỗ đã Đề
+    /// xuất con dấu trên đó, đánh số lại trang phía sau.
+    fn forget_pages(&mut self, gone: Range<usize>) {
+        let renumber = |r: &mut RedactionRegion| match page_after_removal(r.page, &gone) {
+            Some(page) => {
+                r.page = page;
+                true
+            }
+            None => false,
+        };
+        self.manual_regions.retain_mut(|r| renumber(&mut r.region));
+        self.suggested_seals.retain_mut(renumber);
     }
 
     /// Lấy Vùng che vẽ tay ra (để gắn vào Thực thể).
@@ -123,11 +146,12 @@ impl ReviewState {
     }
 }
 
-/// Số bước Hoàn tác giữ lại cho mỗi Tài liệu; bước cũ hơn bị bỏ.
+/// Số bước Hoàn tác giữ lại cho mỗi Hồ sơ; bước cũ hơn bị bỏ.
 const UNDO_STEPS: usize = 200;
 
-/// Trạng thái Duyệt hiện tại của một Tài liệu kèm lịch sử Hoàn tác. Mỗi bước
-/// lưu nguyên trạng thái trước đó; bản sao Hồ sơ dùng chung văn bản OCR nên rẻ.
+/// Trạng thái Duyệt hiện tại của một Hồ sơ kèm lịch sử Hoàn tác chung cho mọi
+/// Tài liệu. Mỗi bước lưu nguyên trạng thái trước đó; bản sao Hồ sơ dùng chung
+/// văn bản OCR nên rẻ.
 #[derive(Debug, Default)]
 pub struct Review {
     state: ReviewState,
@@ -136,6 +160,10 @@ pub struct Review {
 }
 
 impl Review {
+    pub fn new(case: Case) -> Self {
+        Self { state: ReviewState { case, ..ReviewState::default() }, undo: Vec::new(), redo: Vec::new() }
+    }
+
     pub fn state(&self) -> &ReviewState {
         &self.state
     }
@@ -148,27 +176,50 @@ impl Review {
         !self.redo.is_empty()
     }
 
-    /// OCR xong: Hồ sơ đầu tiên của Tài liệu, chưa có Thực thể nào. Không phải
-    /// một bước Hoàn tác.
-    pub fn start_case(&mut self, case: Case) {
-        self.state.case = Some(case);
+    /// Thêm Tài liệu chưa có văn bản OCR vào cuối Hồ sơ (xem
+    /// [`Case::add_document_awaiting_ocr`]). Không phải một bước Hoàn tác.
+    pub fn add_document_awaiting_ocr(&mut self, name: impl Into<String>, pages: &[PageInfo]) -> Result<DocumentId> {
+        self.state.case.add_document_awaiting_ocr(name, pages)
     }
 
-    /// Bật, tắt chế độ đánh dấu Dữ liệu chuẩn (cần OCR xong). Chỉ bật được khi
-    /// Hồ sơ chưa có Thực thể nào, để Dữ liệu chuẩn không lẫn Lần nhắc đã tự
-    /// gắn; Vùng che vẽ tay chưa gắn Thực thể không tính. Không phải một bước
-    /// Hoàn tác: đặt cho các trạng thái trong lịch sử, nên Hoàn tác, Làm lại
-    /// không đổi chế độ. Riêng khi bật, trạng thái có Thực thể từ trước thì giữ
-    /// như cũ: Hoàn tác về đó là ra khỏi chế độ.
+    /// OCR xong Tài liệu `doc` (xem [`Case::set_document_text`]). Không phải một
+    /// bước Hoàn tác: Hoàn tác về trạng thái lưu trước đó vẫn giữ văn bản OCR.
+    pub fn set_document_text(&mut self, doc: DocumentId, text: DocumentText) -> Result<()> {
+        self.state.case.set_document_text(doc, text)
+    }
+
+    /// Gỡ Tài liệu `doc` khỏi Hồ sơ (xem [`Case::remove_document`]), cùng Vùng
+    /// che vẽ tay trên trang của nó. Không Hoàn tác được: lịch sử Hoàn tác bị
+    /// xoá, vì các trạng thái trong đó còn Tài liệu này.
+    pub fn remove_document(&mut self, doc: DocumentId) -> Result<()> {
+        let gone = self.state.case.document_pages(doc)?;
+        self.state.case.remove_document(doc)?;
+        self.state.forget_pages(gone);
+        self.undo.clear();
+        self.redo.clear();
+        Ok(())
+    }
+
+    /// Bật, tắt chế độ đánh dấu Dữ liệu chuẩn. Chỉ bật được trong Hồ sơ có đúng
+    /// một Tài liệu, đã OCR xong, chưa có Thực thể nào, để Dữ liệu chuẩn không
+    /// lẫn Lần nhắc đã tự gắn; Vùng che vẽ tay chưa gắn Thực thể không tính.
+    /// Không phải một bước Hoàn tác: đặt cho các trạng thái trong lịch sử, nên
+    /// Hoàn tác, Làm lại không đổi chế độ. Riêng khi bật, trạng thái có Thực thể
+    /// từ trước thì giữ như cũ: Hoàn tác về đó là ra khỏi chế độ.
     pub fn set_marking_ground_truth(&mut self, on: bool) -> Result<()> {
-        if on && self.state.case().ok_or(Error::NoCase)?.has_entities() {
-            return Err(Error::CaseHasEntities);
+        if on {
+            let case = &self.state.case;
+            case.check_one_document()?;
+            if !case.documents().iter().all(|d| d.has_text) {
+                return Err(Error::NoOcrText);
+            }
+            if case.has_entities() {
+                return Err(Error::CaseHasEntities);
+            }
         }
         for state in std::iter::once(&mut self.state).chain(&mut self.undo).chain(&mut self.redo) {
-            if let Some(case) = &mut state.case
-                && !(on && case.has_entities())
-            {
-                case.set_marking_ground_truth(on);
+            if !(on && state.case.has_entities()) {
+                state.case.set_marking_ground_truth(on);
             }
         }
         Ok(())
@@ -193,20 +244,38 @@ impl Review {
         }
     }
 
-    /// Hoàn tác bước gần nhất; `false` khi không còn gì để hoàn tác.
-    pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.undo.pop() else { return false };
+    /// Hoàn tác bước gần nhất, trả về các Tài liệu có Bản đã che đổi theo (để
+    /// giao diện chuyển sang đó); `None` khi không còn gì để hoàn tác.
+    pub fn undo(&mut self) -> Option<Vec<DocumentId>> {
+        let previous = self.undo.pop()?;
         let current = self.restore(previous);
+        let changed = self.changed_since(&current);
         self.redo.push(current);
-        true
+        Some(changed)
     }
 
-    /// Làm lại bước vừa hoàn tác; `false` khi không còn gì để làm lại.
-    pub fn redo(&mut self) -> bool {
-        let Some(next) = self.redo.pop() else { return false };
+    /// Làm lại bước vừa hoàn tác, trả về các Tài liệu có Bản đã che đổi theo;
+    /// `None` khi không còn gì để làm lại.
+    pub fn redo(&mut self) -> Option<Vec<DocumentId>> {
+        let next = self.redo.pop()?;
         let current = self.restore(next);
+        let changed = self.changed_since(&current);
         self.push_undo(current);
-        true
+        Some(changed)
+    }
+
+    /// Các Tài liệu mà trạng thái hiện tại khác `before` ở chỗ thấy được khi Duyệt
+    /// Tài liệu đó: Bản đã che, chỗ Chưa chắc, chỗ Giữ lại.
+    fn changed_since(&self, before: &ReviewState) -> Vec<DocumentId> {
+        let seen = |s: &ReviewState, doc| {
+            let pages = s.case.document_pages(doc).ok()?;
+            let output = s.redaction_plan_for(doc).ok()?.fingerprint();
+            let kept: Vec<RedactionRegion> =
+                s.case.kept_regions().into_iter().map(|r| r.region).filter(|r| pages.contains(&r.page)).collect();
+            Some((output, s.case.uncertain_places(&pages), kept))
+        };
+        let docs = self.state.case.documents().into_iter().map(|d| d.id);
+        docs.filter(|&doc| seen(&self.state, doc) != seen(before, doc)).collect()
     }
 
     fn push_undo(&mut self, state: ReviewState) {
@@ -216,13 +285,11 @@ impl Review {
         self.undo.push(state);
     }
 
-    /// Về trạng thái `to`, trả lại trạng thái vừa rời. Trạng thái lưu lúc OCR
-    /// chưa xong không có Hồ sơ: giữ Hồ sơ hiện có, vì các bước trước khi OCR
-    /// xong chỉ đổi Vùng che vẽ tay.
+    /// Về trạng thái `to`, trả lại trạng thái vừa rời. Thêm Tài liệu và OCR không
+    /// phải bước Hoàn tác: `to` nhận các Tài liệu thêm vào, hay OCR xong, sau khi
+    /// nó được lưu.
     fn restore(&mut self, mut to: ReviewState) -> ReviewState {
-        if to.case.is_none() {
-            to.case = self.state.case.clone();
-        }
+        to.case.catch_up_documents(&self.state.case);
         std::mem::replace(&mut self.state, to)
     }
 }

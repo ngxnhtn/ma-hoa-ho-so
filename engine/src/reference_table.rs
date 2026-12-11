@@ -1,5 +1,5 @@
-//! Bảng đối chiếu: Nhãn và Giá trị gốc của mọi Thực thể trong Hồ sơ, để tra một
-//! Nhãn trên Bản đã che là ai. Chỉ xuất ra file riêng (XLSX, CSV, TXT), không bao
+//! Bảng đối chiếu: Tên nhãn và Giá trị gốc của mọi Thực thể trong Hồ sơ (mọi Tài
+//! liệu của nó), để tra một Tên nhãn trên Bản đã che là ai. Chỉ xuất ra file riêng (XLSX, CSV, TXT), không bao
 //! giờ vào Bản đã che. Chứa Giá trị gốc dạng chữ: phải giữ kín như hồ sơ gốc.
 
 use std::path::{Path, PathBuf};
@@ -38,11 +38,14 @@ pub fn reference_table_path(document: &Path, format: TableFormat) -> PathBuf {
     document_sibling(document, &format!("_doi-chieu.{}", format.extension()))
 }
 
-/// Bảng đối chiếu của một Tài liệu.
+/// Bảng đối chiếu của một Hồ sơ.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReferenceTable {
-    /// Tên file Tài liệu.
-    pub document: String,
+    /// Tên Hồ sơ, in ở đầu bản TXT.
+    pub case_name: String,
+    /// Tên các Tài liệu của Hồ sơ. Có từ hai Tài liệu thì mỗi dòng ghi thêm các
+    /// Tài liệu nhắc tới Thực thể đó.
+    pub documents: Vec<String>,
     /// Theo thứ tự danh sách Thực thể.
     pub rows: Vec<ReferenceRow>,
 }
@@ -58,12 +61,15 @@ pub struct ReferenceRow {
     /// Giá trị gốc.
     pub value: String,
     pub kept: bool,
-    /// Số Lần nhắc.
+    /// Số Lần nhắc, trên cả Hồ sơ.
     pub mentions: usize,
+    /// Tên các Tài liệu có Lần nhắc của Thực thể, theo thứ tự trong Hồ sơ.
+    pub documents: Vec<String>,
 }
 
-impl From<LabeledEntity> for ReferenceRow {
-    fn from(e: LabeledEntity) -> Self {
+impl ReferenceRow {
+    /// Dòng của Thực thể `e`, nhắc tới trong các Tài liệu `documents`.
+    pub(crate) fn new(e: LabeledEntity, documents: Vec<String>) -> Self {
         Self {
             label: e.label,
             entity_type: e.entity_type,
@@ -71,13 +77,16 @@ impl From<LabeledEntity> for ReferenceRow {
             value: e.value,
             kept: e.kept,
             mentions: e.mentions.len(),
+            documents,
         }
     }
 }
 
-/// Các cột chữ, theo thứ tự; cột cuối là [`MENTIONS_COLUMN`] (số).
+/// Các cột chữ, theo thứ tự; tiếp theo là [`MENTIONS_COLUMN`] (số), rồi
+/// [`DOCUMENTS_COLUMN`] khi Hồ sơ có từ hai Tài liệu.
 const TEXT_COLUMNS: [&str; 5] = ["Tên nhãn", "Nhãn che", "Nhãn che tự đặt", "Giá trị gốc", "Giữ lại"];
 const MENTIONS_COLUMN: &str = "Số Lần nhắc";
+const DOCUMENTS_COLUMN: &str = "Tài liệu";
 
 impl ReferenceRow {
     /// Các ô chữ của dòng, theo [`TEXT_COLUMNS`].
@@ -93,6 +102,11 @@ impl ReferenceRow {
 }
 
 impl ReferenceTable {
+    /// Hồ sơ có từ hai Tài liệu: mỗi dòng ghi thêm các Tài liệu của Thực thể.
+    fn several_documents(&self) -> bool {
+        self.documents.len() > 1
+    }
+
     /// Nội dung file theo `format`.
     pub fn encode(&self, format: TableFormat) -> Result<Vec<u8>> {
         match format {
@@ -105,14 +119,16 @@ impl ReferenceTable {
     /// CSV có BOM UTF-8 (Excel mới đọc đúng tiếng Việt), xuống dòng CRLF, ô có
     /// dấu phẩy, ngoặc kép hay xuống dòng thì nằm trong ngoặc kép.
     pub fn to_csv(&self) -> Vec<u8> {
-        let line = |text: [String; 5], mentions: String| {
-            text.iter().map(|c| csv_cell(c)).chain([csv_cell(&mentions)]).collect::<Vec<_>>().join(",")
+        let line = |text: [String; 5], mentions: String, documents: String| {
+            let documents = self.several_documents().then_some(documents);
+            let cells = text.into_iter().chain([mentions]).chain(documents);
+            cells.map(|c| csv_cell(&c)).collect::<Vec<_>>().join(",")
         };
         let mut out = String::from("\u{feff}");
-        out.push_str(&line(TEXT_COLUMNS.map(String::from), MENTIONS_COLUMN.to_string()));
+        out.push_str(&line(TEXT_COLUMNS.map(String::from), MENTIONS_COLUMN.to_string(), DOCUMENTS_COLUMN.to_string()));
         for row in &self.rows {
             out.push_str("\r\n");
-            out.push_str(&line(row.text_cells(), row.mentions.to_string()));
+            out.push_str(&line(row.text_cells(), row.mentions.to_string(), row.documents.join("; ")));
         }
         out.push_str("\r\n");
         out.into_bytes()
@@ -130,6 +146,9 @@ impl ReferenceTable {
             sheet.write_string_with_format(0, c as u16, *name, &bold)?;
         }
         sheet.write_string_with_format(0, mentions_col, MENTIONS_COLUMN, &bold)?;
+        if self.several_documents() {
+            sheet.write_string_with_format(0, mentions_col + 1, DOCUMENTS_COLUMN, &bold)?;
+        }
         for (r, row) in self.rows.iter().enumerate() {
             let r = r as u32 + 1;
             for (c, cell) in row.text_cells().iter().enumerate() {
@@ -139,6 +158,9 @@ impl ReferenceTable {
                 }
             }
             sheet.write_number(r, mentions_col, row.mentions as f64)?;
+            if self.several_documents() {
+                sheet.write_string(r, mentions_col + 1, row.documents.join("; "))?;
+            }
         }
         sheet.set_freeze_panes(1, 0)?;
         sheet.autofit();
@@ -146,17 +168,20 @@ impl ReferenceTable {
     }
 
     /// Văn bản đọc được trong mọi trình soạn thảo: mỗi Thực thể một dòng
-    /// ("Người #1: Nguyễn Văn A (Tên người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …"),
+    /// ("Người #1: Nguyễn Văn A (Tên người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …";
+    /// Hồ sơ nhiều Tài liệu: "(Tên người, 5 Lần nhắc; cao-trang.pdf, ban-an.pdf)"),
     /// xuống dòng CRLF.
     pub fn to_txt(&self) -> Vec<u8> {
-        let mut out = format!("Bảng đối chiếu: {}\r\n\r\n", self.document);
+        let mut out = format!("Bảng đối chiếu: {}\r\n\r\n", self.case_name);
         for r in &self.rows {
             let head = r.label.as_ref().map_or("(Giữ lại) ".to_string(), |l| format!("{l}: "));
             let kind = match &r.category {
                 Some(c) => format!("{}: {c}", r.entity_type.name()),
                 None => r.entity_type.name().to_string(),
             };
-            out.push_str(&format!("{head}{} ({kind}, {} Lần nhắc)\r\n", r.value, r.mentions));
+            let documents =
+                if self.several_documents() { format!("; {}", r.documents.join(", ")) } else { String::new() };
+            out.push_str(&format!("{head}{} ({kind}, {} Lần nhắc{documents})\r\n", r.value, r.mentions));
         }
         out.into_bytes()
     }

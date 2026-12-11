@@ -28,6 +28,26 @@ pub struct RedactionPlan {
 }
 
 impl RedactionPlan {
+    /// Dấu vân tay của những gì Bản đã che chứa: Vùng che, Tên nhãn trên đó và lớp
+    /// chữ (không tính Lần nhắc nào sở hữu Vùng che, hay thứ tự các Vùng che).
+    /// Hai kế hoạch cùng dấu vân tay cho cùng Bản đã che (với cùng Mẫu xuất).
+    /// Không đổi giữa các lần chạy, để lưu lúc xuất rồi so về sau ("Đã sửa sau
+    /// lần xuất").
+    pub fn fingerprint(&self) -> String {
+        let mut regions: Vec<(&RedactionRegion, &Option<String>)> =
+            self.regions.iter().map(|r| (&r.region, &r.label)).collect();
+        regions.sort_by(|(a, a_label), (b, b_label)| {
+            let place = |r: &RedactionRegion| [r.rect.y, r.rect.x, r.rect.width, r.rect.height];
+            let rects = place(a).iter().zip(place(b)).map(|(x, y)| x.total_cmp(&y)).find(|o| o.is_ne());
+            a.page.cmp(&b.page).then(rects.unwrap_or(std::cmp::Ordering::Equal)).then_with(|| a_label.cmp(b_label))
+        });
+        let bytes = serde_json::to_vec(&(regions, &self.text)).expect("kế hoạch xuất ghi ra JSON được");
+        // FNV-1a 64 bit.
+        let hash =
+            bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+        format!("{hash:016x}")
+    }
+
     /// Chỉ gồm Vùng che vẽ tay, không có lớp chữ.
     pub fn from_regions(regions: &[RedactionRegion]) -> Self {
         Self {

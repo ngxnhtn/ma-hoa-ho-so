@@ -341,7 +341,19 @@ fn a_case_marking_ground_truth_takes_no_suggestions() {
     let text = lines_doc(&[&["Bị cáo: Nguyễn Văn Hùng, sinh năm 1990;"]]);
     let mut case = Case::from_ground_truth(text, &GroundTruth { document: "x.pdf".into(), entities: vec![] });
 
-    assert!(case.suggest_and_propagate(&EntityType::ALL).is_err());
+    assert!(common::suggest_in_the_document(&mut case, &EntityType::ALL).is_err());
 
     assert!(case.entities().is_empty());
+}
+
+#[test]
+fn a_person_the_user_knows_only_by_a_given_name_still_shares_it() {
+    let mut case = case(&["Bị cáo Nguyễn Văn Hùng khai.", "Hùng đến nhà.", "Người tên Hùng khác."]);
+    let nguyen = add_first(&mut case, "Nguyễn Văn Hùng", Person);
+    let last = case.search("Hùng", EXACT).into_iter().last().unwrap().mention;
+    case.add_mentions(Target::New { entity_type: Person, value: "Hùng".into() }, vec![last]).unwrap();
+
+    case.propagate();
+
+    assert_eq!(flagged(&case, nguyen), [("Nguyễn Văn Hùng".into(), false), ("Hùng".into(), true)]);
 }
