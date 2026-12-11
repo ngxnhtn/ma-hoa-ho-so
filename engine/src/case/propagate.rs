@@ -1,15 +1,15 @@
 //! Che đồng loạt: từ các Thực thể đã biết, tìm mọi Lần nhắc khác của chúng trong
 //! Tài liệu, chịu lỗi OCR.
 
-use super::{Case, Entity, EntityId, Origin, Position};
+use super::{Case, Entity, EntityId, MentionRef, Origin, Position};
 use crate::suggest::lone_capitalized_words;
-use crate::{EntityType, Mention, SearchOptions, search};
+use crate::{EntityType, Error, Mention, Result, SearchOptions, search};
 
 /// Một Lần nhắc Che đồng loạt tìm được, chưa gắn vào Thực thể.
 struct Claim {
     entity: EntityId,
     mention: Mention,
-    /// Không chắc Lần nhắc thuộc Thực thể này: gắn cờ Cần duyệt.
+    /// Không chắc Lần nhắc thuộc Thực thể này: gắn cờ Chưa chắc.
     needs_review: bool,
 }
 
@@ -34,8 +34,35 @@ impl Case {
         self.flag_shared_given_names();
     }
 
+    /// Các Thực thể mà Lần nhắc Chưa chắc `at` có thể thuộc về, theo thứ tự xuất
+    /// hiện, kể cả Thực thể đang tạm giữ nó: cùng Nhãn che, và mang Tên gọi đó
+    /// (Lần nhắc là một chữ) hay khớp nguyên giá trị khi bỏ dấu, chịu lỗi OCR.
+    /// Lần nhắc chắc chắn thì không có lựa chọn nào.
+    pub fn possible_owners(&self, at: MentionRef) -> Result<Vec<EntityId>> {
+        let owner = &self.entities[self.index_of(at.entity)?];
+        let m = owner.mentions.get(at.index).ok_or(Error::InvalidMention)?;
+        if !self.needs_review.contains(&self.position(m)) {
+            return Ok(Vec::new());
+        }
+        let word = m.text.trim().to_lowercase();
+        let lone = !word.contains(char::is_whitespace);
+        let given = |e: &Entity| e.value.split_whitespace().last().map(str::to_lowercase);
+        let mut owners: Vec<&Entity> = self
+            .entities
+            .iter()
+            .filter(|e| e.entity_type == owner.entity_type)
+            .filter(|e| {
+                e.id == owner.id
+                    || (lone && e.entity_type == EntityType::Person && given(e).as_deref() == Some(word.as_str()))
+                    || self.value_hits(e).iter().any(|h| h.spans == m.spans)
+            })
+            .collect();
+        owners.sort_by_key(|e| self.first_appearance(e));
+        Ok(owners.into_iter().map(|e| e.id).collect())
+    }
+
     /// Tên gọi đứng riêng của Người mà nay nhiều người cùng mang (ví dụ người
-    /// dùng vừa tạo thêm một "… Hùng"): Cần duyệt, trừ chỗ người dùng đã quyết định.
+    /// dùng vừa tạo thêm một "… Hùng"): Chưa chắc, trừ chỗ người dùng đã quyết định.
     fn flag_shared_given_names(&mut self) {
         let people = self.people_by_given_name();
         let shared = |word: &str| people.iter().filter(|(_, g)| g == word).count() > 1;
@@ -98,18 +125,13 @@ impl Case {
 
     /// Chỗ khớp nguyên giá trị của từng Thực thể (bỏ qua dấu, chịu lỗi OCR).
     /// Một chỗ khớp nhiều Thực thể: thuộc Thực thể có giá trị đúng từng chữ; không
-    /// có thì thuộc Thực thể được nhắc gần nhất, kèm cờ Cần duyệt ("Nguyễn Văn
+    /// có thì thuộc Thực thể được nhắc gần nhất, kèm cờ Chưa chắc ("Nguyễn Văn
     /// Hung" giữa "… Hùng" và "… Hưng").
     fn full_value_claims(&self) -> Vec<Claim> {
         // Mỗi chỗ khớp: các Thực thể khớp, và Thực thể khớp đúng chữ (nếu có).
         let mut places: Vec<(Mention, Vec<EntityId>, Option<EntityId>)> = Vec::new();
-        for e in self.entities.iter().filter(|e| propagates_by_value(e)) {
-            // Số (điện thoại, giấy tờ…) phải khớp đúng: sai một chữ số là số khác.
-            let numeric = e.value.chars().any(|c| c.is_ascii_digit());
-            let opts = SearchOptions { ignore_diacritics: true, ocr_tolerant: !numeric };
-            let hits = search(&self.text, &e.value, opts).into_iter();
-            // Viết hoa như giá trị: "xã hội" không phải "Xã Hội", "nguyễn văn an" không phải tên.
-            for mention in hits.filter(|m| capitals(&m.text) == capitals(&e.value)) {
+        for e in &self.entities {
+            for mention in self.value_hits(e) {
                 let exact = same_words(&mention.text, &e.value);
                 match places.iter_mut().find(|(m, _, _)| m.spans == mention.spans) {
                     Some((_, owners, exact_owner)) => {
@@ -134,9 +156,23 @@ impl Case {
             .collect()
     }
 
+    /// Các chỗ khớp nguyên giá trị của Thực thể `e` (bỏ qua dấu, chịu lỗi OCR);
+    /// Thực thể không Che đồng loạt theo giá trị thì không có.
+    fn value_hits(&self, e: &Entity) -> Vec<Mention> {
+        if !propagates_by_value(e) {
+            return Vec::new();
+        }
+        // Số (điện thoại, giấy tờ…) phải khớp đúng: sai một chữ số là số khác.
+        let numeric = e.value.chars().any(|c| c.is_ascii_digit());
+        let opts = SearchOptions { ignore_diacritics: true, ocr_tolerant: !numeric };
+        let hits = search(&self.text, &e.value, opts).into_iter();
+        // Viết hoa như giá trị: "xã hội" không phải "Xã Hội", "nguyễn văn an" không phải tên.
+        hits.filter(|m| capitals(&m.text) == capitals(&e.value)).collect()
+    }
+
     /// Tên gọi (chữ cuối của họ tên) đứng riêng. Một người mang tên đó: gán cho
     /// người đó. Nhiều người: gán cho người được nhắc gần nhất phía trước (hoặc
-    /// gần nhất phía sau, nếu chưa ai được nhắc trước), kèm cờ Cần duyệt.
+    /// gần nhất phía sau, nếu chưa ai được nhắc trước), kèm cờ Chưa chắc.
     fn given_name_claims(&self) -> Vec<Claim> {
         let people = self.people_by_given_name();
         lone_capitalized_words(&self.text)

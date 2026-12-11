@@ -67,9 +67,11 @@ export interface EntityView {
   value: string;
   mention_count: number;
   first_page: number;
+  /** Thứ tự xuất hiện đầu tiên trên cả Tài liệu (0 là sớm nhất), để xếp phẳng. */
+  appearance: number;
   /** Theo thứ tự đọc; vị trí trong mảng là `MentionRef.index`. */
   mentions: MentionView[];
-  /** Số Lần nhắc Cần duyệt. */
+  /** Số Lần nhắc Chưa chắc. */
   needs_review: number;
 }
 
@@ -78,6 +80,11 @@ export interface MentionView {
   page: number;
   /** Che đồng loạt không chắc Lần nhắc này thuộc Thực thể (ví dụ hai người trùng tên gọi). */
   needs_review: boolean;
+  /** Chữ quanh Lần nhắc trên trang: `before` + `text` + `after` đọc liền. */
+  before: string;
+  after: string;
+  /** Lần nhắc Chưa chắc: các Thực thể nó có thể thuộc về (kể cả Thực thể đang giữ nó). Chắc chắn: rỗng. */
+  possible_owners: EntityId[];
 }
 
 /** Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc của nó. */
@@ -245,7 +252,9 @@ export interface EntityEdit {
 /** Tên nhãn trùng thì báo lỗi và không đổi gì. */
 export const editEntity = (doc: DocId, id: EntityId, edit: EntityEdit) =>
   invoke<CaseView>("edit_entity", { doc, id, ...edit });
-export const markReviewed = (doc: DocId, at: MentionRef) => invoke<CaseView>("mark_reviewed", { doc, at });
+/** Chọn Lần nhắc `at` là của Thực thể `to` (có thể chính Thực thể đang giữ nó): hết Chưa chắc. */
+export const moveMention = (doc: DocId, at: MentionRef, to: EntityId) =>
+  invoke<CaseView>("move_mention", { doc, at, to });
 
 export const defaultGroundTruthPath = (input: string) => invoke<string>("default_ground_truth_path", { input });
 export const saveGroundTruth = (doc: DocId, output: string) => invoke<void>("save_ground_truth", { doc, output });

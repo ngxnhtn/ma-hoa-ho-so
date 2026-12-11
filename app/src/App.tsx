@@ -10,6 +10,7 @@ import { DocumentView } from "./DocumentView";
 import { OcrStateIcon, ocrFinished, type Ocr } from "./OcrBanner";
 import { SettingsDialog, loadOcrEngine, saveOcrEngine, usableOcrEngine } from "./SettingsDialog";
 import {
+  caseView,
   closeDocument,
   defaultOutputPath,
   entityTypes as fetchEntityTypes,
@@ -34,6 +35,7 @@ import {
 import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 import { loadExportAllTableFormat, saveExportAllTableFormat } from "./referenceTable";
+import { uncertainCount } from "./uncertain";
 
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
 
@@ -256,12 +258,22 @@ export function App() {
 
   /** Xuất mọi tab đã OCR xong vào một thư mục; báo tab bị bỏ qua. */
   async function exportAll() {
-    const dir = await open({ directory: true, title: "Chọn thư mục để xuất mọi Bản đã che" });
-    if (!dir || Array.isArray(dir)) return;
     const all = tabsRef.current;
     const ready = all.filter((t) => ocrOfRef.current(t).state === "done");
     const skipped = all.filter((t) => ocrOfRef.current(t).state !== "done").map((t) => t.name);
     if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
+    // Tài liệu còn chỗ Chưa chắc: hỏi một lần trước khi chọn thư mục.
+    const counts = await Promise.all(ready.map(async (t) => uncertainCount((await caseView(t.doc)).entities)));
+    const unsure = ready.flatMap((t, i) => (counts[i] > 0 ? [`${t.name} (${counts[i]})`] : []));
+    if (unsure.length > 0) {
+      const go = await ask(
+        `Còn chỗ chưa chắc là của ai ở: ${unsure.join(", ")}. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn. Vẫn xuất tất cả?`,
+        { title: "Còn chỗ chưa chắc", kind: "warning", okLabel: "Vẫn xuất", cancelLabel: "Huỷ" },
+      );
+      if (!go) return;
+    }
+    const dir = await open({ directory: true, title: "Chọn thư mục để xuất mọi Bản đã che" });
+    if (!dir || Array.isArray(dir)) return;
     const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, exportAllTableFormat)));
     const clashes = targets
       .flatMap((x) => [x, ...(x.table ? [x.table] : [])])

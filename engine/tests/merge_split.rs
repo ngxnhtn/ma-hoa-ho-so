@@ -1,4 +1,4 @@
-//! Gộp, tách, đổi Loại thực thể và bỏ cờ Cần duyệt khi Duyệt.
+//! Gộp, tách, đổi Loại thực thể và bỏ cờ Chưa chắc khi Duyệt.
 
 mod common;
 

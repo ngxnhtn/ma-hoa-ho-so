@@ -56,6 +56,73 @@ impl Mention {
     pub fn first_page(&self) -> usize {
         self.regions.first().map_or(0, |r| r.page)
     }
+
+    /// Chữ quanh Lần nhắc trên cùng trang, để Duyệt xem chỗ này đúng là Thực thể
+    /// hay không. Lần nhắc vẽ tay tính từ các từ OCR nằm dưới Vùng che; không có
+    /// từ nào thì không có ngữ cảnh.
+    pub fn context(&self, text: &DocumentText) -> MentionContext {
+        let edges = match (self.spans.first(), self.spans.last()) {
+            (Some(first), Some(last)) => Some((
+                (first.page, first.word, first.chars.start),
+                (last.page, last.word, last.chars.end),
+            )),
+            _ => self.drawn_edges(text),
+        };
+        let Some(((start_page, start_word, start_char), (end_page, end_word, end_char))) = edges else {
+            return MentionContext::default();
+        };
+        let words = |page: usize| text.pages.get(page).map_or(&[][..], |p| &p.words[..]);
+
+        let page = words(start_page);
+        let start_word = start_word.min(page.len());
+        let mut before = page[start_word.saturating_sub(CONTEXT_WORDS)..start_word]
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !before.is_empty() {
+            before.push(' ');
+        }
+        // Phần từ dính liền trước Lần nhắc ("(" của "(Bình") đọc liền, không cách.
+        if let Some(w) = page.get(start_word) {
+            before.extend(w.text.chars().take(start_char));
+        }
+
+        let page = words(end_page);
+        let mut after: String = page.get(end_word).map_or(String::new(), |w| w.text.chars().skip(end_char).collect());
+        for w in page.iter().skip(end_word + 1).take(CONTEXT_WORDS) {
+            after.push(' ');
+            after.push_str(&w.text);
+        }
+        MentionContext { before, after }
+    }
+
+    /// Đầu và cuối của Lần nhắc vẽ tay: từ OCR đầu tiên dưới Vùng che đầu, từ
+    /// cuối cùng dưới Vùng che cuối.
+    fn drawn_edges(&self, text: &DocumentText) -> Option<(Place, Place)> {
+        let (first, last) = (self.regions.first()?, self.regions.last()?);
+        let words = |r: &RedactionRegion| text.pages.get(r.page).map_or(&[][..], |p| &p.words[..]);
+        let start = words(first).iter().position(|w| w.is_under(&first.rect))?;
+        let end = words(last).iter().rposition(|w| w.is_under(&last.rect))?;
+        let end_char = words(last)[end].text.chars().count();
+        Some(((first.page, start, 0), (last.page, end, end_char)))
+    }
+}
+
+/// Một chỗ trong văn bản: (trang, từ, ký tự trong từ).
+type Place = (usize, usize, usize);
+
+/// Số từ ngữ cảnh mỗi bên của một Lần nhắc.
+const CONTEXT_WORDS: usize = 6;
+
+/// Chữ quanh một Lần nhắc, trong cùng trang: đọc `before`, chữ của Lần nhắc rồi
+/// `after` liền nhau thì ra đúng câu trong Tài liệu.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct MentionContext {
+    /// Tới sáu từ đứng trước, kể cả phần dính liền trước Lần nhắc ("(" của "(Bình").
+    pub before: String,
+    /// Phần dính liền sau Lần nhắc ("," của "Dũng,"), rồi tới sáu từ đứng sau.
+    pub after: String,
 }
 
 /// Tìm mọi Lần nhắc của `query` trong Tài liệu, theo thứ tự đọc. Chữ của

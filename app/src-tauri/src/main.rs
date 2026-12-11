@@ -303,9 +303,11 @@ struct EntityView {
     value: String,
     mention_count: usize,
     first_page: usize,
+    /// Thứ tự xuất hiện đầu tiên trên cả Tài liệu (0 là sớm nhất), để xếp phẳng.
+    appearance: usize,
     /// Theo thứ tự đọc, để Duyệt từng Lần nhắc.
     mentions: Vec<MentionView>,
-    /// Số Lần nhắc Cần duyệt.
+    /// Số Lần nhắc Chưa chắc.
     needs_review: usize,
 }
 
@@ -314,6 +316,12 @@ struct MentionView {
     text: String,
     page: usize,
     needs_review: bool,
+    /// Chữ quanh Lần nhắc trên trang: `before` + `text` + `after` đọc liền.
+    before: String,
+    after: String,
+    /// Lần nhắc Chưa chắc: các Thực thể nó có thể thuộc về (kể cả Thực thể đang
+    /// giữ nó), để người dùng chọn. Lần nhắc chắc chắn: rỗng.
+    possible_owners: Vec<EntityId>,
 }
 
 /// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Tên nhãn để vẽ, vị
@@ -359,6 +367,7 @@ fn entity_views(case: &Case) -> Vec<EntityView> {
     case.entities()
         .into_iter()
         .map(|e| EntityView {
+            appearance: e.appearance,
             kept: e.kept,
             suggested: e.suggested,
             category: e.category,
@@ -370,7 +379,21 @@ fn entity_views(case: &Case) -> Vec<EntityView> {
                 .mentions
                 .iter()
                 .zip(&e.needs_review)
-                .map(|(m, &needs_review)| MentionView { text: m.text.clone(), page: m.first_page(), needs_review })
+                .enumerate()
+                .map(|(index, (m, &needs_review))| {
+                    let context = m.context(case.text());
+                    let at = MentionRef { entity: e.id, index };
+                    let possible_owners =
+                        if needs_review { case.possible_owners(at).unwrap_or_default() } else { Vec::new() };
+                    MentionView {
+                        text: m.text.clone(),
+                        page: m.first_page(),
+                        needs_review,
+                        before: context.before,
+                        after: context.after,
+                        possible_owners,
+                    }
+                })
                 .collect(),
             id: e.id,
             entity_type: e.entity_type,
@@ -632,10 +655,11 @@ fn edit_entity(
     change_case(&session, doc, |c| c.edit_entity(id, entity_type, category.as_deref(), custom_label.as_deref()))
 }
 
-/// Xác nhận một Lần nhắc Cần duyệt đúng là của Thực thể đó.
+/// Người dùng chọn Lần nhắc `at` là của Thực thể `to` (có thể chính Thực thể
+/// đang giữ nó): hết Chưa chắc.
 #[tauri::command]
-fn mark_reviewed(doc: DocId, at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
-    change_case(&session, doc, |c| c.mark_reviewed(at))
+fn move_mention(doc: DocId, at: MentionRef, to: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.move_mention(at, to))
 }
 
 #[tauri::command]
@@ -872,7 +896,7 @@ fn main() {
             merge_entities,
             split_entity,
             edit_entity,
-            mark_reviewed,
+            move_mention,
             default_ground_truth_path,
             save_ground_truth,
             open_ground_truth,

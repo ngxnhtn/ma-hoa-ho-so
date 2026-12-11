@@ -24,7 +24,7 @@ interface Props {
   /** Kết quả đang hiển thị (để tô trên trang) và bấm vào một kết quả. */
   onResults(results: SearchResult[]): void;
   /** Yêu cầu tìm từ nơi khác (ví dụ "Tìm mọi chỗ giống thế này" khi bôi đen). */
-  request: { text: string; nonce: number } | null;
+  request: SearchRequest | null;
   onGoTo(page: number): void;
 }
 
@@ -36,9 +36,9 @@ export function SearchPanel(p: Props) {
   const [searched, setSearched] = useState("");
   const [message, setMessage] = useState("");
 
-  async function runSearch(text = query) {
+  async function runSearch(text = query, opts = options) {
     if (!text.trim()) return;
-    const found = await p.onSearch(text, options);
+    const found = await p.onSearch(text, opts);
     show(found);
     // Mặc định chọn mọi kết quả chưa thuộc Thực thể nào: che thừa thì bỏ được, sót mới nguy hiểm.
     setChosen(new Set(freeIndices(found)));
@@ -49,7 +49,9 @@ export function SearchPanel(p: Props) {
   useEffect(() => {
     if (!p.request) return;
     setQuery(p.request.text);
-    void runSearch(p.request.text);
+    const opts = p.request.ignoreDiacritics ? { ...options, ignore_diacritics: true } : options;
+    setOptions(opts);
+    void runSearch(p.request.text, opts);
     // Chỉ chạy khi có yêu cầu mới (nonce đổi), không chạy lại khi gõ.
   }, [p.request?.nonce]);
 
@@ -184,6 +186,13 @@ export function SearchPanel(p: Props) {
       )}
     </section>
   );
+}
+
+/** Yêu cầu tìm chữ `text`; `ignoreDiacritics`: bật Bỏ qua dấu (chữ lọc gõ không dấu). */
+export interface SearchRequest {
+  text: string;
+  nonce: number;
+  ignoreDiacritics?: boolean;
 }
 
 /** Chỉ số các kết quả chưa thuộc Thực thể nào. */

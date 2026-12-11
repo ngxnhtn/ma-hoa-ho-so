@@ -35,7 +35,7 @@ pub use output::{ColorMode, ExportOptions};
 pub use plan::{LabeledRegion, RedactionPlan};
 pub use reference_table::{ReferenceRow, ReferenceTable, TableFormat, reference_table_path};
 pub use review::{ManualRegion, Review, ReviewState, SEAL_LABEL};
-pub use search::{Mention, QueryKind, SearchOptions, WordSpan, search};
+pub use search::{Mention, MentionContext, QueryKind, SearchOptions, WordSpan, search};
 pub use seal::find_seals;
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};

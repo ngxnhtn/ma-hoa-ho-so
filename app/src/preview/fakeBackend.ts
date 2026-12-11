@@ -50,6 +50,12 @@ const PAGE_LINES: string[][] = [
     "",
     "QUYẾT ĐỊNH",
     "Tuyên bố bị cáo Trần Văn Bình phạm tội Trộm cắp tài sản.",
+    "",
+    "Người làm chứng: anh Đỗ Minh Tuấn, sinh năm 1992, CCCD số 001092004567, trú tại",
+    "số 15 ngõ 4 đường Lê Lợi, phường Bắc Sơn, tỉnh An Bình; chị Vũ Thị Mai, nhân viên",
+    "Công ty TNHH Bình Minh. Tang vật: điện thoại di động số IMEI 356938035643809.",
+    "Người liên quan: ông Lê Văn Bình, em họ bị cáo, trú tại thôn Đông.",
+    "Anh Tuấn và chị Mai đều xác nhận bị cáo Bình có mặt tại nhà ông Phạm Quốc Dũng.",
   ],
 ];
 
@@ -84,10 +90,19 @@ function words(page: number): WordView[] {
   return out;
 }
 
-/** Khung của mọi chỗ có cụm `value` trên các trang (mỗi chỗ một khung). */
-function phraseBoxes(value: string): { page: number; rect: Rect }[] {
+/** Một chỗ có cụm chữ: khung, vị trí (trang, từ) và sáu từ ngữ cảnh mỗi bên. */
+interface Found {
+  page: number;
+  word: number;
+  rect: Rect;
+  before: string;
+  after: string;
+}
+
+/** Mọi chỗ có cụm `value` trên các trang (mỗi chỗ một khung). */
+function phraseBoxes(value: string): Found[] {
   const needle = value.split(" ");
-  const out: { page: number; rect: Rect }[] = [];
+  const out: Found[] = [];
   PAGE_LINES.forEach((_, page) => {
     const ws = words(page);
     for (let i = 0; i + needle.length <= ws.length; i++) {
@@ -96,7 +111,16 @@ function phraseBoxes(value: string): { page: number; rect: Rect }[] {
       if (slice.every((w, k) => clean(w.text) === needle[k])) {
         const x = slice[0].bbox.x;
         const right = Math.max(...slice.map((w) => w.bbox.x + w.bbox.width));
-        out.push({ page, rect: { x: x - 1, y: slice[0].bbox.y - 1, width: right - x + 2, height: slice[0].bbox.height + 2 } });
+        const last = slice[slice.length - 1].text;
+        const before = ws.slice(Math.max(0, i - 6), i).map((w) => w.text).join(" ");
+        const after = [last.slice(clean(last).length), ...ws.slice(i + needle.length, i + needle.length + 6).map((w) => w.text)];
+        out.push({
+          page,
+          word: i,
+          rect: { x: x - 1, y: slice[0].bbox.y - 1, width: right - x + 2, height: slice[0].bbox.height + 2 },
+          before: before ? `${before} ` : "",
+          after: after.join(" "),
+        });
       }
     }
   });
@@ -132,7 +156,51 @@ const ENTITIES: FakeEntity[] = [
   { id: 8, type: "Address", value: "thôn Đông", label: "Địa chỉ #2", suggested: true },
   { id: 9, type: "Jurisdiction", value: "An Bình", label: "tỉnh A", suggested: true },
   { id: 10, type: "DocumentNumber", value: "12/2025/HS-ST", label: "Số văn bản #1", suggested: true },
+  { id: 11, type: "Person", value: "Đỗ Minh Tuấn", label: "Người #5", suggested: true },
+  { id: 12, type: "Person", value: "Vũ Thị Mai", label: "Người #6", suggested: true },
+  { id: 13, type: "IdNumber", value: "001092004567", label: "Giấy tờ #1", suggested: true },
+  { id: 14, type: "IdNumber", value: "356938035643809", label: "Giấy tờ #2" },
+  { id: 15, type: "Address", value: "số 15 ngõ 4 đường Lê Lợi", label: "Địa chỉ #3", suggested: true },
+  { id: 16, type: "Organization", value: "Công ty TNHH Bình Minh", label: "Công ty TNHH B", suggested: true },
+  { id: 17, type: "Person", value: "Lê Văn Bình", label: "Người #7", suggested: true },
 ];
+
+/** Tên gọi "Bình" đứng riêng: hai người cùng mang, nên mỗi chỗ là một chỗ Chưa chắc. */
+const LONE = { word: "Bình", owners: [1, 17] };
+
+/** Một Lần nhắc giả: chỗ trên trang, vị trí đọc, và khoá nếu là tên gọi đứng riêng. */
+interface Placed extends Found {
+  text: string;
+  pos: number;
+  lone: string | null;
+}
+
+/** Các Lần nhắc của từng Thực thể còn lại, theo thứ tự đọc. */
+function layout(doc: Doc): Map<number, Placed[]> {
+  const present = ENTITIES.filter((e) => !doc.removed.has(e.id));
+  const out = new Map<number, Placed[]>();
+  const taken = new Set<string>();
+  for (const e of present) {
+    const n = e.value.split(" ").length;
+    const found = phraseBoxes(e.value).map((f) => ({ ...f, text: e.value, pos: f.page * 1e6 + f.word, lone: null }));
+    found.forEach((f) => Array.from({ length: n }, (_, k) => taken.add(`${f.page}:${f.word + k}`)));
+    out.set(e.id, found);
+  }
+  const owners = LONE.owners.filter((id) => out.has(id));
+  for (const f of phraseBoxes(LONE.word)) {
+    const key = `${f.page}:${f.word}`;
+    if (taken.has(key) || doc.loneRemoved.has(key) || owners.length === 0) continue;
+    const pos = f.page * 1e6 + f.word;
+    // Tạm gán cho người được nhắc gần nhất phía trước, như Che đồng loạt.
+    const before = owners
+      .map((id) => ({ id, at: Math.max(-1, ...out.get(id)!.filter((m) => m.pos < pos).map((m) => m.pos)) }))
+      .sort((a, b) => b.at - a.at)[0];
+    const owner = doc.loneOwner.get(key) ?? before.id;
+    out.get(owner)?.push({ ...f, text: LONE.word, pos, lone: key });
+  }
+  for (const list of out.values()) list.sort((a, b) => a.pos - b.pos);
+  return out;
+}
 
 interface Doc {
   manual: ManualRegion[];
@@ -145,6 +213,10 @@ interface Doc {
   marking: boolean;
   /** Vừa Xoá hết chỗ che: các Thực thể đã xoá không còn tính là chỗ đã xoá. */
   cleared: boolean;
+  /** Tên gọi đứng riêng (khoá `trang:từ`): người dùng đã chọn là của ai, đã chọn xong, đã bỏ. */
+  loneOwner: Map<string, number>;
+  loneConfirmed: Set<string>;
+  loneRemoved: Set<string>;
 }
 
 const docs = new Map<number, Doc>();
@@ -166,10 +238,22 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
   const entities: EntityView[] = [];
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
-  for (const e of ENTITIES.filter((e) => !doc.removed.has(e.id))) {
-    const found = phraseBoxes(e.value);
-    // Một Lần nhắc Cần duyệt, như Che đồng loạt gắn cờ khi không chắc.
-    const mentions = found.map((f, i) => ({ text: e.value, page: f.page, needs_review: e.id === 1 && i === 1 }));
+  const placed = layout(doc);
+  const present = ENTITIES.filter((e) => placed.has(e.id)).map((e) => ({ e, found: placed.get(e.id)! }));
+  const firsts = present.map(({ found }) => found[0]?.pos ?? Infinity).sort((a, b) => a - b);
+  const loneOwners = LONE.owners.filter((id) => placed.has(id));
+  for (const { e, found } of present) {
+    const mentions = found.map((f) => {
+      const unsure = f.lone !== null && !doc.loneConfirmed.has(f.lone);
+      return {
+        text: f.text,
+        page: f.page,
+        needs_review: unsure,
+        before: f.before,
+        after: f.after,
+        possible_owners: unsure ? loneOwners : [],
+      };
+    });
     const kept = e.kept || doc.kept.has(e.id);
     entities.push({
       id: e.id,
@@ -182,6 +266,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       value: e.value,
       mention_count: mentions.length,
       first_page: mentions[0]?.page ?? 0,
+      appearance: firsts.indexOf(found[0]?.pos ?? Infinity),
       mentions,
       needs_review: mentions.filter((m) => m.needs_review).length,
     });
@@ -276,6 +361,9 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         personRedaction: (args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION,
         marking: false,
         cleared: false,
+        loneOwner: new Map(),
+        loneConfirmed: new Set(),
+        loneRemoved: new Set(),
       });
       setTimeout(() => scheduleOcr(id), 50);
       return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
@@ -350,12 +438,25 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         doc!.steps++;
       }
       return view(doc!, done);
+    case "move_mention":
+    case "split_entity":
+    case "remove_mention": {
+      // Chỉ tên gọi đứng riêng là đổi được trong bản xem thử.
+      const at = (args.at as { entity: number; index: number } | undefined) ?? {
+        entity: Number(args.id),
+        index: (args.indices as number[])[0],
+      };
+      const key = layout(doc!).get(at.entity)?.[at.index]?.lone;
+      if (key && cmd === "remove_mention") doc!.loneRemoved.add(key);
+      else if (key) {
+        doc!.loneConfirmed.add(key);
+        if (cmd === "move_mention") doc!.loneOwner.set(key, Number(args.to));
+      }
+      return step();
+    }
     case "add_mentions":
     case "merge_entities":
-    case "split_entity":
     case "edit_entity":
-    case "mark_reviewed":
-    case "remove_mention":
       return step();
     case "open_ground_truth":
       doc!.marking = true;

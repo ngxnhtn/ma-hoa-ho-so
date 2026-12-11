@@ -1,0 +1,510 @@
+// Thẻ Thực thể của cột phải. Đầu thẻ: thanh báo chỗ Chưa chắc (nếu có), ô lọc,
+// chip lọc (Trang này, Giữ lại), cách xếp và Cách che Người. Dưới: danh sách
+// Thực thể (nhóm theo Nhãn che thu gọn được, hoặc phẳng), rồi nhóm Vùng che
+// không gắn Thực thể. Bấm một Thực thể thì màn chi tiết (EntityDetail) thay chỗ
+// danh sách; đang hỏi lần lượt các chỗ Chưa chắc (UncertainReview) thì màn đó.
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
+import { LabelChip } from "./LabelChip";
+import { UncertainBanner, UncertainReview } from "./UncertainReview";
+import type { Choice, UncertainItem } from "./uncertain";
+import {
+  SEAL_LABEL,
+  type EntityEdit,
+  type EntityId,
+  type EntityType,
+  type EntityTypeInfo,
+  type EntityView,
+  type ManualRegion,
+  type MentionRef,
+  type PersonRedaction,
+} from "./engine";
+import { SEAL_COLOR, TYPE_COLOR } from "./entityTypeColors";
+import { EntityDetail } from "./EntityDetail";
+import { PERSON_REDACTIONS } from "./personRedaction";
+import { ENTITY_SORTS, useEntitySort, type EntitySort } from "./sidePrefs";
+
+interface Props {
+  entityTypes: EntityTypeInfo[];
+  entities: EntityView[];
+  /** Vùng che không gắn Thực thể: vẽ tay và con dấu. */
+  manualRegions: ManualRegion[];
+  /** OCR đã xong (Hồ sơ đã có). */
+  caseReady: boolean;
+  /** Trang đang xem, cho chip Trang này. */
+  page: number;
+  /** `null` khi chưa có Hồ sơ. */
+  personRedaction: PersonRedaction | null;
+  onPersonRedaction(style: PersonRedaction): void;
+  /** Thực thể đang mở ở màn chi tiết (tô sáng trên trang). */
+  open: EntityId | null;
+  onOpen(id: EntityId | null): void;
+  /** Lần nhắc đang chọn trên trang. */
+  selectedMention: MentionRef | null;
+  /** Vùng che vẽ tay đang chọn trên trang. */
+  selectedRegion: string | null;
+  onSelectRegion(region: ManualRegion): void;
+  /** Nhảy tới một Lần nhắc và chọn nó trên trang. */
+  onGoToMention(at: MentionRef, page: number): void;
+  /** Tìm chữ trong văn bản để che (sang thẻ Tìm để che); `ignoreDiacritics`: chữ gõ không dấu. */
+  onSearchText(text: string, ignoreDiacritics: boolean): void;
+  onRemove(id: EntityId): void;
+  onKeep(id: EntityId, kept: boolean): void;
+  /** Ném lỗi khi Tên nhãn trùng (khi đó không đổi gì). */
+  onEdit(id: EntityId, edit: EntityEdit): Promise<void>;
+  onMerge(from: EntityId, into: EntityId): Promise<void>;
+  onSplit(id: EntityId, indices: number[]): Promise<void>;
+  onRemoveMention(at: MentionRef): Promise<void>;
+  /** Các chỗ Chưa chắc, theo thứ tự trên trang. */
+  uncertain: UncertainItem[];
+  /** Đang hỏi lần lượt: câu thứ mấy trong `uncertain`; `null`: không hỏi. */
+  reviewIndex: number | null;
+  onReviewIndex(index: number | null): void;
+  /** Trả lời "là ai?" cho một chỗ Chưa chắc. */
+  onChoose(at: MentionRef, choice: Choice): void;
+  /** Tab đang xem: chỉ tab này nhận phím tắt. */
+  active: boolean;
+}
+
+/** Chip lọc: mỗi lúc một chip. */
+type Chip = "all" | "page" | "kept";
+
+type Row = { kind: "entity"; entity: EntityView } | { kind: "region"; region: ManualRegion };
+
+/** Một nhóm của danh sách; `title` rỗng: không có tiêu đề (danh sách phẳng). */
+interface Section {
+  key: string;
+  title: string;
+  color: string;
+  rows: Row[];
+}
+
+const REGIONS_KEY = "regions";
+const PLAIN_REGION = "Ô đen không chữ";
+
+export function EntityPanel(p: Props) {
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<Chip>("all");
+  const [sort, setSort] = useEntitySort();
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const listRef = useRef<HTMLDivElement>(null);
+  /** Chỗ đang cuộn của danh sách (cả khi màn chi tiết mở từ trang), để quay lại đúng chỗ. */
+  const savedScroll = useRef(0);
+  /** Thực thể vừa xem ở màn chi tiết: quay lại thì đưa con trỏ phím về dòng của nó. */
+  const lastOpen = useRef<EntityId | null>(null);
+  /** Màn chi tiết mở từ danh sách (không phải từ trang): đưa con trỏ phím vào đó. */
+  const openedFromList = useRef(false);
+
+  const typeName = (t: EntityType) => p.entityTypes.find((x) => x.id === t)?.name ?? t;
+  const needle = fold(query.trim());
+  /** Đang gõ lọc: mọi nhóm mở ra, để không kết quả nào bị nhóm thu gọn che mất. */
+  const searching = needle !== "";
+
+  const entityMatches = (e: EntityView) =>
+    (!needle || [e.value, e.label ?? "", e.category ?? "", ...e.mentions.map((m) => m.text)].some((s) => fold(s).includes(needle))) &&
+    (chip === "all" ||
+      (chip === "page" && onPage(e, p.page)) ||
+      (chip === "kept" && e.kept));
+  const regionMatches = (r: ManualRegion) =>
+    (!needle || fold(regionName(r)).includes(needle)) && (chip === "all" || (chip === "page" && r.page === p.page));
+
+  const sections = useMemo(
+    () => buildSections(p.entities.filter(entityMatches), p.manualRegions.filter(regionMatches), sort, p.entityTypes),
+    // entityMatches, regionMatches chỉ đổi theo các giá trị dưới đây.
+    [p.entities, p.manualRegions, sort, p.entityTypes, needle, chip, p.page],
+  );
+  const isOpen = (s: Section) => searching || !s.title || !collapsed.has(s.key);
+  /** Các Thực thể đang hiện, theo thứ tự trên màn: ‹ › ở màn chi tiết đi theo thứ tự này. */
+  const shown = sections.filter(isOpen).flatMap((s) => s.rows.flatMap((r) => (r.kind === "entity" ? [r.entity.id] : [])));
+
+  const counts: Record<Chip, number> = {
+    all: p.entities.length + p.manualRegions.length,
+    page: p.entities.filter((e) => onPage(e, p.page)).length + p.manualRegions.filter((r) => r.page === p.page).length,
+    kept: p.entities.filter((e) => e.kept).length,
+  };
+
+  const openEntity = p.entities.find((e) => e.id === p.open) ?? null;
+
+  // Quay lại từ màn chi tiết: về đúng chỗ đang cuộn, con trỏ phím ở dòng vừa xem.
+  useLayoutEffect(() => {
+    if (openEntity) return;
+    openedFromList.current = false;
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = savedScroll.current;
+    if (lastOpen.current !== null) {
+      list.querySelector<HTMLElement>(`[data-entity="${lastOpen.current}"]`)?.focus({ preventScroll: true });
+      lastOpen.current = null;
+    }
+  }, [openEntity]);
+
+  function open(id: EntityId) {
+    openedFromList.current = true;
+    p.onOpen(id);
+  }
+
+  if (p.reviewIndex !== null) {
+    return (
+      <UncertainReview
+        items={p.uncertain}
+        index={p.reviewIndex}
+        entities={p.entities}
+        active={p.active}
+        onChoose={p.onChoose}
+        onSkip={() => p.onReviewIndex((p.reviewIndex ?? 0) + 1)}
+        onRestart={() => p.onReviewIndex(0)}
+        onExit={() => p.onReviewIndex(null)}
+      />
+    );
+  }
+
+  if (openEntity) {
+    const at = shown.indexOf(openEntity.id);
+    const go = (i: number) => p.onOpen(shown[i]);
+    return (
+      <EntityDetail
+        entity={openEntity}
+        takeFocus={openedFromList.current}
+        entityTypes={p.entityTypes}
+        entities={p.entities}
+        position={at >= 0 ? { index: at, total: shown.length } : null}
+        onPrev={at > 0 ? () => go(at - 1) : null}
+        onNext={at >= 0 && at < shown.length - 1 ? () => go(at + 1) : null}
+        onBack={() => {
+          lastOpen.current = openEntity.id;
+          p.onOpen(null);
+        }}
+        selectedMention={p.selectedMention?.entity === openEntity.id ? p.selectedMention.index : null}
+        onGoToMention={p.onGoToMention}
+        onKeep={p.onKeep}
+        onRemove={p.onRemove}
+        onEdit={p.onEdit}
+        onMerge={p.onMerge}
+        onSplit={p.onSplit}
+        onChoose={p.onChoose}
+        onRemoveMention={p.onRemoveMention}
+      />
+    );
+  }
+
+  if (p.entities.length === 0 && p.manualRegions.length === 0) {
+    return (
+      <div className="empty">
+        <Tags size={28} strokeWidth={1.5} className="empty-icon" />
+        <p>{p.caseReady ? "Chưa có Thực thể nào." : "Chờ OCR xong để duyệt Thực thể."}</p>
+        {p.caseReady && (
+          <p className="hint" style={{ marginTop: 4 }}>
+            Bôi đen chữ trên trang, dùng Tìm để che, hoặc bấm Đề xuất che để nhận diện tự động.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const toggle = (key: string) =>
+    setCollapsed((c) => {
+      const n = new Set(c);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  const flat = sort !== "type";
+  const nothing = sections.every((s) => s.rows.length === 0);
+
+  return (
+    <>
+      {p.uncertain.length > 0 && <UncertainBanner count={p.uncertain.length} onStart={() => p.onReviewIndex(0)} />}
+      <div className="list-tools">
+        <div className="filter-field">
+          <Search size={14} className="filter-icon" />
+          <input
+            className="field"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.stopPropagation();
+                setQuery("");
+              }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                listRef.current?.querySelector<HTMLElement>("[data-row]")?.focus();
+              }
+            }}
+            placeholder="Lọc theo tên, Tên nhãn, chữ…"
+            aria-label="Lọc danh sách Thực thể"
+          />
+        </div>
+        <div className="chips" role="group" aria-label="Lọc theo trạng thái">
+          {CHIPS.map((c) => (
+            <button
+              key={c.id}
+              className="chip"
+              aria-pressed={chip === c.id}
+              onClick={() => setChip(chip === c.id ? "all" : c.id)}
+              title={c.title}
+            >
+              {c.name}
+              <span className="chip-count">{counts[c.id]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="list-options">
+          <label className="inline-select">
+            <span>Xếp</span>
+            <select className="field field-sm" value={sort} onChange={(e) => setSort(e.target.value as EntitySort)}>
+              {ENTITY_SORTS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {p.personRedaction && (
+            <label className="inline-select" title="Cách che Người của Tài liệu này">
+              <span>Che Người</span>
+              <select
+                className="field field-sm"
+                value={p.personRedaction}
+                onChange={(e) => p.onPersonRedaction(e.target.value as PersonRedaction)}
+              >
+                {PERSON_REDACTIONS.map((o) => (
+                  <option key={o.id} value={o.id} title={`${o.title}, ví dụ: ${o.example}`}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+      <div
+        className="list-scroll"
+        ref={listRef}
+        onKeyDown={moveFocus}
+        onScroll={(e) => (savedScroll.current = e.currentTarget.scrollTop)}
+      >
+        {nothing && <p className="hint list-empty">{emptyText(chip, searching)}</p>}
+        {sections.map((s) =>
+          s.rows.length === 0 ? null : (
+            <section key={s.key} aria-label={s.title || "Thực thể"}>
+              {s.title && (
+                <button
+                  className="group-title"
+                  data-row
+                  aria-expanded={isOpen(s)}
+                  onClick={() => toggle(s.key)}
+                  disabled={searching}
+                  title={searching ? "Đang lọc: mọi nhóm đều mở" : isOpen(s) ? "Thu gọn" : "Mở ra"}
+                >
+                  {isOpen(s) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <span className="type-dot" style={{ background: s.color }} />
+                  <span className="group-name">{s.title}</span>
+                  <span className="group-count">{s.rows.length}</span>
+                </button>
+              )}
+              {isOpen(s) && (
+                <ul className="list">
+                  {s.rows.map((r) =>
+                    r.kind === "entity" ? (
+                      <EntityRow
+                        key={`e${r.entity.id}`}
+                        entity={r.entity}
+                        typeName={flat ? typeName(r.entity.entity_type) : null}
+                        onOpen={() => open(r.entity.id)}
+                        onKeep={p.onKeep}
+                        onRemove={p.onRemove}
+                      />
+                    ) : (
+                      <RegionRow
+                        key={`r${r.region.id}`}
+                        region={r.region}
+                        selected={r.region.id === p.selectedRegion}
+                        onSelect={() => p.onSelectRegion(r.region)}
+                      />
+                    ),
+                  )}
+                </ul>
+              )}
+            </section>
+          ),
+        )}
+        {searching && p.caseReady && (
+          <button className="search-text-row" data-row onClick={() => p.onSearchText(query.trim(), fold(query) === query.toLowerCase())}>
+            <Search size={14} />
+            <span>
+              Tìm “<b>{query.trim()}</b>” trong văn bản để che…
+            </span>
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const CHIPS: { id: Chip; name: string; title: string }[] = [
+  { id: "all", name: "Tất cả", title: "Mọi Thực thể và Vùng che" },
+  { id: "page", name: "Trang này", title: "Thực thể có Lần nhắc, Vùng che ở trang đang xem" },
+  { id: "kept", name: "Giữ lại", title: "Thực thể Giữ lại (không che)" },
+];
+
+function emptyText(chip: Chip, searching: boolean): string {
+  if (searching) return "Không có Thực thể nào khớp.";
+  if (chip === "page") return "Trang này chưa che gì.";
+  if (chip === "kept") return "Không có Thực thể nào Giữ lại.";
+  return "Không có gì.";
+}
+
+/** Chia nhóm theo cách xếp: theo Nhãn che, hoặc một danh sách phẳng; Vùng che không gắn Thực thể luôn ở cuối. */
+function buildSections(
+  entities: EntityView[],
+  regions: ManualRegion[],
+  sort: EntitySort,
+  entityTypes: EntityTypeInfo[],
+): Section[] {
+  // Engine trả về theo Nhãn che, trong nhóm theo thứ tự xuất hiện.
+  const sections: Section[] =
+    sort === "type"
+      ? entityTypes.map((t) => ({
+          key: t.id,
+          title: t.name,
+          color: TYPE_COLOR[t.id],
+          rows: entities.filter((e) => e.entity_type === t.id).map((entity) => ({ kind: "entity" as const, entity })),
+        }))
+      : [
+          {
+            key: "all",
+            title: "",
+            color: "",
+            rows: [...entities]
+              .sort((a, b) => (sort === "mentions" ? b.mention_count - a.mention_count : 0) || a.appearance - b.appearance)
+              .map((entity) => ({ kind: "entity" as const, entity })),
+          },
+        ];
+  const placed = [...regions].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+  sections.push({
+    key: REGIONS_KEY,
+    title: "Vùng che không gắn Thực thể",
+    color: "var(--text)",
+    rows: placed.map((region) => ({ kind: "region" as const, region })),
+  });
+  return sections;
+}
+
+function EntityRow({
+  entity: e,
+  typeName,
+  onOpen,
+  onKeep,
+  onRemove,
+}: {
+  entity: EntityView;
+  /** Tên Nhãn che, khi danh sách không chia nhóm theo Nhãn che. */
+  typeName: string | null;
+  onOpen(): void;
+  onKeep(id: EntityId, kept: boolean): void;
+  onRemove(id: EntityId): void;
+}) {
+  const pages = [...new Set(e.mentions.map((m) => m.page))];
+  const meta = [
+    typeName,
+    e.category,
+    `${e.mention_count} Lần nhắc`,
+    pageRanges(pages),
+  ].filter(Boolean);
+  const uncertain = e.needs_review > 0;
+  return (
+    <li>
+      <div className={`entity-row${e.kept ? " kept" : ""}${uncertain ? " uncertain" : ""}`}>
+        <button className="entity-main" data-row data-entity={e.id} onClick={onOpen} title="Xem chi tiết và các Lần nhắc">
+          {typeName && <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />}
+          <span className="entity-text">
+            <span className="entity-value">{e.value}</span>
+            {uncertain && (
+              <span className="entity-uncertain">
+                <TriangleAlert size={11} />
+                {e.needs_review} chỗ chưa chắc
+              </span>
+            )}
+            <span className="entity-meta">{meta.join(" · ")}</span>
+          </span>
+          <LabelChip entity={e} />
+        </button>
+        <span className="row-actions">
+          <button
+            className="btn btn-ghost btn-icon btn-sm"
+            aria-pressed={e.kept}
+            onClick={() => onKeep(e.id, !e.kept)}
+            title={e.kept ? "Đang Giữ lại (không che). Bấm để che lại" : "Giữ lại: không che Thực thể này"}
+            aria-label={e.kept ? "Che lại" : "Giữ lại"}
+          >
+            {e.kept ? <EyeOff size={14} /> : <Eye size={14} />}
+          </button>
+          <button
+            className="btn btn-danger btn-icon btn-sm"
+            onClick={() => onRemove(e.id)}
+            title="Xoá Thực thể: các Lần nhắc của nó sẽ không còn bị che (Hoàn tác được)"
+            aria-label="Xoá"
+          >
+            <Trash2 size={14} />
+          </button>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function RegionRow({ region: r, selected, onSelect }: { region: ManualRegion; selected: boolean; onSelect(): void }) {
+  return (
+    <li>
+      <div className={`entity-row${selected ? " selected" : ""}`}>
+        <button className="entity-main" data-row onClick={onSelect} title="Xem trên trang và chọn Vùng che này">
+          <span className="type-dot" style={{ background: r.seal ? SEAL_COLOR : "var(--text)" }} />
+          <span className="entity-text">
+            <span className="entity-value">{regionName(r)}</span>
+            <span className="entity-meta">tr. {r.page + 1}</span>
+          </span>
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function regionName(r: ManualRegion): string {
+  return r.seal ? SEAL_LABEL : PLAIN_REGION;
+}
+
+/** Thực thể có Lần nhắc ở trang `page`. */
+function onPage(e: EntityView, page: number): boolean {
+  return e.mentions.some((m) => m.page === page);
+}
+
+/** ↑↓ đi giữa các dòng (và tiêu đề nhóm) của danh sách. */
+function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-row]:not(:disabled)")];
+  const i = rows.indexOf(document.activeElement as HTMLElement);
+  const next = i < 0 ? rows[0] : rows[e.key === "ArrowDown" ? i + 1 : i - 1];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
+
+/** "tr. 1–3, 5": các trang (đếm từ 0) gộp thành khoảng liền. */
+export function pageRanges(pages: number[]): string {
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j > i ? `${sorted[i] + 1}–${sorted[j] + 1}` : `${sorted[i] + 1}`);
+    i = j + 1;
+  }
+  return parts.length ? `tr. ${parts.join(", ")}` : "";
+}
+
+/** Chữ để so khi lọc: chữ thường, bỏ dấu ("Hùng" và "hung" như nhau). */
+function fold(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
+}

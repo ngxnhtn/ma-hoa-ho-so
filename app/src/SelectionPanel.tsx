@@ -1,7 +1,7 @@
-// Thẻ "Đang chọn" ở đầu cột phải: thao tác trên thứ đang chọn trên trang. Với
-// Vùng che vẽ tay: gắn Nhãn che Con dấu, chữ ký, gắn vào Thực thể, hoặc xoá; với
-// một Lần nhắc: bỏ Lần nhắc.
-import { MousePointer2, SquareDashed, Trash2, X } from "lucide-react";
+// Thẻ "Đang chọn" ở đầu cột phải, cho Vùng che vẽ tay đang chọn trên trang: gắn
+// Nhãn che Con dấu, chữ ký, gắn vào Thực thể, hoặc xoá. (Lần nhắc đang chọn thì
+// hiện ở màn chi tiết Thực thể của nó.)
+import { SquareDashed, Trash2 } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
 import { SEAL_COLOR } from "./entityTypeColors";
 import {
@@ -9,7 +9,6 @@ import {
   type EntityTypeInfo,
   type EntityView,
   type ManualRegion,
-  type MentionRef,
   type NewEntityDetails,
   type Target,
 } from "./engine";
@@ -19,14 +18,12 @@ interface Props {
   entities: EntityView[];
   /** Vùng che vẽ tay đang chọn, nếu có. */
   region: ManualRegion | null;
-  selectedMention: MentionRef | null;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
   onAttach(target: Target, details?: NewEntityDetails): Promise<void>;
   onDeleteRegion(): void;
   /** Gắn hay bỏ Nhãn che Con dấu, chữ ký cho Vùng che vẽ tay đang chọn. */
   onSealChange(seal: boolean): void;
-  onRemoveMention(): Promise<void>;
 }
 
 export function SelectionPanel(p: Props) {
@@ -63,26 +60,6 @@ export function SelectionPanel(p: Props) {
             Xoá Vùng che
           </button>
         </div>
-      </section>
-    );
-  }
-  if (p.selectedMention) {
-    const at = p.selectedMention;
-    const e = p.entities.find((x) => x.id === at.entity);
-    if (!e) return null;
-    return (
-      <section className="card selection-card" aria-label="Lần nhắc đang chọn">
-        <div className="card-title">
-          <MousePointer2 size={14} />
-          Đang chọn · Lần nhắc {at.index + 1}/{e.mention_count}
-        </div>
-        <div style={{ marginBottom: 8 }}>
-          <b>{e.label ?? "Giữ lại"}</b> <span className="muted">· {e.value}</span>
-        </div>
-        <button className="btn btn-sm" onClick={() => void p.onRemoveMention()} title="Chỗ này không bị che nữa">
-          <X size={14} />
-          Bỏ Lần nhắc này
-        </button>
       </section>
     );
   }

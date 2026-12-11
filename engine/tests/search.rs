@@ -117,3 +117,35 @@ fn ocr_tolerance_does_not_turn_a_short_name_into_its_neighbours() {
 
     assert_eq!(texts(&search(&d, "Lan", OCR_TOLERANT)), ["Lan"]);
 }
+
+#[test]
+fn a_mention_reads_with_six_words_of_context_either_side_and_its_attached_punctuation() {
+    let d = doc(&[&["Thành phần gồm có: Bị hại là ông Phạm Quốc Dũng, sinh năm 1985, trú tại thôn Đông, xã An Hòa."]]);
+    let hit = search(&d, "Phạm Quốc Dũng", EXACT).remove(0);
+
+    let context = hit.context(&d);
+
+    assert_eq!(context.before, "gồm có: Bị hại là ông ");
+    assert_eq!(context.after, ", sinh năm 1985, trú tại thôn");
+}
+
+#[test]
+fn the_context_of_a_mention_stays_on_its_page() {
+    let d = doc(&[&["Bị cáo (Bình)"], &["Bình khai"]]);
+    let hits = search(&d, "Bình", EXACT);
+
+    let contexts: Vec<(String, String)> = hits.iter().map(|h| h.context(&d)).map(|c| (c.before, c.after)).collect();
+
+    assert_eq!(contexts, [("Bị cáo (".into(), ")".into()), ("".into(), " khai".into())]);
+}
+
+#[test]
+fn a_hand_drawn_mention_reads_with_the_words_around_the_words_under_it() {
+    let d = doc(&[&["Bị hại là ông Phạm Quốc Dũng, sinh năm 1985"]]);
+    let hit = search(&d, "Phạm Quốc Dũng", EXACT).remove(0);
+    let drawn = Mention { spans: Vec::new(), ..hit };
+
+    let context = drawn.context(&d);
+
+    assert_eq!((context.before.as_str(), context.after.as_str()), ("Bị hại là ông ", " sinh năm 1985"));
+}

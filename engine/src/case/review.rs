@@ -1,11 +1,11 @@
-//! Duyệt: gộp, tách, đổi Nhãn che, bỏ cờ Cần duyệt.
+//! Duyệt: gộp, tách, đổi Nhãn che, bỏ cờ Chưa chắc.
 
 use super::{Case, EntityId, MentionRef, Origin};
 use crate::{EntityType, Error, Mention, Result};
 
 impl Case {
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
-    /// biến mất. Cờ Cần duyệt giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
+    /// biến mất. Cờ Chưa chắc giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
     pub fn merge(&mut self, from: EntityId, into: EntityId) -> Result<()> {
         self.index_of(into)?;
         if from == into {
@@ -17,7 +17,7 @@ impl Case {
 
     /// Tách các Lần nhắc ở vị trí `indices` của `from` thành một Thực thể mới
     /// cùng Nhãn che, Nhãn che tự đặt và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
-    /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Cần duyệt.
+    /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Chưa chắc.
     pub fn split(&mut self, from: EntityId, indices: &[usize]) -> Result<EntityId> {
         let i = self.index_of(from)?;
         if indices.is_empty() {
@@ -79,12 +79,27 @@ impl Case {
         Ok(())
     }
 
-    /// Người dùng xác nhận Lần nhắc đúng là của Thực thể này: bỏ cờ Cần duyệt.
+    /// Người dùng xác nhận Lần nhắc đúng là của Thực thể này: hết Chưa chắc.
     pub fn mark_reviewed(&mut self, at: MentionRef) -> Result<()> {
-        let e = &self.entities[self.index_of(at.entity)?];
-        let m = e.mentions.get(at.index).ok_or(Error::InvalidMention)?.clone();
+        self.move_mention(at, at.entity)
+    }
+
+    /// Người dùng chọn Lần nhắc `at` là của Thực thể `to`: chuyển sang đó (khi
+    /// khác Thực thể đang giữ nó), hết Chưa chắc, và Che đồng loạt không gắn cờ
+    /// lại. Thực thể cũ hết Lần nhắc thì bị bỏ.
+    pub fn move_mention(&mut self, at: MentionRef, to: EntityId) -> Result<()> {
+        self.index_of(to)?;
+        let i = self.index_of(at.entity)?;
+        let m = self.entities[i].mentions.get(at.index).ok_or(Error::InvalidMention)?.clone();
         self.confirm(std::slice::from_ref(&m));
-        Ok(())
+        if to == at.entity {
+            return Ok(());
+        }
+        self.entities[i].mentions.remove(at.index);
+        if self.entities[i].mentions.is_empty() {
+            self.entities.remove(i);
+        }
+        self.receive(to, vec![m])
     }
 
     /// Người dùng đã quyết định các Lần nhắc này thuộc Thực thể nào.

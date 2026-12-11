@@ -89,8 +89,14 @@ fn every_review_action_can_be_undone_and_redone_exactly() {
         .entities()
         .into_iter()
         .find_map(|e| Some(MentionRef { entity: e.id, index: e.needs_review.iter().position(|&f| f)? }))
-        .expect("Che đồng loạt gắn cờ Cần duyệt cho chữ Hùng đứng một mình");
-    act(&mut review, "xác nhận Lần nhắc Cần duyệt", |s| s.case_mut()?.mark_reviewed(flagged));
+        .expect("Che đồng loạt gắn cờ Chưa chắc cho chữ Hùng đứng một mình");
+    let other = *case(&review)
+        .possible_owners(flagged)
+        .unwrap()
+        .iter()
+        .find(|id| **id != flagged.entity)
+        .expect("chữ Hùng có thể là người kia");
+    act(&mut review, "chuyển Lần nhắc Chưa chắc sang người kia", |s| s.case_mut()?.move_mention(flagged, other));
 
     let tran = id_of(&review, "Trần Mạnh Hùng");
     act(&mut review, "gộp", |s| s.case_mut()?.merge(tran, nguyen));

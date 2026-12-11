@@ -1,8 +1,9 @@
 // Màn Duyệt của một Tài liệu (một tab). Thanh công cụ: lịch sử và công cụ bên
-// trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải: thứ
-// đang chọn, rồi hai thẻ Thực thể và Tìm để che. Mỗi tab có Hồ sơ riêng; tab
-// bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+// trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải (kéo
+// mép trái để đổi bề rộng): Vùng che vẽ tay đang chọn, rồi hai thẻ Thực thể và
+// Tìm để che. Mỗi tab có Hồ sơ riêng; tab bị ẩn giữ nguyên trạng thái nhưng bỏ
+// ảnh trang khỏi bộ nhớ.
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ChevronLeft,
@@ -16,6 +17,7 @@ import {
   SquareDashed,
   Tags,
   TextCursor,
+  TriangleAlert,
   Redo2,
   Undo2,
   ZoomIn,
@@ -23,14 +25,15 @@ import {
 } from "lucide-react";
 import { Menu } from "./Menu";
 import { PageCanvas } from "./PageCanvas";
-import { SearchPanel } from "./SearchPanel";
-import { EntityList } from "./EntityList";
+import { SearchPanel, type SearchRequest } from "./SearchPanel";
+import { EntityPanel } from "./EntityPanel";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
-import { PERSON_REDACTIONS } from "./personRedaction";
+import { setSidebarWidth, SIDEBAR_MIN } from "./sidePrefs";
+import { mentionKey, uncertainItems, type Choice } from "./uncertain";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, ocrFinished, type Ocr } from "./OcrBanner";
 import { SuggestDialog } from "./SuggestDialog";
@@ -44,7 +47,7 @@ import {
   removeMention,
   mergeEntities,
   splitEntity,
-  markReviewed,
+  moveMention,
   findEntities,
   pageWords,
   redo,
@@ -169,7 +172,7 @@ function DocumentViewImpl(p: Props) {
   );
   /** Thực thể vừa dùng, gần nhất trước (cho menu "Thêm vào"). */
   const [recent, setRecent] = useState<EntityId[]>([]);
-  const [searchRequest, setSearchRequest] = useState<{ text: string; nonce: number } | null>(null);
+  const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
   const [status, setStatus] = useState(`${pages.length} trang`);
   const [caseState, setCaseState] = useState<CaseView>(EMPTY_CASE);
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -177,6 +180,8 @@ function DocumentViewImpl(p: Props) {
   const [choosingSuggest, setChoosingSuggest] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const { onChanged } = p;
+  /** Đang hỏi lần lượt các chỗ Chưa chắc: câu thứ mấy; `null`: không hỏi. */
+  const [reviewIndex, setReviewIndex] = useState<number | null>(null);
   /** Vùng che vẽ tay chưa gắn Thực thể. */
   const regions = caseState.manual_regions;
   const selectedRegion = regions.find((r) => r.id === selectedId) ?? null;
@@ -273,6 +278,67 @@ function DocumentViewImpl(p: Props) {
     if (searchRequest) setSideTab("search");
   }, [searchRequest]);
 
+  /** Các chỗ Chưa chắc theo thứ tự trên trang. */
+  const uncertain = useMemo(() => uncertainItems(caseState), [caseState]);
+  const uncertainKeys = useMemo(() => new Set(uncertain.map((i) => mentionKey(i.at))), [uncertain]);
+  const reviewItem = reviewIndex === null ? null : (uncertain[reviewIndex] ?? null);
+
+  // Đang hỏi lần lượt: trang nhảy tới chỗ của câu đang hỏi và chọn nó (cả sau
+  // mỗi lần trả lời, vì Hồ sơ đổi thì bỏ chọn).
+  useEffect(() => {
+    if (!reviewItem) return;
+    setPage(reviewItem.mention.page);
+    setSelectedMention(reviewItem.at);
+    // Chỉ khi sang câu khác hay Hồ sơ đổi, không phải mỗi lần vẽ.
+  }, [reviewItem && mentionKey(reviewItem.at), caseState]);
+
+  /** Hỏi lần lượt từ câu `index` (`null`: thôi hỏi, về danh sách). */
+  const review = useCallback((index: number | null) => {
+    if (index !== null) {
+      setFocused(null);
+      setSideTab("entities");
+    }
+    setReviewIndex(index);
+  }, []);
+
+  /**
+   * Chọn (hoặc bỏ chọn) một Lần nhắc trên trang. Chỗ Chưa chắc thì cột hỏi "là
+   * ai?" cho chỗ đó; chỗ khác thì cột mở màn chi tiết Thực thể của nó.
+   */
+  function pickOnPage(at: MentionRef | null) {
+    setSelectedMention(at);
+    if (!at) return;
+    const k = uncertain.findIndex((i) => i.at.entity === at.entity && i.at.index === at.index);
+    if (k >= 0) return review(k);
+    setReviewIndex(null);
+    setSideTab("entities");
+    setFocused(at.entity);
+  }
+
+  /** Trả lời "là ai?" cho chỗ Chưa chắc `at` (một bước Hoàn tác). */
+  async function choose(at: MentionRef, choice: Choice) {
+    const owner = caseState.entities.find((e) => e.id === at.entity);
+    const m = owner?.mentions[at.index];
+    const answer =
+      choice === "remove"
+        ? "không che"
+        : choice === "new"
+          ? "Thực thể mới"
+          : (caseState.entities.find((e) => e.id === choice.owner)?.value ?? "");
+    const change =
+      choice === "remove"
+        ? removeMention(doc, at)
+        : choice === "new"
+          ? splitEntity(doc, at.entity, [at.index])
+          : moveMention(doc, at, choice.owner);
+    try {
+      setCase(await change);
+      if (m) setStatus(`“${m.text}” ở trang ${m.page + 1}: ${answer} (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
   // Theo dõi bề ngang khung xem để zoom "vừa khung".
   useEffect(() => {
     const area = areaRef.current;
@@ -341,8 +407,9 @@ function DocumentViewImpl(p: Props) {
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      // Phím mũi tên trong thanh tab, nhóm thẻ, nhóm chọn: không lật trang.
-      if (e.target instanceof Element && e.target.closest('.doc-tabs, [role="tablist"], [role="radiogroup"]')) return;
+      // Phím mũi tên trong thanh tab, nhóm thẻ, nhóm chọn, mép kéo cột: không lật trang.
+      if (e.target instanceof Element && e.target.closest('.doc-tabs, [role="tablist"], [role="radiogroup"], [role="separator"]'))
+        return;
       if (e.key === "Escape") setDrawMode(false);
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) deleteSelected();
       if (e.key === "PageDown" || e.key === "ArrowRight") goToPage(1);
@@ -354,6 +421,13 @@ function DocumentViewImpl(p: Props) {
 
   async function onExport() {
     setStatus("");
+    if (uncertain.length > 0) {
+      const go = await ask(
+        `Còn ${uncertain.length} chỗ chưa chắc là của ai trong Tài liệu này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
+        { title: "Còn chỗ chưa chắc", kind: "warning", okLabel: "Vẫn xuất", cancelLabel: "Duyệt trước" },
+      );
+      if (!go) return review(0);
+    }
     const message = await p.onExport(doc);
     if (message) setStatus(message);
   }
@@ -425,7 +499,7 @@ function DocumentViewImpl(p: Props) {
     const manual = onPage.find(inside);
     const mention = caseState.regions.find((r) => r.region.page === page && r.mention && inside(r.region));
     setSelectedId(manual?.id ?? null);
-    setSelectedMention(manual ? null : (mention?.mention ?? null));
+    pickOnPage(manual ? null : (mention?.mention ?? null));
   }
 
   async function attachSelected(target: Target, details?: NewEntityDetails) {
@@ -438,9 +512,11 @@ function DocumentViewImpl(p: Props) {
     if (selectedRegion) void apply(updateManualRegion(doc, { ...selectedRegion, seal }));
   }
 
-  async function removeSelectedMention() {
-    if (!selectedMention) return;
-    setCase(await removeMention(doc, selectedMention));
+  /** Mở màn chi tiết một Thực thể; trang đang xem không có Lần nhắc nào của nó thì sang trang đầu tiên có. */
+  function openEntity(id: EntityId | null) {
+    setFocused(id);
+    const e = caseState.entities.find((x) => x.id === id);
+    if (e && !e.mentions.some((m) => m.page === page)) setPage(e.first_page);
   }
 
   const zoomBy = (direction: 1 | -1) =>
@@ -652,7 +728,8 @@ function DocumentViewImpl(p: Props) {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}
-                onSelectMention={setSelectedMention}
+                onSelectMention={pickOnPage}
+                uncertain={uncertainKeys}
                 focusedEntity={focused}
                 onAdd={(r) => void apply(addManualRegion(doc, r))}
                 onChange={(r) => void apply(updateManualRegion(doc, r))}
@@ -672,16 +749,15 @@ function DocumentViewImpl(p: Props) {
           )}
         </main>
         <aside className="sidebar" aria-label="Duyệt">
+          <SidebarResizer />
           <SelectionPanel
             entityTypes={p.types}
             entities={caseState.entities}
             region={selectedRegion}
-            selectedMention={selectedMention}
             caseReady={ocrDone}
             onAttach={attachSelected}
             onDeleteRegion={deleteSelected}
             onSealChange={setSelectedSeal}
-            onRemoveMention={removeSelectedMention}
           />
           <div className="sidebar-tabs">
             <div className="segmented" role="tablist" aria-label="Cột Duyệt">
@@ -695,6 +771,12 @@ function DocumentViewImpl(p: Props) {
                 <Tags size={15} />
                 Thực thể
                 {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
+                {uncertain.length > 0 && (
+                  <span className="badge badge-uncertain" title={`${uncertain.length} chỗ chưa chắc là của ai`}>
+                    <TriangleAlert size={11} />
+                    {uncertain.length}
+                  </span>
+                )}
               </button>
               <button
                 role="tab"
@@ -709,50 +791,48 @@ function DocumentViewImpl(p: Props) {
             </div>
           </div>
           <div
-            className="sidebar-body"
+            className="sidebar-panel"
             role="tabpanel"
             id={`${sideId}-entities`}
             aria-labelledby={`${sideId}-entities-tab`}
             hidden={sideTab !== "entities"}
           >
-            {caseState.person_redaction && (
-              <div className="person-redaction">
-                <span className="hint">Che Người</span>
-                <div className="segmented" role="radiogroup" aria-label="Cách che Người">
-                  {PERSON_REDACTIONS.map((o) => (
-                    <button
-                      key={o.id}
-                      role="radio"
-                      aria-checked={caseState.person_redaction === o.id}
-                      title={`${o.title}, ví dụ: ${o.example}`}
-                      onClick={async () => setCase(await setPersonRedaction(doc, o.id))}
-                    >
-                      {o.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <EntityList
+            <EntityPanel
               entityTypes={p.types}
               entities={caseState.entities}
+              manualRegions={regions}
               caseReady={ocrDone}
-              focused={focused}
-              onFocus={setFocused}
-              onGoTo={setPage}
+              page={page}
+              personRedaction={caseState.person_redaction}
+              onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
+              open={focused}
+              onOpen={openEntity}
+              selectedMention={selectedMention}
+              selectedRegion={selectedId}
+              onSelectRegion={(r) => {
+                setPage(r.page);
+                setSelectedMention(null);
+                setSelectedId(r.id);
+              }}
               onGoToMention={(at, n) => {
                 setPage(n);
                 setSelectedMention(at);
               }}
-              onRemove={async (id) => setCase(await removeEntity(doc, id))}
-              onKeep={async (id, kept) => setCase(await setKept(doc, id, kept))}
+              onSearchText={(text, ignoreDiacritics) => setSearchRequest({ text, nonce: Date.now(), ignoreDiacritics })}
+              onRemove={(id) => void apply(removeEntity(doc, id))}
+              onKeep={(id, kept) => void apply(setKept(doc, id, kept))}
               onEdit={async (id, edit) => setCase(await editEntity(doc, id, edit))}
               onMerge={async (from, into) => {
                 setCase(await mergeEntities(doc, from, into));
                 setFocused(into);
               }}
               onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
-              onReviewed={async (at) => setCase(await markReviewed(doc, at))}
+              onRemoveMention={async (at) => setCase(await removeMention(doc, at))}
+              uncertain={uncertain}
+              reviewIndex={reviewIndex}
+              onReviewIndex={review}
+              onChoose={(at, c) => void choose(at, c)}
+              active={p.active}
             />
           </div>
           <div
@@ -803,6 +883,12 @@ function DocumentViewImpl(p: Props) {
         )}
         {ocrDone && <span>{activeEntities} Thực thể bị che</span>}
         {regions.length > 0 && <span>{regions.length} Vùng che vẽ tay chưa gắn</span>}
+        {uncertain.length > 0 && (
+          <button className="statusbar-warn" onClick={() => review(0)} title="Duyệt các chỗ chưa chắc">
+            <TriangleAlert size={12} />
+            {uncertain.length} chỗ chưa chắc
+          </button>
+        )}
         <span className="statusbar-hints">
           Bôi đen chữ để che · <span className="kbd">{SHIFT_KEY}</span> kéo để vẽ · <span className="kbd">{MOD_KEY}Z</span>{" "}
           hoàn tác
@@ -820,3 +906,39 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 const NOT_TYPING = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"]);
+
+/** Mép trái của cột phải: kéo (hoặc ← → khi đang chọn) để đổi bề rộng cột của mọi tab. */
+function SidebarResizer() {
+  /** Bề rộng hiện tại của cột chứa mép kéo (cột của tab đang xem). */
+  const width = (handle: HTMLElement) => handle.parentElement?.offsetWidth ?? SIDEBAR_MIN;
+  return (
+    <div
+      className="sidebar-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Đổi bề rộng cột"
+      tabIndex={0}
+      title="Kéo để đổi bề rộng cột"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const handle = e.currentTarget;
+        handle.setPointerCapture(e.pointerId);
+        const startX = e.clientX;
+        const startWidth = width(handle);
+        const move = (ev: PointerEvent) => setSidebarWidth(startWidth + startX - ev.clientX, false);
+        const up = (ev: PointerEvent) => {
+          setSidebarWidth(startWidth + startX - ev.clientX, true);
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        setSidebarWidth(width(e.currentTarget) + (e.key === "ArrowLeft" ? 16 : -16), true);
+      }}
+    />
+  );
+}

@@ -52,7 +52,7 @@ fn a_given_name_borne_by_one_person_is_that_person() {
     assert_eq!(mentions_of(&case, hoa), ["Lê Thị Hoa", "Hoa", "Hoa"]);
 }
 
-/// (chữ, Cần duyệt) của các Lần nhắc của Thực thể `id`.
+/// (chữ, Chưa chắc) của các Lần nhắc của Thực thể `id`.
 fn flagged(case: &Case, id: EntityId) -> Vec<(String, bool)> {
     let e = case.entities().into_iter().find(|e| e.id == id).expect("Thực thể còn đó");
     e.mentions.into_iter().map(|m| m.text).zip(e.needs_review).collect()

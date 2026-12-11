@@ -40,6 +40,30 @@ fn labels_are_numbered_per_entity_type_by_first_appearance() {
 }
 
 #[test]
+fn entities_know_their_order_of_first_appearance_across_entity_types() {
+    let mut case = Case::new(doc(&[
+        "Bị cáo Trương Minh Vương trú tại Xóm Minh Tiến",
+        "Bị cáo Khuất Văn Thanh trú tại Thôn Phúc Hòa",
+    ]));
+    new_entity(&mut case, "Thôn Phúc Hòa", EntityType::Address);
+    new_entity(&mut case, "Khuất Văn Thanh", EntityType::Person);
+    new_entity(&mut case, "Trương Minh Vương", EntityType::Person);
+    new_entity(&mut case, "Xóm Minh Tiến", EntityType::Address);
+
+    let order: Vec<(String, usize)> = case.entities().into_iter().map(|e| (e.value, e.appearance)).collect();
+
+    assert_eq!(
+        order,
+        [
+            ("Trương Minh Vương".into(), 0),
+            ("Khuất Văn Thanh".into(), 2),
+            ("Xóm Minh Tiến".into(), 1),
+            ("Thôn Phúc Hòa".into(), 3),
+        ]
+    );
+}
+
+#[test]
 fn search_results_can_be_added_to_an_existing_entity() {
     let mut case = Case::new(doc(&["Bị cáo Khuất Văn Thanh sinh năm 1986", "Bị cáo Thanh khai"]));
     let id = new_entity(&mut case, "Khuất Văn Thanh", EntityType::Person);
@@ -207,7 +231,7 @@ const COURT: &[&str] = &[
     "Hùng bỏ chạy, Hùng ngã.",
 ];
 
-/// Một Thực thể như người dùng thấy: Tên nhãn, Giá trị gốc, Giữ lại, Lần nhắc, Cần duyệt.
+/// Một Thực thể như người dùng thấy: Tên nhãn, Giá trị gốc, Giữ lại, Lần nhắc, Chưa chắc.
 type Shown = (Option<String>, String, bool, Vec<engine::Mention>, Vec<bool>);
 
 /// Các Thực thể như người dùng thấy, không kể mã Thực thể.
@@ -225,7 +249,7 @@ fn after_clearing_suggesting_again_redacts_everything_a_new_case_would() {
     };
     let fresh = suggested();
     assert!(fresh.entities().len() >= 3, "{:?}", shown(&fresh));
-    assert!(fresh.entities().iter().any(|e| e.needs_review.contains(&true)), "có Lần nhắc Cần duyệt");
+    assert!(fresh.entities().iter().any(|e| e.needs_review.contains(&true)), "có Lần nhắc Chưa chắc");
 
     // Người dùng đã Duyệt: Giữ lại, đặt Tên nhãn tuỳ chỉnh, xoá Thực thể, bỏ chọn kết quả tìm.
     let mut case = suggested();
@@ -241,7 +265,7 @@ fn after_clearing_suggesting_again_redacts_everything_a_new_case_would() {
     assert!(case.entities().is_empty(), "kể cả Thực thể Giữ lại, có Tên nhãn tuỳ chỉnh");
     assert_eq!(case.person_redaction(), engine::PersonRedaction::GivenName, "Cách che Người giữ nguyên");
     case.suggest_and_propagate(&[EntityType::Person]).unwrap();
-    assert_eq!(shown(&case), shown(&fresh), "che lại cả chỗ đã xoá, Cần duyệt như mới, Tên nhãn đánh lại từ đầu");
+    assert_eq!(shown(&case), shown(&fresh), "che lại cả chỗ đã xoá, Chưa chắc như mới, Tên nhãn đánh lại từ đầu");
 }
 
 #[test]
@@ -273,7 +297,7 @@ fn after_clearing_mentions_the_user_had_confirmed_need_review_again() {
             .into_iter()
             .find_map(|e| Some(engine::MentionRef { entity: e.id, index: e.needs_review.iter().position(|&f| f)? }))
     };
-    assert!(flagged(&fresh).is_some(), "chữ Hùng đứng riêng Cần duyệt: {:?}", shown(&fresh));
+    assert!(flagged(&fresh).is_some(), "chữ Hùng đứng riêng Chưa chắc: {:?}", shown(&fresh));
 
     let mut case = Case::new(doc(COURT));
     two_hungs(&mut case);

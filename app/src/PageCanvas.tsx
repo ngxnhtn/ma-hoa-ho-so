@@ -1,7 +1,7 @@
 // Một trang của Tài liệu với các Vùng che: kéo trên vùng trống để vẽ,
 // bấm để chọn, kéo/kéo góc để sửa, Delete/Backspace để xoá.
 import { useEffect, useRef, useState } from "react";
-import { Layer, Rect, Stage, Text, Transformer } from "react-konva";
+import { Circle, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import {
   SEAL_LABEL,
@@ -35,6 +35,8 @@ interface Props {
   selectedMention: MentionRef | null;
   /** Thực thể đang mở trong danh sách: mọi Vùng che của nó được tô sáng. */
   focusedEntity: EntityId | null;
+  /** Các Lần nhắc Chưa chắc (khoá `thực thể:chỉ số`): vẽ màu hổ phách, có dấu "?". */
+  uncertain: Set<string>;
   onSelectMention(m: MentionRef | null): void;
   onAdd(r: ManualRegion): void;
   onChange(r: ManualRegion): void;
@@ -116,6 +118,7 @@ export function PageCanvas(p: Props) {
               scale={s}
               selected={sameMention(r.mention, p.selectedMention)}
               focused={r.mention !== null && r.mention.entity === p.focusedEntity}
+              uncertain={r.mention !== null && p.uncertain.has(`${r.mention.entity}:${r.mention.index}`)}
               onSelect={() => {
                 p.onSelect(null);
                 p.onSelectMention(r.mention);
@@ -197,37 +200,72 @@ export function PageCanvas(p: Props) {
   );
 }
 
+/** Màu chỗ Chưa chắc (hổ phách), như `--warn` trong styles.css. */
+const UNCERTAIN_STROKE = "#b45309";
+const UNCERTAIN_FILL = "rgba(217,119,6,0.62)";
+
 /**
  * Vùng che của Thực thể: bán trong suốt để người Duyệt còn thấy chữ bên dưới,
- * kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất.
+ * kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất. Chỗ Chưa
+ * chắc: nền hổ phách, viền đứt và dấu "?" ở góc, để nhận ra ngay trên trang.
  */
 function EntityRegion({
   region,
   scale: s,
   selected,
   focused,
+  uncertain,
   onSelect,
 }: {
   region: LabeledRegion;
   scale: number;
   selected: boolean;
   focused: boolean;
+  uncertain: boolean;
   onSelect(): void;
 }) {
   const r = region.region;
+  const badge = Math.max(5, Math.min(r.height * 0.45, 7)) * s;
   return (
     <>
       <Rect
         {...toScreen(r, s)}
-        fill={focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
-        stroke={selected ? "#e11d48" : focused ? "#f59e0b" : "black"}
-        strokeWidth={selected ? 2 : focused ? 2.5 : 1}
+        fill={uncertain ? UNCERTAIN_FILL : focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
+        stroke={selected ? "#e11d48" : uncertain ? UNCERTAIN_STROKE : focused ? "#f59e0b" : "black"}
+        strokeWidth={selected ? 2 : uncertain ? 2 : focused ? 2.5 : 1}
+        dash={uncertain && !selected ? [5, 3] : undefined}
         onMouseDown={(e) => {
           e.cancelBubble = true;
           onSelect();
         }}
       />
       <LabelText rect={r} label={region.label ?? ""} scale={s} />
+      {uncertain && (
+        <>
+          <Circle
+            x={(r.x + r.width) * s}
+            y={r.y * s}
+            radius={badge}
+            fill={UNCERTAIN_STROKE}
+            stroke="white"
+            strokeWidth={1.5}
+            listening={false}
+          />
+          <Text
+            x={(r.x + r.width) * s - badge}
+            y={r.y * s - badge}
+            width={badge * 2}
+            height={badge * 2}
+            text="?"
+            fontSize={badge * 1.5}
+            fontStyle="bold"
+            fill="white"
+            align="center"
+            verticalAlign="middle"
+            listening={false}
+          />
+        </>
+      )}
     </>
   );
 }

@@ -1,0 +1,225 @@
+// Duyệt các chỗ Chưa chắc: thanh báo ở đầu thẻ Thực thể, câu hỏi "là ai?" cho
+// từng chỗ (cũng dùng ở màn chi tiết Thực thể), và chế độ hỏi lần lượt từng câu
+// (phím 1–9 để chọn, chọn xong sang câu sau).
+import { useEffect, useRef } from "react";
+import { CircleCheck, ChevronRight, TriangleAlert, X } from "lucide-react";
+import type { EntityView, MentionRef } from "./engine";
+import { LabelChip } from "./LabelChip";
+import type { Choice, UncertainItem } from "./uncertain";
+
+/** Thanh báo khi còn chỗ Chưa chắc: lối vào chế độ hỏi lần lượt. */
+export function UncertainBanner({ count, onStart }: { count: number; onStart(): void }) {
+  return (
+    <div className="uncertain-banner" role="status">
+      <TriangleAlert size={18} className="uncertain-banner-icon" />
+      <div className="uncertain-banner-text">
+        <b>{count} chỗ chưa chắc là của ai</b>
+        <span>Phần mềm đang tạm đoán nên có thể sai Tên nhãn. Cần bạn chọn.</span>
+      </div>
+      <button className="btn btn-warn btn-sm" onClick={onStart}>
+        Duyệt {count} chỗ
+        <ChevronRight size={14} />
+      </button>
+    </div>
+  );
+}
+
+/** Một lựa chọn trả lời "là ai?". */
+interface Option {
+  choice: Choice;
+  name: string;
+  /** Thực thể có sẵn (hiện Tên nhãn). */
+  entity?: EntityView;
+  note?: string;
+  danger?: boolean;
+}
+
+function options(item: UncertainItem, entities: EntityView[]): Option[] {
+  const { owner, mention } = item;
+  const owners = mention.possible_owners
+    .map((id) => entities.find((e) => e.id === id))
+    .filter((e): e is EntityView => e !== undefined);
+  return [
+    ...owners.map((e) => ({
+      choice: { owner: e.id },
+      name: e.value,
+      entity: e,
+      note: e.id === owner.id ? "đang tạm gán" : undefined,
+    })),
+    {
+      choice: "new" as const,
+      name: owner.entity_type === "Person" ? "Người khác" : "Thực thể khác",
+      note: "tạo Thực thể mới",
+    },
+    { choice: "remove" as const, name: "Không che chỗ này", danger: true },
+  ];
+}
+
+/**
+ * Câu hỏi "là ai?" cho một chỗ Chưa chắc. `full`: có tiêu đề, ngữ cảnh và số phím
+ * tắt (chế độ hỏi lần lượt); không thì chỉ các nút (ở màn chi tiết, ngữ cảnh đã có).
+ */
+export function UncertainQuestion({
+  item,
+  entities,
+  full,
+  onChoose,
+}: {
+  item: UncertainItem;
+  entities: EntityView[];
+  full: boolean;
+  onChoose(at: MentionRef, choice: Choice): void;
+}) {
+  const m = item.mention;
+  return (
+    <div className={`question${full ? " question-full" : ""}`}>
+      {full ? (
+        <>
+          <p className="question-title">
+            “{m.text}” ở trang {m.page + 1} là ai?
+          </p>
+          <p className="question-context">
+            {m.before && "…"}
+            {m.before}
+            <mark className="mention-mark uncertain">{m.text}</mark>
+            {m.after}
+            {m.after.includes(" ") && "…"}
+          </p>
+          <p className="hint question-why">
+            {m.possible_owners.length > 1 && `${m.possible_owners.length} Thực thể có thể là chữ này. `}
+            Phần mềm đang tạm gán cho <b>{item.owner.value}</b>, được nhắc gần nhất phía trước.
+          </p>
+        </>
+      ) : (
+        <p className="question-short">Chưa chắc là của ai. Chọn:</p>
+      )}
+      <div className="choices" role="group" aria-label={`“${m.text}” là ai`}>
+        {options(item, entities).map((o, k) => (
+          <button
+            key={typeof o.choice === "string" ? o.choice : o.choice.owner}
+            className={`choice${o.danger ? " choice-danger" : ""}`}
+            onClick={() => onChoose(item.at, o.choice)}
+          >
+            {full && <span className="kbd">{k + 1}</span>}
+            <span className="choice-name">{o.name}</span>
+            {o.note && <span className="choice-note">{o.note}</span>}
+            {o.entity && <LabelChip entity={o.entity} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Chế độ hỏi lần lượt: một câu mỗi lúc, theo thứ tự trên trang. `index` vượt quá
+ * danh sách: hết câu (còn chỗ đã bỏ qua thì mời duyệt lại).
+ */
+export function UncertainReview({
+  items,
+  index,
+  entities,
+  active,
+  onChoose,
+  onSkip,
+  onRestart,
+  onExit,
+}: {
+  items: UncertainItem[];
+  index: number;
+  entities: EntityView[];
+  /** Tab đang xem: chỉ tab này nhận phím tắt. */
+  active: boolean;
+  onChoose(at: MentionRef, choice: Choice): void;
+  onSkip(): void;
+  onRestart(): void;
+  onExit(): void;
+}) {
+  const item = items[index] ?? null;
+  /** Số chỗ lúc bắt đầu hỏi (hoặc nhiều nhất từ đó): thanh tiến độ tính trên số này. */
+  const total = useRef(items.length);
+  total.current = Math.max(total.current, items.length);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector(".menu, .dialog, .popover")) return;
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
+      if (e.key === "Escape") return onExit();
+      if (!item) return;
+      const n = Number(e.key);
+      const list = options(item, entities);
+      if (Number.isInteger(n) && n >= 1 && n <= list.length) {
+        e.preventDefault();
+        onChoose(item.at, list[n - 1].choice);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, item, entities, onChoose, onExit]);
+
+  return (
+    <div className="review-mode">
+      <div className="detail-nav">
+        {item ? (
+          <span className="review-title">
+            <TriangleAlert size={14} />
+            Chưa chắc · còn {items.length} chỗ
+          </span>
+        ) : (
+          <span className="review-title review-title-done">Chỗ chưa chắc</span>
+        )}
+        {item && (
+          <button className="btn btn-ghost btn-sm" onClick={onSkip} title="Để sau, sang câu tiếp theo">
+            Bỏ qua
+            <ChevronRight size={14} />
+          </button>
+        )}
+        <button className="btn btn-ghost btn-icon btn-sm" onClick={onExit} title="Về danh sách (Esc)" aria-label="Về danh sách">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="detail-scroll">
+        {item ? (
+          <>
+            <div className="review-progress" aria-hidden>
+              <span style={{ width: `${((total.current - items.length) / total.current) * 100}%` }} />
+            </div>
+            <UncertainQuestion item={item} entities={entities} full onChoose={onChoose} />
+            <p className="hint review-keys">
+              Bấm số <span className="kbd">1</span>–<span className="kbd">{options(item, entities).length}</span> để chọn
+              nhanh. Mỗi lựa chọn Hoàn tác được.
+            </p>
+          </>
+        ) : items.length === 0 ? (
+          <div className="review-done">
+            <CircleCheck size={32} strokeWidth={1.5} />
+            <p>
+              <b>Đã duyệt xong.</b> Không còn chỗ nào chưa chắc.
+            </p>
+            <button className="btn btn-primary btn-sm" onClick={onExit}>
+              Về danh sách
+            </button>
+          </div>
+        ) : (
+          <div className="review-done">
+            <TriangleAlert size={32} strokeWidth={1.5} className="review-done-warn" />
+            <p>
+              Còn <b>{items.length} chỗ</b> đã bỏ qua, vẫn chưa chắc là của ai.
+            </p>
+            <div className="actions" style={{ justifyContent: "center" }}>
+              <button className="btn btn-warn btn-sm" onClick={onRestart}>
+                Duyệt lại từ đầu
+              </button>
+              <button className="btn btn-sm" onClick={onExit}>
+                Về danh sách
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -45,7 +45,7 @@ Một lần Thực thể xuất hiện trong văn bản của Tài liệu, ví d
 _Avoid_: occurrence, match
 
 **Tên gọi**:
-Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Hồ sơ có đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc thuộc người được nhắc gần nhất phía trước và **Cần duyệt**.
+Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Hồ sơ có đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc tạm thuộc người được nhắc gần nhất phía trước và **Chưa chắc**.
 _Avoid_: tên ngắn, tên riêng
 
 **Che Tên gọi**:
@@ -68,15 +68,16 @@ _Avoid_: nhãn (dễ lẫn với Nhãn che), tag, bí danh
 Tên nhãn người dùng tự gõ cho một Thực thể, hiện nguyên văn trên Bản đã che, không đánh số và không chiếm số của Nhãn che. Không trùng Tên nhãn tuỳ chỉnh khác trong Hồ sơ.
 _Avoid_: nhãn tuỳ chỉnh, nhãn riêng, alias
 
-**Cần duyệt** (`NeedsReview`):
-Cờ trên Lần nhắc mà phần mềm không chắc chắn thuộc Thực thể nào (gom Thực thể mơ hồ), được đưa lên đầu khi Duyệt. Mất đi khi người dùng xác nhận, hoặc tách riêng Lần nhắc đó; gộp hai Thực thể thì cờ vẫn còn.
+**Chưa chắc** (`NeedsReview`):
+Cờ trên Lần nhắc có thể là của nhiều Thực thể (nhiều người trùng Tên gọi; OCR đọc lệch dấu nên khớp nhiều họ tên), phần mềm tạm gán cho Thực thể được nhắc gần nhất phía trước. Lần nhắc vẫn bị che, nhưng có thể sai Tên nhãn, nên khi Duyệt người dùng phải chọn nó là của Thực thể nào trong số đó, một Thực thể mới, hay không che. Chọn rồi thì cờ mất và Che đồng loạt không gắn lại; tách riêng Lần nhắc đó cũng vậy. Gộp hai Thực thể thì cờ vẫn còn.
+_Avoid_: Cần duyệt (dễ lẫn với bước Duyệt), phân vân
 
 **Giữ lại** (`Kept`):
 Trạng thái của một Thực thể được người duyệt chọn không che (ví dụ tên thẩm phán). Mặc định mọi Thực thể đều bị che.
 _Avoid_: whitelist, bỏ qua
 
 **Duyệt** (`Review`):
-Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Tên nhãn trước khi xuất.
+Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Tên nhãn, và chọn Thực thể cho các Lần nhắc Chưa chắc, trước khi xuất.
 
 **Bản đã che** (`RedactedOutput`):
 PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Tên nhãn.

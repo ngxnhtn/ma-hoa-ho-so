@@ -127,9 +127,12 @@ pub struct LabeledEntity {
     pub label: Option<String>,
     /// Giá trị gốc.
     pub value: String,
+    /// Thứ tự xuất hiện đầu tiên trong Tài liệu, tính trên mọi Thực thể (0 là
+    /// xuất hiện sớm nhất), để xếp danh sách không theo Nhãn che.
+    pub appearance: usize,
     /// Theo thứ tự đọc.
     pub mentions: Vec<Mention>,
-    /// Cùng thứ tự với `mentions`: Lần nhắc Cần duyệt (Che đồng loạt không chắc
+    /// Cùng thứ tự với `mentions`: Lần nhắc Chưa chắc (Che đồng loạt không chắc
     /// chắn Lần nhắc thuộc Thực thể này).
     pub needs_review: Vec<bool>,
 }
@@ -197,10 +200,10 @@ pub struct Case {
     text: Arc<DocumentText>,
     entities: Vec<Entity>,
     next_id: u64,
-    /// Vị trí các Lần nhắc Cần duyệt.
+    /// Vị trí các Lần nhắc Chưa chắc.
     needs_review: BTreeSet<Position>,
     /// Vị trí các Lần nhắc người dùng đã quyết định thuộc Thực thể nào (xác nhận,
-    /// tách): Che đồng loạt không gắn lại cờ Cần duyệt cho chúng.
+    /// tách): Che đồng loạt không gắn lại cờ Chưa chắc cho chúng.
     confirmed: BTreeSet<Position>,
     /// Lần nhắc người dùng đã bỏ: Che đồng loạt không gắn lại vào chỗ đó.
     rejected: Vec<Mention>,
@@ -240,7 +243,7 @@ impl Case {
     }
 
     /// Xoá hết chỗ che: bỏ mọi Thực thể (kể cả Giữ lại) và quên các Lần nhắc
-    /// người dùng đã bỏ, đã xác nhận, Cần duyệt, nên Đề xuất và Che đồng loạt lại
+    /// người dùng đã bỏ, đã xác nhận, Chưa chắc, nên Đề xuất và Che đồng loạt lại
     /// che được ở đó. Giữ Cách che Người, chế độ đánh dấu Dữ liệu chuẩn; mã
     /// Thực thể không đánh lại (giao diện có thể còn giữ mã cũ).
     pub fn clear(&mut self) {
@@ -512,13 +515,13 @@ impl Case {
         self.rejected.extend(mentions);
     }
 
-    /// Ghi nhớ các Lần nhắc người dùng đã bỏ, và bỏ cờ Cần duyệt của chúng.
+    /// Ghi nhớ các Lần nhắc người dùng đã bỏ, và bỏ cờ Chưa chắc của chúng.
     fn reject(&mut self, mentions: Vec<Mention>) {
         self.forget_review(&mentions);
         self.rejected.extend(mentions);
     }
 
-    /// Bỏ cờ Cần duyệt và dấu đã xác nhận của các Lần nhắc.
+    /// Bỏ cờ Chưa chắc và dấu đã xác nhận của các Lần nhắc.
     fn forget_review(&mut self, mentions: &[Mention]) {
         for m in mentions {
             let at = self.position(m);
@@ -568,6 +571,8 @@ impl Case {
     pub fn entities(&self) -> Vec<LabeledEntity> {
         let mut ordered: Vec<&Entity> = self.entities.iter().collect();
         ordered.sort_by_key(|e| (e.entity_type, self.first_appearance(e)));
+        let mut firsts: Vec<Position> = self.entities.iter().map(|e| self.first_appearance(e)).collect();
+        firsts.sort_unstable();
         // Tên nhãn tuỳ chỉnh đã chiếm chỗ: Tên nhãn tự động bỏ qua chúng.
         let taken: Vec<&str> =
             self.entities.iter().filter(|e| !e.kept).filter_map(|e| e.custom_label.as_deref()).collect();
@@ -608,6 +613,7 @@ impl Case {
                 custom_label: e.custom_label.clone(),
                 label,
                 value: e.value.clone(),
+                appearance: firsts.partition_point(|p| *p < self.first_appearance(e)),
                 mentions: e.mentions.clone(),
                 needs_review: e.mentions.iter().map(|m| self.needs_review.contains(&self.position(m))).collect(),
             });
