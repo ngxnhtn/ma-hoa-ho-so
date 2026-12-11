@@ -7,10 +7,10 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Bộ mẫu thật ở `pdfs/` (6 file, 6–8 trang). **Không commit** (`.gitignore`), snapshot test cũng chỉ lưu cục bộ.
 - Phải chịu được tài liệu tới ~200 trang.
 
-## Tài liệu và tab
-- Mỗi Tài liệu độc lập: Thực thể, Tên nhãn, Vùng che và trạng thái Duyệt riêng (mỗi Tài liệu một Hồ sơ). Hai Tài liệu không dùng chung Tên nhãn.
-- Mở nhiều Tài liệu cùng lúc (chọn nhiều file, kéo thả vào cửa sổ), mỗi Tài liệu một tab. OCR lần lượt theo hàng đợi; tab nào xong thì Duyệt được ngay.
-- Không lưu file công việc: đóng tab hoặc đóng app khi còn thay đổi chưa xuất thì hỏi lại.
+## Hồ sơ, Tài liệu và tab (ADR-0003)
+- Một Hồ sơ gồm nhiều Tài liệu (thường là các giấy tờ của một vụ án) dùng chung Thực thể và Tên nhãn; mỗi Tài liệu thuộc đúng một Hồ sơ. Che đồng loạt, Xoá hết chỗ che, Cách che Người và Hoàn tác áp cho cả Hồ sơ; Đề xuất chạy trên từng Tài liệu.
+- Bật app là màn danh sách Hồ sơ (tạo, đổi tên, xoá). Mỗi lúc mở một Hồ sơ, mỗi Tài liệu một tab theo thứ tự thêm vào. Thêm nhiều Tài liệu cùng lúc (chọn nhiều file, kéo thả vào cửa sổ); OCR lần lượt theo hàng đợi, tab nào xong thì Duyệt được ngay. Dấu × trên tab là Gỡ Tài liệu.
+- Hồ sơ lưu trong app (SQLite trong thư mục dữ liệu): bản sao PDF, kết quả OCR, trạng thái Duyệt. Tự lưu mỗi thay đổi, không hỏi khi đóng; không mã hoá; không lưu lịch sử Hoàn tác. Mỗi Tài liệu hiện Chưa xuất / Đã xuất / Đã sửa sau lần xuất.
 
 ## Xử lý ảnh & OCR
 - Dựng trang bằng pdfium-render. Không dùng MuPDF hay bất kỳ phụ thuộc AGPL/GPL nào (ADR-0002).
@@ -25,20 +25,20 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 
 ## Gom Thực thể
 - Họ tên đầy đủ giống nhau sau chuẩn hoá (khớp mờ) → cùng Thực thể.
-- Tên gọi ngắn ("bị cáo T") chỉ gán khi Hồ sơ có đúng **một** người mang tên gọi đó; mơ hồ → Cần duyệt.
+- Tên gọi ngắn ("bị cáo T"): xét Người có họ tên trong cùng Tài liệu, không có ai thì xét cả Hồ sơ; đúng **một** người mang tên gọi đó thì gán, nhiều người → Chưa chắc.
 - Duyệt cho phép gộp/tách Thực thể.
 
 ## Tên nhãn
-- Dạng `<Nhãn che> #<n>`, duy nhất trong Hồ sơ, đánh số theo thứ tự xuất hiện đầu tiên.
+- Dạng `<Nhãn che> #<n>`, duy nhất trong Hồ sơ, đánh số theo thứ tự xuất hiện đầu tiên (theo thứ tự Tài liệu thêm vào Hồ sơ, rồi vị trí trong Tài liệu).
 - Thực thể Giữ lại không chiếm số.
 - Kiểu nhãn NQ 03/2017 ("Nguyễn Văn A", NLQ1) để sau, nhưng thiết kế để thay được.
 
 ## Duyệt (bắt buộc trước khi xuất)
 - Nút chia ba cấp, mỗi cấp một chỗ: việc của cả app (mở, xuất tất cả, Cài đặt) trên thanh tab; việc của Tài liệu đang xem trên thanh công cụ (Hoàn tác/Làm lại, công cụ Bôi chữ/Vẽ Vùng che, Đề xuất che; lật trang, zoom; menu ⋯ cho Dữ liệu chuẩn; nút chính Xuất Bản đã che); việc trên thứ đang chọn (gắn Vùng che vẽ tay vào Thực thể, xoá nó, bỏ một Lần nhắc) trong thẻ "Đang chọn" ở đầu cột phải.
-- Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Tên nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Nhãn che, Cần duyệt lên đầu; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
+- Giữa: trang đang xem (mặc định vừa bề ngang khung), Vùng che bán trong suốt kèm Tên nhãn, vẽ/sửa/xoá Vùng che bằng tay. Phải: hai thẻ Thực thể (theo Nhãn che, chỗ Chưa chắc có thanh báo riêng; Giữ lại, sửa, xoá hiện khi rê chuột; số Lần nhắc; gộp/tách) và Tìm để che.
 - Bấm vào một Thực thể thì tô sáng mọi Lần nhắc của nó.
-- Mở Tài liệu chỉ OCR, không tự Đề xuất. Nút Đề xuất che (bấm được khi OCR đã xong) mở popup chọn Nhãn che rồi mới nhận diện; OCR thất bại thì chỉ chọn được Con dấu, chữ ký (ticket 24).
-- Thực thể mới luôn được Che đồng loạt, trừ khi Tài liệu đang ở chế độ Đánh dấu Dữ liệu chuẩn (menu ⋯ Dữ liệu chuẩn): khi đó không Đề xuất, không Che đồng loạt.
+- Thêm Tài liệu chỉ OCR rồi Che đồng loạt các Thực thể đã có của Hồ sơ, không tự Đề xuất. Nút Đề xuất che (cho Tài liệu đang xem, bấm được khi OCR đã xong) mở popup chọn Nhãn che rồi mới nhận diện; OCR thất bại thì chỉ chọn được Con dấu, chữ ký (ticket 24).
+- Thực thể mới luôn được Che đồng loạt trên mọi Tài liệu của Hồ sơ, trừ khi đang ở chế độ Đánh dấu Dữ liệu chuẩn (menu ⋯ Dữ liệu chuẩn, chỉ dùng được trong Hồ sơ một Tài liệu): khi đó không Đề xuất, không Che đồng loạt.
 - Tìm để che hàng loạt: mặc định khớp chính xác, không phân biệt hoa/thường; tuỳ chọn "bỏ qua dấu" và "chịu lỗi OCR"; người dùng chọn từng kết quả rồi gắn vào một Thực thể có sẵn hoặc mới.
 - Undo/Redo. Giao diện tiếng Việt.
 
@@ -47,7 +47,7 @@ Phần mềm desktop **hoàn toàn offline** (macOS + Windows) che thông tin c�
 - Ô đen, chữ Tên nhãn màu trắng; ô quá ngắn thì nới rộng theo chiều ngang cho vừa Tên nhãn.
 - Lớp chữ ẩn từ OCR, thông tin bị che đã thay bằng Tên nhãn.
 - Ảnh trang ghi theo Mẫu xuất chọn trong Cài đặt: mặc định Giữ nguyên (màu JPEG, độ phân giải gốc); có Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng 1-bit, 300dpi) và Tuỳ chỉnh (kiểu màu, độ phân giải, chất lượng JPEG). Không bao giờ nét hơn bản scan.
-- Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi tab một lần.
+- Mỗi Tài liệu xuất `<tên gốc>_da-che.pdf` vào thư mục người dùng chọn; xuất được cả mọi Tài liệu của Hồ sơ một lần. Bảng đối chiếu xuất cho cả Hồ sơ.
 
 ## Kiến trúc
 - Cargo workspace: `engine` (Rust thuần, không phụ thuộc Tauri), `cli` (chạy bộ đo, test), `app` (Tauri + **React**, chỉ gọi vào `engine`).

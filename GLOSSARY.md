@@ -5,7 +5,7 @@ Phần mềm offline che thông tin cá nhân trên bản án, cáo trạng ti�
 ## Language
 
 **Hồ sơ** (`Case`):
-Công việc Duyệt trên một **Tài liệu**: các Thực thể, Tên nhãn, Vùng che và trạng thái Duyệt của nó. Mỗi Tài liệu là một Hồ sơ riêng; hai Tài liệu không dùng chung Thực thể hay Tên nhãn, kể cả khi mở cùng lúc.
+Một nhóm **Tài liệu** người dùng tạo và đặt tên, thường là các giấy tờ của cùng một vụ án (cáo trạng, bản án…), cùng công việc Duyệt trên chúng: các Thực thể, Tên nhãn, Vùng che và trạng thái Duyệt. Các Tài liệu trong một Hồ sơ dùng chung Thực thể và Tên nhãn: cùng một người nhắc ở hai Tài liệu là một Thực thể, mang một Tên nhãn. Mỗi Tài liệu thuộc đúng một Hồ sơ. Hồ sơ được lưu trong phần mềm, mở lại làm tiếp được.
 _Avoid_: dự án, project, vụ án (vụ án là khái niệm pháp lý, không phải đơn vị làm việc của phần mềm)
 
 **Tài liệu** (`Document`):
@@ -13,7 +13,7 @@ Một file PDF scan đầu vào (ví dụ một bản án hoặc một cáo tr�
 _Avoid_: file, văn bản
 
 **Thực thể** (`Entity`):
-Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đời thực, có thể xuất hiện nhiều lần trong Hồ sơ. Mỗi Thực thể có đúng một **Nhãn che** và một **Tên nhãn**.
+Một người, địa chỉ hoặc thông tin định danh cụ thể ngoài đời thực, có thể xuất hiện nhiều lần, ở một hay nhiều Tài liệu của Hồ sơ. Mỗi Thực thể có đúng một **Nhãn che** và một **Tên nhãn**.
 _Avoid_: đối tượng, tên
 
 **Nhãn che** (`EntityType`):
@@ -45,7 +45,7 @@ Một lần Thực thể xuất hiện trong văn bản của Tài liệu, ví d
 _Avoid_: occurrence, match
 
 **Tên gọi**:
-Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Hồ sơ có đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc tạm thuộc người được nhắc gần nhất phía trước và **Chưa chắc**.
+Chữ cuối của họ tên một **Người**, dùng để gọi ngắn trong thân bài ("bị cáo Thanh" cho "Khuất Văn Thanh"). Phần mềm xét những Người có họ tên trong cùng Tài liệu với Lần nhắc; Tài liệu đó không có ai mang Tên gọi này thì xét cả Hồ sơ. Đúng một người mang Tên gọi đó thì Lần nhắc thuộc người đó; nhiều người trùng Tên gọi thì Lần nhắc tạm thuộc người được nhắc gần nhất phía trước và **Chưa chắc**.
 _Avoid_: tên ngắn, tên riêng
 
 **Che Tên gọi**:
@@ -53,7 +53,7 @@ Cách che Người chọn theo Hồ sơ, và là mặc định: mỗi Lần nh�
 _Avoid_: che một phần, mã hoá tên
 
 **Che đồng loạt** (`propagate`):
-Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong Tài liệu rồi che luôn: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Chạy mỗi khi có Thực thể mới, trừ khi đang đánh dấu Dữ liệu chuẩn. Khu vực không Che đồng loạt (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không bị Che đồng loạt gắn lại, cho tới khi Xoá hết chỗ che.
+Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xuất hoặc người dùng tạo) trong mọi Tài liệu của Hồ sơ rồi che luôn: cùng giá trị, chịu lỗi OCR, và Tên gọi của Người. Chạy mỗi khi có Thực thể mới hay Tài liệu mới thêm vào Hồ sơ, trừ khi đang đánh dấu Dữ liệu chuẩn. Khu vực không Che đồng loạt (chỉ địa danh trong tên cơ quan mới là Khu vực). Lần nhắc người dùng đã xoá thì không bị Che đồng loạt gắn lại, cho tới khi Xoá hết chỗ che.
 _Avoid_: Lan truyền
 
 **Vùng che** (`RedactionRegion`):
@@ -61,7 +61,7 @@ Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che
 _Avoid_: box, highlight
 
 **Tên nhãn** (`Label`):
-Chuỗi thay thế hiển thị trên Vùng che, dạng `<phần chữ của Nhãn che> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Chi cục Thi hành án dân sự huyện A"). Tổ chức giữ loại hình và lấy chữ cái đầu tên riêng: `Công ty TNHH B`. Con dấu, chữ ký không đánh số. Người trong Hồ sơ Che Tên gọi có Tên nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Duy nhất trong một Hồ sơ.
+Chuỗi thay thế hiển thị trên Vùng che, dạng `<phần chữ của Nhãn che> #<số>`, ví dụ `Người #1`, `Địa chỉ #2`. Khu vực đánh chữ cái theo cấp: `khu vực A`, `xã A`, `huyện A`, `tỉnh A`… (che phần địa danh, tên cơ quan vẫn đọc được: "Tòa án nhân dân khu vực A", "Chi cục Thi hành án dân sự huyện A"). Tổ chức giữ loại hình và lấy chữ cái đầu tên riêng: `Công ty TNHH B`. Con dấu, chữ ký không đánh số. Người trong Hồ sơ Che Tên gọi có Tên nhãn là chữ cái đầu của Tên gọi, viết hoa không dấu (`B` cho Bách, `D` cho Đức), thêm số theo thứ tự xuất hiện khi nhiều Người trùng chữ cái (`B1`, `B2`). Thứ tự xuất hiện tính theo thứ tự Tài liệu được thêm vào Hồ sơ, rồi theo vị trí trong Tài liệu, nên thêm Tài liệu mới không đổi số của Thực thể đã có. Duy nhất trong một Hồ sơ, giống nhau ở mọi Tài liệu.
 _Avoid_: nhãn (dễ lẫn với Nhãn che), tag, bí danh
 
 **Tên nhãn tuỳ chỉnh** (`custom_label`):
@@ -88,7 +88,7 @@ Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắn
 _Avoid_: nén mạnh, chế độ nén
 
 **Bảng đối chiếu** (`ReferenceTable`):
-Danh sách Tên nhãn và Giá trị gốc của mọi Thực thể trong một Hồ sơ (cả Thực thể Giữ lại, không có Tên nhãn), để người dùng tra một Tên nhãn trên Bản đã che là ai. Xuất riêng ra file XLSX, CSV hoặc TXT; không bao giờ nằm trong Bản đã che. Chứa Giá trị gốc dạng chữ, phải giữ kín như hồ sơ gốc.
+Danh sách Tên nhãn và Giá trị gốc của mọi Thực thể trong một Hồ sơ (cả Thực thể Giữ lại, không có Tên nhãn), kèm các Tài liệu nhắc tới Thực thể đó, để người dùng tra một Tên nhãn trên Bản đã che là ai. Xuất riêng ra file XLSX, CSV hoặc TXT; không bao giờ nằm trong Bản đã che. Chứa Giá trị gốc dạng chữ, phải giữ kín như hồ sơ gốc.
 _Avoid_: bảng mã, khoá giải mã, bảng tra
 
 **Giá trị gốc** (`value`):
@@ -96,16 +96,20 @@ Chữ thật của một Thực thể trước khi bị che, ví dụ họ tên 
 _Avoid_: giá trị thật, tên thật
 
 **Đề xuất** (`Suggestion`):
-Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn che dự đoán, hoặc một Vùng che Con dấu, chữ ký đặt lên con dấu đỏ trên ảnh trang (Đề xuất con dấu). Phần mềm chỉ nhận diện khi người dùng yêu cầu, cho các Nhãn che người dùng chọn; Đề xuất bị che ngay (Lần nhắc thành Thực thể; Vùng che con dấu dùng như Vùng che vẽ tay); khi Duyệt, người dùng Giữ lại, sửa hoặc xoá những gì không cần che. Chỗ người dùng đã xoá thì Đề xuất lại không đặt lại, cho tới khi Xoá hết chỗ che.
+Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn che dự đoán, hoặc một Vùng che Con dấu, chữ ký đặt lên con dấu đỏ trên ảnh trang (Đề xuất con dấu). Phần mềm chỉ nhận diện khi người dùng yêu cầu, trên một Tài liệu, cho các Nhãn che người dùng chọn; Đề xuất bị che ngay (Lần nhắc thành Thực thể; Vùng che con dấu dùng như Vùng che vẽ tay); khi Duyệt, người dùng Giữ lại, sửa hoặc xoá những gì không cần che. Chỗ người dùng đã xoá thì Đề xuất lại không đặt lại, cho tới khi Xoá hết chỗ che.
 _Avoid_: dự đoán, prediction
 
 **Xoá hết chỗ che** (`clear`):
-Đưa Hồ sơ của một Tài liệu về như lúc vừa OCR xong: bỏ mọi Thực thể (kể cả Giữ lại), mọi Vùng che vẽ tay và Vùng che con dấu, và quên các chỗ người dùng đã xoá, nên Đề xuất và Che đồng loạt lại che được ở đó. Giữ nguyên Cách che Người và chế độ đánh dấu Dữ liệu chuẩn. Là một bước Hoàn tác.
+Đưa cả Hồ sơ, mọi Tài liệu của nó, về như lúc vừa OCR xong: bỏ mọi Thực thể (kể cả Giữ lại), mọi Vùng che vẽ tay và Vùng che con dấu, và quên các chỗ người dùng đã xoá, nên Đề xuất và Che đồng loạt lại che được ở đó. Giữ nguyên Cách che Người và chế độ đánh dấu Dữ liệu chuẩn. Là một bước Hoàn tác.
 _Avoid_: làm lại (là Redo), reset
 
 **Dữ liệu chuẩn** (`GroundTruth`):
-Danh sách đầy đủ mọi Thực thể và Lần nhắc cần che của một Tài liệu, do người dùng tự đánh dấu, dùng làm thước đo cho Đề xuất. Khi đánh dấu Dữ liệu chuẩn, phần mềm không Đề xuất và không Che đồng loạt, để mọi Lần nhắc đều do người đánh dấu chọn.
+Danh sách đầy đủ mọi Thực thể và Lần nhắc cần che của một Tài liệu, do người dùng tự đánh dấu, dùng làm thước đo cho Đề xuất. Chỉ đánh dấu được trong Hồ sơ có đúng một Tài liệu. Khi đánh dấu Dữ liệu chuẩn, phần mềm không Đề xuất và không Che đồng loạt, để mọi Lần nhắc đều do người đánh dấu chọn.
 _Avoid_: ground truth, đáp án
+
+**Gỡ Tài liệu**:
+Bỏ một Tài liệu khỏi Hồ sơ cùng mọi Lần nhắc và Vùng che của nó; Thực thể không còn Lần nhắc ở Tài liệu nào thì mất theo, nên Tên nhãn có thể đánh số lại. File PDF gốc trên máy không bị đụng tới. Không Hoàn tác được.
+_Avoid_: đóng Tài liệu, xoá Tài liệu
 
 **Rò rỉ** (`Leak`):
 Chỗ Giá trị gốc hoặc chữ của một Lần nhắc bị che vẫn còn nhìn thấy trên ảnh, hoặc copy được từ lớp chữ, của Bản đã che.

@@ -1,0 +1,46 @@
+# 32: Màn đầu và giao diện Hồ sơ
+
+**What to build:** Khi engine đã có Hồ sơ nhiều Tài liệu (ticket 30) và app đã lưu được Hồ sơ (ticket 31), người dùng cần chỗ để tạo, chọn và mở lại Hồ sơ, và giao diện Duyệt cần cho thấy Thực thể dùng chung giữa các Tài liệu. Bật app lên là danh sách Hồ sơ; mở một Hồ sơ thì mỗi Tài liệu một tab; cột phải mặc định gọn theo Tài liệu đang xem nhưng xem được cả Hồ sơ; không còn lời hỏi khi đóng vì mọi thứ đã tự lưu.
+
+**Blocked by:** 30, 31
+
+**Status:** chưa làm
+
+Màn đầu:
+- [ ] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất
+- [ ] Tạo Hồ sơ mới, Đổi tên, Xoá (hỏi lại, nói rõ xoá sạch bản sao và công Duyệt; file PDF gốc trên máy không bị xoá)
+- [ ] Kéo thả PDF hoặc "Mở Tài liệu…" ở màn đầu tạo Hồ sơ mới, tên lấy theo file đầu tiên, sửa được
+
+Trong một Hồ sơ:
+- [ ] Mỗi lúc mở một Hồ sơ; mỗi Tài liệu một tab theo thứ tự thêm vào. Tên Hồ sơ trên thanh tab, đổi tên được; nút "Hồ sơ" về màn đầu, không hỏi gì
+- [ ] "Thêm Tài liệu…" và kéo thả thêm PDF vào Hồ sơ đang mở; PDF đã có thì chuyển sang tab của nó
+- [ ] Dấu × trên tab là Gỡ khỏi Hồ sơ: hỏi lại, nói rõ không Hoàn tác được, Tên nhãn có thể đánh số lại, file gốc không bị xoá
+- [ ] Bỏ lời hỏi "còn thay đổi chưa xuất" khi đóng tab, đóng app, Cmd+Q
+- [ ] Mỗi tab và mỗi dòng ở màn đầu hiện Chưa xuất / Đã xuất / Đã sửa sau lần xuất
+
+Cột phải:
+- [ ] Danh sách Thực thể mặc định chỉ hiện Thực thể có Lần nhắc ở Tài liệu đang xem; chip "Cả Hồ sơ" để xem hết. Số Lần nhắc ghi "3 ở đây · 9 cả Hồ sơ"
+- [ ] Màn chi tiết nhóm Lần nhắc theo Tài liệu; bấm một Lần nhắc ở Tài liệu khác thì chuyển sang tab đó, tới đúng trang
+- [ ] Thanh báo Chưa chắc và chế độ hỏi từng câu chỉ đếm Tài liệu đang xem; huy hiệu ⚠ trên từng tab
+
+Thao tác trên cả Hồ sơ:
+- [ ] ⌘Z, ⌘⇧Z dùng lịch sử chung; Hoàn tác thay đổi ở Tài liệu khác thì chuyển sang tab đó
+- [ ] Cách che Người chọn theo Hồ sơ; Cài đặt chỉ là mặc định cho Hồ sơ mới
+- [ ] Xoá hết chỗ che: lời hỏi nói rõ áp cho cả Hồ sơ, N Tài liệu
+- [ ] Bảng đối chiếu xuất cho cả Hồ sơ
+- [ ] "Xuất tất cả…" xuất mọi Tài liệu của Hồ sơ, hộp chọn thư mục mở sẵn thư mục lần trước của Hồ sơ đó
+- [ ] Hồ sơ nhiều Tài liệu: "Đánh dấu Dữ liệu chuẩn" và "Mở Dữ liệu chuẩn" bị làm mờ, kèm lời giải thích
+
+Kiểm tra:
+- [ ] Bản preview (`fakeBackend.ts`) có vài Hồ sơ và một Hồ sơ nhiều Tài liệu dùng chung Thực thể
+- [ ] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật (tắt app rồi mở lại, Cmd+Q, kéo thả, Gỡ Tài liệu, Xoá Hồ sơ)
+
+## Comments
+
+- 2026-12-11, quyết định khi đặt ticket (grill với người dùng, ADR-0003):
+  1. Tài liệu nào cũng thuộc một Hồ sơ; không còn mở lẻ một PDF.
+  2. Màn đầu là danh sách Hồ sơ; mỗi lúc mở một Hồ sơ, mỗi Tài liệu một tab, nút về màn đầu.
+  3. Tự lưu nên bỏ lời hỏi khi đóng (đảo quyết định 5 của ticket 06); thay bằng trạng thái xuất trên từng Tài liệu.
+  4. Cột phải mặc định theo Tài liệu đang xem, chip "Cả Hồ sơ"; màn chi tiết nhóm Lần nhắc theo Tài liệu.
+  5. × trên tab là Gỡ Tài liệu, có hỏi lại, không Hoàn tác được.
+  6. Xuất tất cả nhớ thư mục lần trước của từng Hồ sơ.

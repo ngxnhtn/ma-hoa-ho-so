@@ -34,3 +34,4 @@ Thay cho ticket 06 cũ (Hồ sơ nhiều Tài liệu, file `.hoso`, Nhãn ghim, 
   - macOS: Cmd+Q đi qua bước hỏi lại (mục "Thoát" mặc định thoát thẳng app, không qua sự kiện đóng cửa sổ);
   - lời hỏi khi đóng tab nói rõ "chưa xuất (hay chưa lưu dữ liệu chuẩn)": lưu dữ liệu chuẩn cũng tính là đã lưu, như trước.
 - Chưa có test tự động cho phần nối hàng đợi với luồng OCR trong backend Tauri; hàng đợi và việc huỷ OCR của engine có test riêng. Cmd+Q, kéo thả, hỏi khi đóng: kiểm tra tay.
+- 2026-12-11: người dùng đảo lại quyết định 1 và 5. Hồ sơ nhiều Tài liệu dùng chung Thực thể, lưu trong app, tự lưu nên không hỏi khi đóng (ADR-0003, ticket 30, 31, 32).
