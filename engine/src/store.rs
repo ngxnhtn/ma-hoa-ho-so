@@ -10,6 +10,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use crate::{DocumentText, Error, PersonRedaction, Result, ReviewState};
 
+/// Giờ UTC (ISO 8601) ghi vào `modified_at` mỗi lần Hồ sơ đổi.
+const MODIFIED_NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+
 /// Số phiên bản lược đồ của kho. Kho số nhỏ hơn chỉ đọc được: bản app này không
 /// ghi lên kho của bản app cũ hơn (đỡ lo làm hỏng dữ liệu nó chưa biết đọc).
 pub const SCHEMA_VERSION: i64 = 1;
@@ -327,7 +330,7 @@ impl Store {
         }
         tx.execute("DELETE FROM documents WHERE id = ?1 AND case_id = ?2", rusqlite::params![doc.0 as i64, case.0 as i64])
             .map_err(|e| Error::Store(e.to_string()))?;
-        tx.execute("UPDATE cases SET modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1", [case.0 as i64])
+        tx.execute(&format!("UPDATE cases SET modified_at = {MODIFIED_NOW} WHERE id = ?1"), [case.0 as i64])
             .map_err(|e| Error::Store(e.to_string()))?;
         tx.commit().map_err(|e| Error::Store(e.to_string()))?;
         Ok(())
@@ -361,7 +364,7 @@ impl Store {
             rusqlite::params![case.0 as i64, json],
         )
         .map_err(|e| Error::Store(e.to_string()))?;
-        tx.execute("UPDATE cases SET modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1", [case.0 as i64])
+        tx.execute(&format!("UPDATE cases SET modified_at = {MODIFIED_NOW} WHERE id = ?1"), [case.0 as i64])
             .map_err(|e| Error::Store(e.to_string()))?;
         tx.commit().map_err(|e| Error::Store(e.to_string()))?;
         Ok(())
@@ -466,7 +469,7 @@ impl Store {
             let json = serde_json::to_string(text).map_err(|e| Error::Store(e.to_string()))?;
             tx.execute("UPDATE documents SET ocr = ?2 WHERE id = ?1", rusqlite::params![doc.0 as i64, json]).map_err(|e| Error::Store(e.to_string()))?;
         }
-        tx.execute("UPDATE cases SET modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1", [case.0 as i64])
+        tx.execute(&format!("UPDATE cases SET modified_at = {MODIFIED_NOW} WHERE id = ?1"), [case.0 as i64])
             .map_err(|e| Error::Store(e.to_string()))?;
         tx.commit().map_err(|e| Error::Store(e.to_string()))?;
         Ok(())

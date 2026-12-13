@@ -51,7 +51,7 @@ interface Props {
   onSelectRegion(region: ManualRegion): void;
   /** Nhảy tới một Lần nhắc và chọn nó trên trang. */
   onGoToMention(at: MentionRef, page: number): void;
-  /** Tìm chữ trong văn bản để che (sang thẻ Tìm để che); `ignoreDiacritics`: chữ gõ không dấu. */
+  /** Tìm chữ trong Tài liệu để che (sang thẻ Tìm để che); `ignoreDiacritics`: chữ gõ không dấu. */
   onSearchText(text: string, ignoreDiacritics: boolean): void;
   onRemove(id: EntityId): void;
   onKeep(id: EntityId, kept: boolean): void;
@@ -349,7 +349,7 @@ export function EntityPanel(p: Props) {
           <button className="search-text-row" data-row onClick={() => p.onSearchText(query.trim(), fold(query) === query.toLowerCase())}>
             <Search size={14} />
             <span>
-              Tìm “<b>{query.trim()}</b>” trong văn bản để che…
+              Tìm “<b>{query.trim()}</b>” trong Tài liệu để che…
             </span>
           </button>
         )}

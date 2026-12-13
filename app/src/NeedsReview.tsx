@@ -115,7 +115,7 @@ export function NeedsReviewQuestion({
 
 /**
  * Chế độ hỏi lần lượt: một câu mỗi lúc, theo thứ tự trên trang. `index` vượt quá
- * danh sách: hết câu (còn chỗ đã bỏ qua thì mời duyệt lại).
+ * danh sách: hết câu (còn chỗ để sau thì mời duyệt lại).
  */
 export function NeedsReviewWizard({
   items,
@@ -178,7 +178,7 @@ export function NeedsReviewWizard({
         )}
         {item && (
           <button className="btn btn-ghost btn-sm" onClick={onSkip} title="Để sau, sang câu tiếp theo">
-            Bỏ qua
+            Để sau
             <ChevronRight size={14} />
           </button>
         )}
@@ -212,7 +212,7 @@ export function NeedsReviewWizard({
           <div className="review-done">
             <TriangleAlert size={32} strokeWidth={1.5} className="review-done-warn" />
             <p>
-              Còn <b>{items.length} chỗ</b> đã bỏ qua, vẫn chưa chắc là của ai.
+              Còn <b>{items.length} chỗ</b> để sau, vẫn chưa chắc là của ai.
             </p>
             <div className="actions" style={{ justifyContent: "center" }}>
               <button className="btn btn-warn btn-sm" onClick={onRestart}>

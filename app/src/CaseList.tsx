@@ -56,7 +56,7 @@ export function CaseList(p: { onOpenFiles(paths: string[]): void; onOpenCase(id:
       <div className="welcome-card case-list">
         <FileText size={40} strokeWidth={1.5} className="faint" />
         <h1>Hồ sơ che thông tin cá nhân</h1>
-        <p className="muted">Mỗi Hồ sơ là một vụ án: các Tài liệu dùng chung Thực thể và Tên nhãn.</p>
+        <p className="muted">Mỗi Hồ sơ là một nhóm Tài liệu dùng chung Thực thể và Tên nhãn.</p>
         <div className="actions" style={{ justifyContent: "center", margin: "20px 0 8px" }}>
           <button className="btn btn-primary btn-lg" onClick={() => void onPick()}>
             <FolderOpen size={16} />
@@ -99,7 +99,7 @@ export function CaseList(p: { onOpenFiles(paths: string[]): void; onOpenCase(id:
               onDelete={async () => {
                 const go = await ask(
                   `Xoá Hồ sơ "${c.name}"? Bản sao PDF và công Duyệt mất theo; file PDF gốc trên máy không bị xoá.`,
-                  { title: "Xoá Hồ sơ", kind: "warning", okLabel: "Xoá", cancelLabel: "Giữ lại" },
+                  { title: "Xoá Hồ sơ", kind: "warning", okLabel: "Xoá", cancelLabel: "Huỷ" },
                 );
                 if (!go) return;
                 await deleteCase(c.id);

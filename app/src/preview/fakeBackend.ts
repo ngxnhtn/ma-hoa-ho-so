@@ -225,6 +225,8 @@ interface CaseState {
   loneOwner: Map<string, number>;
   loneConfirmed: Set<string>;
   loneRemoved: Set<string>;
+  /** Lần xuất gần nhất từng Tài liệu: vân tay kế hoạch xuất lúc đó. */
+  exports: Map<number, string>;
 }
 
 function freshState(personRedaction: PersonRedaction): CaseState {
@@ -239,6 +241,7 @@ function freshState(personRedaction: PersonRedaction): CaseState {
     loneOwner: new Map(),
     loneConfirmed: new Set(),
     loneRemoved: new Set(),
+    exports: new Map(),
   };
 }
 
@@ -249,6 +252,8 @@ interface Doc {
   engineDoc: number;
   /** Tên Tài liệu hiển thị. */
   name: string;
+  /** Đường dẫn gốc lúc thêm (nhận trùng theo nội dung ~ cùng file). */
+  path: string;
   /** Vùng che vẽ tay của riêng tab này (bản thật tính theo trang của Hồ sơ). */
   manual: ManualRegion[];
 }
@@ -259,6 +264,7 @@ let nextDoc = 0;
 /** Hồ sơ giả: tên, các Tài liệu theo thứ tự thêm, thư mục xuất lần trước. */
 interface CaseDoc {
   name: string;
+  path: string;
   engineDoc: number;
 }
 interface FakeCase {
@@ -303,10 +309,21 @@ function needsReviewCount(d: Doc): number {
   return n;
 }
 
+/** Vân tay kế hoạch xuất của tab: đổi bất kỳ chỗ che, Tên nhãn hay lớp chữ nào cũng đổi. */
+function fingerprint(d: Doc): string {
+  const json = JSON.stringify({ ...view(d, true), documents: docsOfCase(d.caseId) });
+  let h = 0x811c9dc5;
+  for (let i = 0; i < json.length; i++) {
+    h ^= json.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+}
+
 /** Mở một tab giả trong Hồ sơ, xếp OCR như Tài liệu thật. */
-function newTab(caseId: number, name: string, engineDoc: number, ocrDelayMs = 50): number {
+function newTab(caseId: number, name: string, engineDoc: number, path: string, ocrDelayMs = 50): number {
   const id = ++nextDoc;
-  docs.set(id, { id, caseId, engineDoc, name, manual: [] });
+  docs.set(id, { id, caseId, engineDoc, name, path, manual: [] });
   scheduleOcr(id, ocrDelayMs);
   return id;
 }
@@ -442,25 +459,28 @@ function pumpOcr() {
 {
   // Hồ sơ mẫu cho bản xem thử: một Hồ sơ một Tài liệu, và một Hồ sơ hai Tài
   // liệu dùng chung Thực thể (trang 8-15 lặp lại nội dung trang 0-7).
-  const seed = (name: string, names: string[]): number => {
+  const seed = (name: string, files: { name: string; path: string }[]): number => {
     const caseId = ++nextCase;
     cases.set(caseId, { name, documents: [], exportDir: null, nextEngine: 0, state: freshState(DEFAULT_PERSON_REDACTION) });
     const c = cases.get(caseId)!;
-    for (const f of names) {
+    for (const f of files) {
       const engineDoc = c.nextEngine++;
-      c.documents.push({ name: f, engineDoc });
+      c.documents.push({ name: f.name, path: f.path, engineDoc });
     }
     return caseId;
   };
-  const demo1 = seed("Hồ sơ mẫu", ["cao-trang.pdf"]);
-  const demo2 = seed("Hồ sơ hai tài liệu", ["cao-trang.pdf", "ban-an.pdf"]);
+  const demo1 = seed("Hồ sơ mẫu", [{ name: "cao-trang.pdf", path: "/Users/luatsu/Tai-lieu/cao-trang.pdf" }]);
+  const demo2 = seed("Hồ sơ hai tài liệu", [
+    { name: "cao-trang.pdf", path: "/Users/luatsu/Tai-lieu/cao-trang.pdf" },
+    { name: "ban-an.pdf", path: "/Users/luatsu/Tai-lieu/ban-an.pdf" },
+  ]);
   // Mở sẵn tab cho hai Hồ sơ mẫu (người xem chỉ việc bấm mở); OCR chạy trễ để
   // sự kiện xong tới sau khi giao diện đã đăng ký nghe.
   setTimeout(() => {
     for (const [caseId, f] of [[demo1, "cao-trang.pdf"], [demo2, "cao-trang.pdf"], [demo2, "ban-an.pdf"]] as const) {
       const c = cases.get(caseId)!;
-      const engineDoc = c.documents.find((x) => x.name === f)!.engineDoc;
-      newTab(caseId, f, engineDoc, 50);
+      const stored = c.documents.find((x) => x.name === f)!;
+      newTab(caseId, stored.name, stored.engineDoc, stored.path, 50);
     }
   }, 800);
 }
@@ -500,8 +520,8 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const c = cases.get(caseId)!;
       const tabs = paths.map((p) => {
         const engineDoc = c.nextEngine++;
-        c.documents.push({ name: baseName(p), engineDoc });
-        const tab = newTab(caseId, baseName(p), engineDoc);
+        c.documents.push({ name: baseName(p), path: p, engineDoc });
+        const tab = newTab(caseId, baseName(p), engineDoc, p);
         return { doc: tab, engine_doc: engineDoc, name: baseName(p), pages: PAGES, needs_ocr: true, already_open: false };
       });
       return { case: caseId, name: first, tabs, already_open: false };
@@ -511,7 +531,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const c = cases.get(caseId);
       if (!c) throw new Error("không có Hồ sơ");
       const open = [...docs.values()].filter((d) => d.caseId === caseId);
-      const tabs = (open.length > 0 ? open : c.documents.map((f) => docs.get(newTab(caseId, f.name, f.engineDoc))!)).map(
+      const tabs = (open.length > 0 ? open : c.documents.map((f) => docs.get(newTab(caseId, f.name, f.engineDoc, f.path))!)).map(
         (d) => ({
           doc: d.id,
           engine_doc: d.engineDoc,
@@ -535,7 +555,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const c = cases.get(caseId);
       if (!c) throw new Error("không có Hồ sơ");
       const tabs = (args.paths as string[]).map((p) => {
-        const known = [...docs.values()].find((d) => d.caseId === caseId && d.name === baseName(p));
+        const known = [...docs.values()].find((d) => d.caseId === caseId && d.path === p);
         if (known) {
           return {
             doc: known.id,
@@ -547,8 +567,8 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
           };
         }
         const engineDoc = c.nextEngine++;
-        c.documents.push({ name: baseName(p), engineDoc });
-        const tab = newTab(caseId, baseName(p), engineDoc);
+        c.documents.push({ name: baseName(p), path: p, engineDoc });
+        const tab = newTab(caseId, baseName(p), engineDoc, p);
         return { doc: tab, engine_doc: engineDoc, name: baseName(p), pages: PAGES, needs_ocr: true, already_open: false };
       });
       return { case: caseId, name: c.name, tabs, already_open: false };
@@ -597,11 +617,26 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "last_export_dir":
       return cases.get(Number(args.id))?.exportDir ?? null;
     case "case_export_status": {
-      const n = [...docs.values()].filter((d) => d.caseId === Number(args.id)).length;
-      return { total: n, exported: 0, modified: 0 };
+      const caseId = Number(args.id);
+      const open = [...docs.values()].filter((d) => d.caseId === caseId);
+      const cs = cases.get(caseId)?.state;
+      let exported = 0;
+      let modified = 0;
+      for (const d of open) {
+        const at = cs?.exports.get(d.engineDoc);
+        if (at === undefined) continue;
+        exported++;
+        if (at !== fingerprint(d)) modified++;
+      }
+      return { total: open.length, exported, modified };
     }
-    case "export_status":
-      return { exported: false, modified_since_export: false };
+    case "export_status": {
+      if (!doc) throw new Error("Tài liệu đã đóng");
+      const cs = cases.get(doc.caseId)!.state;
+      const at = cs.exports.get(doc.engineDoc);
+      if (at === undefined) return { exported: false, modified_since_export: false };
+      return { exported: true, modified_since_export: at !== fingerprint(doc) };
+    }
     case "tab_uncertain_counts": {
       const anchor = docs.get(Number(args.doc));
       if (!anchor) return [];
@@ -719,12 +754,26 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "default_reference_table_path":
       return `/Users/luatsu/Tai-lieu/ban-an_doi-chieu.${TABLE_FORMATS.find((f) => f.id === args.format)?.extension}`;
-    case "export_reference_table":
+    case "export_reference_table": {
+      if (doc) {
+        const out = String(args.output ?? "");
+        const dir = out.split(/[\\/]/).slice(0, -1).join("/");
+        if (dir) cases.get(doc.caseId)!.exportDir = dir;
+      }
       return null;
+    }
     case "save_ground_truth":
       return null;
-    case "export_redacted":
+    case "export_redacted": {
+      if (doc) {
+        const c = cases.get(doc.caseId)!;
+        c.state.exports.set(doc.engineDoc, fingerprint(doc));
+        const out = String(args.output ?? "");
+        const dir = out.split(/[\\/]/).slice(0, -1).join("/");
+        if (dir) c.exportDir = dir;
+      }
       return new Promise((ok) => setTimeout(() => ok(null), 400));
+    }
     case "pick_pdfs":
       return ["/Users/luatsu/Tai-lieu/BA-12-2025-HSST.pdf", "/Users/luatsu/Tai-lieu/CT-40-2025.pdf", "/Users/luatsu/Tai-lieu/BA-07-2025-DS.pdf"];
     case "plugin:dialog|open":
