@@ -18,6 +18,7 @@ import {
   type ManualRegion,
   type MentionRef,
   type PersonRedaction,
+  type CaseDocumentInfo,
 } from "./engine";
 import { SEAL_COLOR, TYPE_COLOR } from "./entityTypeColors";
 import { EntityDetail } from "./EntityDetail";
@@ -31,10 +32,12 @@ interface Props {
   manualRegions: ManualRegion[];
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
-  /** Trang đang xem, cho chip Trang này (tính theo Hồ sơ). */
-  page: number;
-  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
-  pageBase?: number;
+  /** Trang đầu và sau trang cuối của Tài liệu đang xem, tính theo Hồ sơ. */
+  docStart: number;
+  docEnd: number;
+  /** Các Tài liệu của Hồ sơ (để nhóm Lần nhắc); Tài liệu đang xem. */
+  documents: CaseDocumentInfo[];
+  currentDoc: number;
   /** `null` khi chưa có Hồ sơ. */
   personRedaction: PersonRedaction | null;
   onPersonRedaction(style: PersonRedaction): void;
@@ -68,8 +71,8 @@ interface Props {
   active: boolean;
 }
 
-/** Chip lọc: mỗi lúc một chip. */
-type Chip = "all" | "page" | "kept";
+/** Chip lọc: mỗi lúc một chip. Mặc định chỉ Tài liệu đang xem. */
+type Chip = "doc" | "all" | "kept";
 
 type Row = { kind: "entity"; entity: EntityView } | { kind: "region"; region: ManualRegion };
 
@@ -86,7 +89,7 @@ const PLAIN_REGION = "Ô đen không chữ";
 
 export function EntityPanel(p: Props) {
   const [query, setQuery] = useState("");
-  const [chip, setChip] = useState<Chip>("all");
+  const [chip, setChip] = useState<Chip>("doc");
   const [sort, setSort] = useEntitySort();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
@@ -102,26 +105,32 @@ export function EntityPanel(p: Props) {
   /** Đang gõ lọc: mọi nhóm mở ra, để không kết quả nào bị nhóm thu gọn che mất. */
   const searching = needle !== "";
 
+  const inDoc = (casePage: number) => casePage >= p.docStart && casePage < p.docEnd;
   const entityMatches = (e: EntityView) =>
     (!needle || [e.value, e.label ?? "", e.category ?? "", ...e.mentions.map((m) => m.text)].some((s) => fold(s).includes(needle))) &&
     (chip === "all" ||
-      (chip === "page" && onPage(e, p.page)) ||
+      (chip === "doc" && e.mentions.some((m) => inDoc(m.page))) ||
       (chip === "kept" && e.kept));
   const regionMatches = (r: ManualRegion) =>
-    (!needle || fold(regionName(r)).includes(needle)) && (chip === "all" || (chip === "page" && r.page === p.page));
+    (!needle || fold(regionName(r)).includes(needle)) && (chip === "all" || (chip === "doc" && inDoc(r.page)));
 
   const sections = useMemo(
     () => buildSections(p.entities.filter(entityMatches), p.manualRegions.filter(regionMatches), sort, p.entityTypes),
     // entityMatches, regionMatches chỉ đổi theo các giá trị dưới đây.
-    [p.entities, p.manualRegions, sort, p.entityTypes, needle, chip, p.page],
+    [p.entities, p.manualRegions, sort, p.entityTypes, needle, chip, p.docStart, p.docEnd],
   );
   const isOpen = (s: Section) => searching || !s.title || !collapsed.has(s.key);
   /** Các Thực thể đang hiện, theo thứ tự trên màn: ‹ › ở màn chi tiết đi theo thứ tự này. */
   const shown = sections.filter(isOpen).flatMap((s) => s.rows.flatMap((r) => (r.kind === "entity" ? [r.entity.id] : [])));
 
+  /** Số Lần nhắc của Thực thể trong Tài liệu đang xem. */
+  const inDocCount = (e: EntityView) => e.mentions.filter((m) => inDoc(m.page)).length;
+
   const counts: Record<Chip, number> = {
+    doc:
+      p.entities.filter((e) => e.mentions.some((m) => inDoc(m.page))).length +
+      p.manualRegions.filter((r) => inDoc(r.page)).length,
     all: p.entities.length + p.manualRegions.length,
-    page: p.entities.filter((e) => onPage(e, p.page)).length + p.manualRegions.filter((r) => r.page === p.page).length,
     kept: p.entities.filter((e) => e.kept).length,
   };
 
@@ -156,7 +165,7 @@ export function EntityPanel(p: Props) {
         onSkip={() => p.onAskIndex((p.askIndex ?? 0) + 1)}
         onRestart={() => p.onAskIndex(0)}
         onExit={() => p.onAskIndex(null)}
-        pageBase={p.pageBase}
+        docStart={p.docStart}
       />
     );
   }
@@ -186,7 +195,8 @@ export function EntityPanel(p: Props) {
         onSplit={p.onSplit}
         onChoose={p.onChoose}
         onRemoveMention={p.onRemoveMention}
-        pageBase={p.pageBase}
+        documents={p.documents}
+        currentDoc={p.currentDoc}
       />
     );
   }
@@ -315,6 +325,7 @@ export function EntityPanel(p: Props) {
                       <EntityRow
                         key={`e${r.entity.id}`}
                         entity={r.entity}
+                        inDoc={chip === "doc" ? inDocCount(r.entity) : null}
                         typeName={flat ? typeName(r.entity.entity_type) : null}
                         onOpen={() => open(r.entity.id)}
                         onKeep={p.onKeep}
@@ -348,14 +359,14 @@ export function EntityPanel(p: Props) {
 }
 
 const CHIPS: { id: Chip; name: string; title: string }[] = [
-  { id: "all", name: "Tất cả", title: "Mọi Thực thể và Vùng che" },
-  { id: "page", name: "Trang này", title: "Thực thể có Lần nhắc, Vùng che ở trang đang xem" },
+  { id: "doc", name: "Tài liệu này", title: "Thực thể có Lần nhắc, Vùng che ở Tài liệu đang xem" },
+  { id: "all", name: "Cả Hồ sơ", title: "Mọi Thực thể và Vùng che" },
   { id: "kept", name: "Giữ lại", title: "Thực thể Giữ lại (không che)" },
 ];
 
 function emptyText(chip: Chip, searching: boolean): string {
   if (searching) return "Không có Thực thể nào khớp.";
-  if (chip === "page") return "Trang này chưa che gì.";
+  if (chip === "doc") return "Tài liệu này chưa che gì.";
   if (chip === "kept") return "Không có Thực thể nào Giữ lại.";
   return "Không có gì.";
 }
@@ -398,12 +409,15 @@ function buildSections(
 
 function EntityRow({
   entity: e,
+  /** Số Lần nhắc trong Tài liệu đang xem; `null`: hiện tổng số. */
+  inDoc,
   typeName,
   onOpen,
   onKeep,
   onRemove,
 }: {
   entity: EntityView;
+  inDoc: number | null;
   /** Tên Nhãn che, khi danh sách không chia nhóm theo Nhãn che. */
   typeName: string | null;
   onOpen(): void;
@@ -414,7 +428,7 @@ function EntityRow({
   const meta = [
     typeName,
     e.category,
-    `${e.mention_count} Lần nhắc`,
+    inDoc === null || inDoc === e.mention_count ? `${e.mention_count} Lần nhắc` : `${inDoc} ở đây · ${e.mention_count} cả Hồ sơ`,
     pageRanges(pages),
   ].filter(Boolean);
   const needsReview = e.needs_review > 0;
@@ -477,11 +491,6 @@ function RegionRow({ region: r, selected, onSelect }: { region: ManualRegion; se
 
 function regionName(r: ManualRegion): string {
   return r.seal ? SEAL_LABEL : PLAIN_REGION;
-}
-
-/** Thực thể có Lần nhắc ở trang `page`. */
-function onPage(e: EntityView, page: number): boolean {
-  return e.mentions.some((m) => m.page === page);
 }
 
 /** ↑↓ đi giữa các dòng (và tiêu đề nhóm) của danh sách. */

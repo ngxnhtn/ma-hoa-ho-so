@@ -63,14 +63,14 @@ export function NeedsReviewQuestion({
   entities,
   full,
   onChoose,
-  pageBase = 0,
+  docStart = 0,
 }: {
   item: NeedsReviewItem;
   entities: EntityView[];
   full: boolean;
   onChoose(at: MentionRef, choice: Choice): void;
   /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
-  pageBase?: number;
+  docStart?: number;
 }) {
   const m = item.mention;
   return (
@@ -78,7 +78,7 @@ export function NeedsReviewQuestion({
       {full ? (
         <>
           <p className="question-title">
-            “{m.text}” ở trang {m.page + 1 - pageBase} là ai?
+            “{m.text}” ở trang {m.page + 1 - docStart} là ai?
           </p>
           <p className="question-context">
             {m.before && "…"}
@@ -126,7 +126,7 @@ export function NeedsReviewWizard({
   onSkip,
   onRestart,
   onExit,
-  pageBase = 0,
+  docStart = 0,
 }: {
   items: NeedsReviewItem[];
   index: number;
@@ -138,7 +138,7 @@ export function NeedsReviewWizard({
   onRestart(): void;
   onExit(): void;
   /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
-  pageBase?: number;
+  docStart?: number;
 }) {
   const item = items[index] ?? null;
   /** Số chỗ lúc bắt đầu hỏi (hoặc nhiều nhất từ đó): thanh tiến độ tính trên số này. */
@@ -192,7 +192,7 @@ export function NeedsReviewWizard({
             <div className="review-progress" aria-hidden>
               <span style={{ width: `${((total.current - items.length) / total.current) * 100}%` }} />
             </div>
-            <NeedsReviewQuestion item={item} entities={entities} full onChoose={onChoose} pageBase={pageBase} />
+            <NeedsReviewQuestion item={item} entities={entities} full onChoose={onChoose} docStart={docStart} />
             <p className="hint review-keys">
               Bấm số <span className="kbd">1</span>–<span className="kbd">{options(item, entities).length}</span> để chọn
               nhanh. Mỗi lựa chọn Hoàn tác được.

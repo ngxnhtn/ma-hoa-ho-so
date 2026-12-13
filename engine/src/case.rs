@@ -814,7 +814,7 @@ impl Case {
     }
 
     /// Vị trí các Lần nhắc Chưa chắc trên các trang `pages` của Hồ sơ.
-    pub(crate) fn uncertain_places(&self, pages: &std::ops::Range<usize>) -> Vec<Position> {
+    pub fn uncertain_places(&self, pages: &std::ops::Range<usize>) -> Vec<Position> {
         self.needs_review.iter().filter(|p| pages.contains(&p.0)).copied().collect()
     }
 

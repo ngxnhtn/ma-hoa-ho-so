@@ -496,17 +496,35 @@ fn redo(doc: TabId, session: State<Session>) -> CmdResult<ReviewChanged> {
 }
 
 /// Các tab của Hồ sơ `case_id` mà Bản đã che đổi theo (`changed` là các Tài
-/// liệu trong Hồ sơ): kể cả tab hiện tại.
+/// liệu trong Hồ sơ): kể cả tab hiện tại, xếp theo thứ tự Tài liệu trong Hồ sơ
+/// để Hoàn tác nhiều tab thì chuyển tới tab đầu tiên đổi theo một cách ổn định.
 fn changed_tabs(session: &Session, case_id: StoredCaseId, changed: &[engine::DocumentId]) -> Vec<TabId> {
-    session
-        .0
-        .lock()
-        .unwrap()
+    let s = session.0.lock().unwrap();
+    let order: std::collections::HashMap<engine::DocumentId, usize> = s
+        .tabs
+        .values()
+        .find(|t| t.case_id == case_id)
+        .map(|t| {
+            t.review
+                .lock()
+                .unwrap()
+                .state()
+                .case()
+                .documents()
+                .into_iter()
+                .enumerate()
+                .map(|(i, d)| (d.id, i))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut tabs: Vec<(usize, TabId)> = s
         .tabs
         .iter()
         .filter(|(_, t)| t.case_id == case_id && changed.contains(&t.case_doc))
-        .map(|(&doc, _)| doc)
-        .collect()
+        .map(|(&doc, t)| (order.get(&t.case_doc).copied().unwrap_or(usize::MAX), doc))
+        .collect();
+    tabs.sort_by_key(|(pos, _)| *pos);
+    tabs.into_iter().map(|(_, doc)| doc).collect()
 }
 
 /// Vẽ một Vùng che tay (chưa gắn Thực thể; vẽ được cả khi OCR chưa xong).
@@ -1275,6 +1293,27 @@ fn case_export_status(id: StoredCaseId, session: State<Session>) -> CmdResult<Ca
     Ok(CaseExportSummary { total: reopened.documents.len(), exported, modified })
 }
 
+/// Số chỗ Chưa chắc theo từng Tài liệu của Hồ sơ đang mở (tab `doc` thuộc Hồ
+/// sơ đó), để hiện huy hiệu ⚠ trên từng tab. Tính từ trạng thái Duyệt trong
+/// RAM nên luôn mới.
+#[derive(Serialize)]
+struct DocUncertain {
+    engine_doc: engine::DocumentId,
+    count: usize,
+}
+
+#[tauri::command]
+fn tab_uncertain_counts(doc: TabId, session: State<Session>) -> CmdResult<Vec<DocUncertain>> {
+    let tab = tab(&session, doc)?;
+    let review = tab.review.lock().unwrap();
+    let case = review.state().case();
+    Ok(case
+        .documents()
+        .into_iter()
+        .map(|d| DocUncertain { engine_doc: d.id, count: case.uncertain_places(&d.pages).len() })
+        .collect())
+}
+
 /// Thư mục xuất lần trước của Hồ sơ (`None`: chưa xuất lần nào): "Xuất tất cả…"
 /// mở sẵn thư mục này.
 #[tauri::command]
@@ -1373,6 +1412,7 @@ fn main() {
             add_case_documents,
             remove_case_document,
             last_export_dir,
+            tab_uncertain_counts,
             case_export_status,
             close_document,
             list_cases,

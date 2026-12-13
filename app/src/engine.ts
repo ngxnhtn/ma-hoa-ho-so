@@ -220,6 +220,15 @@ export const deleteCase = (id: StoredCaseId) => invoke<void>("delete_case", { id
 /** Thư mục xuất lần trước của Hồ sơ (`null`: chưa xuất lần nào). */
 export const lastExportDir = (id: StoredCaseId) => invoke<string | null>("last_export_dir", { id });
 
+/** Số chỗ Chưa chắc theo từng Tài liệu của Hồ sơ đang mở. */
+export interface DocUncertain {
+  engine_doc: number;
+  count: number;
+}
+
+/** Chỗ Chưa chắc của từng Tài liệu trong Hồ sơ (tab `doc` thuộc Hồ sơ đó). */
+export const tabUncertainCounts = (doc: TabId) => invoke<DocUncertain[]>("tab_uncertain_counts", { doc });
+
 /** Trạng thái xuất gộp của cả Hồ sơ (cho mỗi dòng ở màn danh sách). */
 export interface CaseExportSummary {
   total: number;

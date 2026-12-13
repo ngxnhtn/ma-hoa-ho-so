@@ -123,6 +123,13 @@ interface Props {
   onSaved(doc: TabId): void;
   /** Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung): tải lại màn Duyệt. */
   refreshKey: number;
+  /** Nhảy tới từ tab khác (bấm Lần nhắc ở Tài liệu khác): tới trang và chọn Lần nhắc. */
+  pendingJump: { casePage: number; mention: MentionRef | null } | null;
+  onJumpDone(): void;
+  /** Nhảy sang Tài liệu khác của Hồ sơ (bấm Lần nhắc ở đó). */
+  onGoToDoc(engineDoc: number, casePage: number, mention: MentionRef | null): void;
+  /** Hoàn tác / Làm lại đổi tab khác: giao diện chuyển sang tab đó. */
+  onReviewChanged(tabs: TabId[]): void;
   /** Đang xuất (tab nào cũng được): chỉ xuất một Tài liệu một lúc. */
   exporting: boolean;
   /** Tiến độ xuất Tài liệu này. */
@@ -224,29 +231,16 @@ function DocumentViewImpl(p: Props) {
     [setCase],
   );
 
-  // OCR xong: lấy Hồ sơ.
+  // OCR xong, sang tab này, hay Hồ sơ đổi từ tab khác: lấy Hồ sơ mới nhất.
+  // Tab ẩn không tải (đỡ tốn): mở lại tab thì tải.
   useEffect(() => {
-    if (p.ocr.state !== "done") return;
+    if (!p.active || p.ocr.state !== "done") return;
     let cancelled = false;
     void caseView(doc).then((v) => !cancelled && setCase(v, false));
     return () => {
       cancelled = true;
     };
-  }, [p.ocr.state, doc, setCase]);
-
-  // Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung): tải lại.
-  const firstRender = useRef(true);
-  useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    let cancelled = false;
-    void caseView(doc).then((v) => !cancelled && setCase(v, false));
-    return () => {
-      cancelled = true;
-    };
-  }, [p.refreshKey, doc, setCase]);
+  }, [p.active, p.ocr.state, p.refreshKey, doc, setCase]);
 
   const info = pages[page];
   // Vừa khung: `areaWidth` đã trừ lề của khung xem (kích thước phần nội dung).
@@ -317,6 +311,15 @@ function DocumentViewImpl(p: Props) {
     setSelectedMention(askItem.at);
     // Chỉ khi sang câu khác hay Hồ sơ đổi, không phải mỗi lần vẽ.
   }, [askItem && mentionKey(askItem.at), caseState]);
+
+  // Nhảy tới từ tab khác: tới đúng trang và chọn Lần nhắc (nếu có).
+  useEffect(() => {
+    if (!p.pendingJump || caseState.documents.length === 0) return;
+    setPage(p.pendingJump.casePage - pageStart);
+    setSelectedMention(p.pendingJump.mention);
+    setSideTab("entities");
+    p.onJumpDone();
+  }, [p.pendingJump, caseState.documents, pageStart]);
 
   /** Hỏi lần lượt từ câu `index` (`null`: thôi hỏi, về danh sách). */
   const askEach = useCallback((index: number | null) => {
@@ -413,12 +416,26 @@ function DocumentViewImpl(p: Props) {
   }, [selectedId, apply, doc]);
 
   /** Lịch sử trống thì không làm gì (không đánh dấu tab là có thay đổi). */
-  const onUndo = useCallback(() => {
-    if (caseState.can_undo) void apply(undo(doc).then((r) => r.view));
-  }, [caseState.can_undo, apply, doc]);
-  const onRedo = useCallback(() => {
-    if (caseState.can_redo) void apply(redo(doc).then((r) => r.view));
-  }, [caseState.can_redo, apply, doc]);
+  const onUndo = useCallback(async () => {
+    if (!caseState.can_undo) return;
+    try {
+      const r = await undo(doc);
+      setCase(r.view);
+      p.onReviewChanged(r.changed_tabs);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }, [caseState.can_undo, doc, p]);
+  const onRedo = useCallback(async () => {
+    if (!caseState.can_redo) return;
+    try {
+      const r = await redo(doc);
+      setCase(r.view);
+      p.onReviewChanged(r.changed_tabs);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }, [caseState.can_redo, doc, p]);
 
   useEffect(() => {
     if (!p.active) return;
@@ -840,8 +857,10 @@ function DocumentViewImpl(p: Props) {
               entities={caseState.entities}
               manualRegions={regions}
               caseReady={ocrDone}
-              page={page + pageStart}
-              pageBase={pageStart}
+              docStart={pageStart}
+              docEnd={pageStart + pages.length}
+              documents={caseState.documents}
+              currentDoc={p.engineDoc}
               personRedaction={caseState.person_redaction}
               onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
               open={focused}
@@ -854,10 +873,13 @@ function DocumentViewImpl(p: Props) {
                 setSelectedId(r.id);
               }}
               onGoToMention={(at, n) => {
-                // Lần nhắc ở Tài liệu khác: pha C chuyển tab; pha B bỏ qua.
-                if (!inDoc(n)) return;
-                setPage(n - pageStart);
-                setSelectedMention(at);
+                if (inDoc(n)) {
+                  setPage(n - pageStart);
+                  setSelectedMention(at);
+                  return;
+                }
+                const target = caseState.documents.find((d) => n >= d.start && n < d.end);
+                if (target) p.onGoToDoc(target.id, n, at);
               }}
               onSearchText={(text, ignoreDiacritics) => setSearchRequest({ text, nonce: Date.now(), ignoreDiacritics })}
               onRemove={(id) => void apply(removeEntity(doc, id))}
@@ -892,7 +914,12 @@ function DocumentViewImpl(p: Props) {
               request={searchRequest}
               onResults={setResults}
               onGoTo={(n) => {
-                if (inDoc(n)) setPage(n - pageStart);
+                if (inDoc(n)) {
+                  setPage(n - pageStart);
+                  return;
+                }
+                const target = caseState.documents.find((d) => n >= d.start && n < d.end);
+                if (target) p.onGoToDoc(target.id, n, null);
               }}
             />
           </div>

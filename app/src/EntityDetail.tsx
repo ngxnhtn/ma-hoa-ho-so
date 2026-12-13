@@ -3,7 +3,7 @@
 // nhắc (Chưa chắc lên đầu, kèm câu hỏi "là ai?") với chữ quanh nó, để bỏ, tách.
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Scissors, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
-import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
+import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef, CaseDocumentInfo } from "./engine";
 import { TYPE_COLOR } from "./entityTypeColors";
 import { NeedsReviewQuestion } from "./NeedsReview";
 import type { Choice } from "./NeedsReview";
@@ -32,8 +32,10 @@ interface Props {
   onRemoveMention(at: MentionRef): Promise<void>;
   /** Mở từ danh sách: đưa con trỏ phím vào màn chi tiết (Esc, Tab dùng được ngay). */
   takeFocus: boolean;
-  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
-  pageBase?: number;
+  /** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào: nhóm Lần nhắc theo Tài liệu. */
+  documents: CaseDocumentInfo[];
+  /** Tài liệu đang xem (đánh dấu "đang xem"). */
+  currentDoc: number;
 }
 
 export function EntityDetail(p: Props) {
@@ -124,8 +126,73 @@ export function EntityDetail(p: Props) {
 
   const typeShown: EntityType = pendingOther ? "Other" : e.entity_type;
   const order = e.mentions.map((_, i) => i).sort((a, b) => Number(e.mentions[b].needs_review) - Number(e.mentions[a].needs_review));
+  /** Lần nhắc nhóm theo Tài liệu (theo thứ tự thêm); bấm Lần nhắc ở Tài liệu
+   * khác thì DocumentView chuyển sang tab đó. */
+  const groups = p.documents
+    .map((d) => ({
+      doc: d,
+      indices: order.filter((i) => {
+        const pg = e.mentions[i].page;
+        return pg >= d.start && pg < d.end;
+      }),
+    }))
+    .filter((g) => g.indices.length > 0);
   const others = p.entities.filter((o) => o.id !== e.id && o.entity_type === e.entity_type);
   const toggle = (i: number) => setChosen((c) => (c.includes(i) ? c.filter((x) => x !== i) : [...c, i]));
+
+  /** Một Lần nhắc; `base` là trang đầu của Tài liệu chứa nó (hiển thị số trang theo Tài liệu đó). */
+  const renderMention = (i: number, base: number) => {
+    const m = e.mentions[i];
+    const at = { entity: e.id, index: i };
+    const selected = p.selectedMention === i;
+    return (
+      <li
+        key={i}
+        data-mention={i}
+        className={`mention-item${m.needs_review ? " uncertain" : ""}${selected ? " selected" : ""}`}
+      >
+        <input
+          type="checkbox"
+          checked={chosen.includes(i)}
+          onChange={() => toggle(i)}
+          title="Chọn để tách"
+          aria-label={`Chọn Lần nhắc ${i + 1} để tách`}
+        />
+        <button className="mention-body" onClick={() => p.onGoToMention(at, m.page)} title="Xem trên trang">
+          <span className="page-ref">
+            {m.needs_review && <TriangleAlert size={11} />}tr. {m.page + 1 - base}
+          </span>
+          <span className="mention-context">
+            {m.before && "…"}
+            {m.before}
+            <mark className={`mention-mark${e.kept ? " kept" : ""}${m.needs_review ? " uncertain" : ""}`}>{m.text}</mark>
+            {m.after}
+            {/* Chỉ còn dấu câu (hết trang) thì không có gì để lược. */}
+            {m.after.includes(" ") && "…"}
+          </span>
+        </button>
+        <span className="mention-actions">
+          <button
+            className="btn btn-ghost btn-icon btn-sm mention-remove"
+            onClick={() => void run(() => p.onRemoveMention(at))}
+            title="Bỏ Lần nhắc này: chỗ này không bị che nữa (Hoàn tác được)"
+            aria-label="Bỏ Lần nhắc này"
+          >
+            <X size={14} />
+          </button>
+        </span>
+        {m.needs_review && (
+          <NeedsReviewQuestion
+            item={{ at, owner: e, mention: m }}
+            entities={p.entities}
+            full={false}
+            onChoose={p.onChoose}
+            docStart={base}
+          />
+        )}
+      </li>
+    );
+  };
 
   return (
     <div
@@ -281,58 +348,17 @@ export function EntityDetail(p: Props) {
           </button>
         </div>
         <ul className="list mentions" ref={listRef}>
-          {order.map((i) => {
-            const m = e.mentions[i];
-            const at = { entity: e.id, index: i };
-            const selected = p.selectedMention === i;
-            return (
-              <li
-                key={i}
-                data-mention={i}
-                className={`mention-item${m.needs_review ? " uncertain" : ""}${selected ? " selected" : ""}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(i)}
-                  onChange={() => toggle(i)}
-                  title="Chọn để tách"
-                  aria-label={`Chọn Lần nhắc ${i + 1} để tách`}
-                />
-                <button className="mention-body" onClick={() => p.onGoToMention(at, m.page)} title="Xem trên trang">
-                  <span className="page-ref">
-                    {m.needs_review && <TriangleAlert size={11} />}tr. {m.page + 1 - (p.pageBase ?? 0)}
-                  </span>
-                  <span className="mention-context">
-                    {m.before && "…"}
-                    {m.before}
-                    <mark className={`mention-mark${e.kept ? " kept" : ""}${m.needs_review ? " uncertain" : ""}`}>{m.text}</mark>
-                    {m.after}
-                    {/* Chỉ còn dấu câu (hết trang) thì không có gì để lược. */}
-                    {m.after.includes(" ") && "…"}
-                  </span>
-                </button>
-                <span className="mention-actions">
-                  <button
-                    className="btn btn-ghost btn-icon btn-sm mention-remove"
-                    onClick={() => void run(() => p.onRemoveMention(at))}
-                    title="Bỏ Lần nhắc này: chỗ này không bị che nữa (Hoàn tác được)"
-                    aria-label="Bỏ Lần nhắc này"
-                  >
-                    <X size={14} />
-                  </button>
-                </span>
-                {m.needs_review && (
-                  <NeedsReviewQuestion
-                    item={{ at, owner: e, mention: m }}
-                    entities={p.entities}
-                    full={false}
-                    onChoose={p.onChoose}
-                    pageBase={p.pageBase}
-                  />
-                )}
-              </li>
-            );
-          })}
+          {groups.length <= 1
+            ? order.map((i) => renderMention(i, groups[0]?.doc.start ?? 0))
+            : groups.map((g) => (
+                <li key={`doc${g.doc.id}`} className="mention-doc-group">
+                  <div className="mention-doc-name">
+                    {g.doc.name}
+                    {g.doc.id === p.currentDoc ? " · đang xem" : ""}
+                  </div>
+                  <ul className="list mentions">{g.indices.map((i) => renderMention(i, g.doc.start))}</ul>
+                </li>
+              ))}
         </ul>
       </div>
     </div>

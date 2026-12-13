@@ -19,6 +19,7 @@ import {
   exportReferenceTable,
   exportStatus,
   exportTarget,
+  tabUncertainCounts,
   lastExportDir,
   onExportProgress,
   ocrEngines as fetchOcrEngines,
@@ -42,6 +43,7 @@ import {
   type TableFormat,
 } from "./engine";
 import { baseName, safeStem } from "./paths";
+import type { MentionRef } from "./engine";
 import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 import { loadExportAllTableFormat, saveExportAllTableFormat, TABLE_FORMATS } from "./referenceTable";
@@ -82,6 +84,10 @@ export function App() {
   const [exportByTab, setExportByTab] = useState<Record<TabId, ExportStatus>>({});
   /** Đếm số lần sửa từng tab, để biết có sửa gì trong lúc đang xuất không. */
   const revisions = useRef<Record<TabId, number>>({});
+  /** Nhảy tới từ tab khác (bấm Lần nhắc ở Tài liệu khác). */
+  const [jump, setJump] = useState<{ doc: TabId; casePage: number; mention: MentionRef | null } | null>(null);
+  /** Số chỗ Chưa chắc của từng tab (tính trên Tài liệu của tab đó). */
+  const [docUncertain, setDocUncertain] = useState<Record<TabId, number>>({});
   /** Tải lại màn Duyệt sau khi Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung). */
   const [revByDoc, setRevByDoc] = useState<Record<TabId, number>>({});
   const [exporting, setExporting] = useState<ExportProgress | null>(null);
@@ -111,12 +117,33 @@ export function App() {
     );
   }, []);
 
+  /** Tải lại số chỗ Chưa chắc của mọi tab trong Hồ sơ chứa tab `doc`. */
+  const refreshUncertain = useCallback((doc: TabId) => {
+    void tabUncertainCounts(doc).then(
+      (rows) => {
+        const sc = screenRef.current;
+        if (sc.kind !== "case") return;
+        const byEngine = new Map(rows.map((r) => [r.engine_doc, r.count]));
+        setDocUncertain((m) => {
+          const next = { ...m };
+          for (const t of sc.tabs) {
+            const c = byEngine.get(t.engineDoc);
+            if (c !== undefined) next[t.doc] = c;
+          }
+          return next;
+        });
+      },
+      () => {},
+    );
+  }, []);
+
   const markChanged = useCallback(
     (doc: TabId) => {
       revisions.current[doc] = (revisions.current[doc] ?? 0) + 1;
       refreshExport(doc);
+      refreshUncertain(doc);
     },
-    [refreshExport],
+    [refreshExport, refreshUncertain],
   );
 
   useEffect(() => {
@@ -133,6 +160,7 @@ export function App() {
         setOcrByDoc((m) => ({ ...m, [f.doc]: f.error ? { state: "failed", error: f.error } : { state: "done" } }));
         if (!f.error) {
           refreshExport(f.doc);
+          refreshUncertain(f.doc);
           const sc = screenRef.current;
           if (sc.kind === "case") {
             const t = sc.tabs.find((x) => x.doc === f.doc);
@@ -178,6 +206,7 @@ export function App() {
       active: active !== undefined ? active : (opened.tabs[0]?.doc ?? null),
     });
     for (const t of opened.tabs) refreshExport(t.doc);
+    if (opened.tabs[0]) refreshUncertain(opened.tabs[0].doc);
   }
 
   /**
@@ -248,6 +277,24 @@ export function App() {
     setNotice("");
   }
 
+  /** Bấm Lần nhắc ở Tài liệu khác: chuyển sang tab của nó, tới đúng trang. */
+  function goToDoc(engineDoc: number, casePage: number, mention: MentionRef | null) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return;
+    const t = sc.tabs.find((x) => x.engineDoc === engineDoc);
+    if (!t) return;
+    setJump({ doc: t.doc, casePage, mention });
+    if (t.doc !== sc.active) setScreen({ ...sc, active: t.doc });
+  }
+
+  /** Hoàn tác / Làm lại đổi Tài liệu khác: chuyển sang tab đầu tiên đổi theo. */
+  function onReviewChanged(changed: TabId[]) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case" || changed.length === 0) return;
+    if (sc.active !== null && changed.includes(sc.active)) return;
+    setScreen({ ...sc, active: changed[0] });
+  }
+
   /** Gỡ Tài liệu khỏi Hồ sơ: hỏi lại (không Hoàn tác được, Tên nhãn có thể đánh
    * số lại, file gốc không bị xoá). */
   async function removeTab(t: CaseTab) {
@@ -268,6 +315,7 @@ export function App() {
     setOcrByDoc((m) => without(m, t.doc));
     setStartedAt((m) => without(m, t.doc));
     setExportByTab((m) => without(m, t.doc));
+    setDocUncertain((m) => without(m, t.doc));
     delete revisions.current[t.doc];
     if (rest.length === 0) {
       setScreen({ ...sc, tabs: rest, active: null });
@@ -314,7 +362,10 @@ export function App() {
     try {
       await exportRedacted(t.doc, output, exportOptions(exportChoice));
       // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
-      if ((revisions.current[t.doc] ?? 0) === startedRevision) refreshExport(t.doc);
+      if ((revisions.current[t.doc] ?? 0) === startedRevision) {
+        refreshExport(t.doc);
+        refreshUncertain(t.doc);
+      }
     } finally {
       setExporting(null);
     }
@@ -469,6 +520,7 @@ export function App() {
                   tab={t}
                   ocr={ocrOf(t)}
                   exportStatus={exportByTab[t.doc] ?? null}
+                  uncertain={docUncertain[t.doc] ?? 0}
                   active={t.doc === screen.active}
                   onSelect={() => setScreen({ ...screen, active: t.doc })}
                   onRemove={() => void removeTab(t)}
@@ -523,6 +575,10 @@ export function App() {
                 key={t.doc}
                 doc={t.doc}
                 engineDoc={t.engineDoc}
+                pendingJump={jump?.doc === t.doc ? jump : null}
+                onJumpDone={() => setJump(null)}
+                onGoToDoc={goToDoc}
+                onReviewChanged={onReviewChanged}
                 path={t.path}
                 pages={t.pages}
                 active={t.doc === screen.active}
@@ -591,6 +647,7 @@ function TabButton(p: {
   tab: CaseTab;
   ocr: Ocr;
   exportStatus: ExportStatus | null;
+  uncertain: number;
   active: boolean;
   onSelect(): void;
   onRemove(): void;
@@ -605,6 +662,11 @@ function TabButton(p: {
       >
         <OcrBadge ocr={p.ocr} />
         <span className="doc-tab-name">{p.tab.name}</span>
+        {p.uncertain > 0 && (
+          <span className="badge badge-uncertain" title={`${p.uncertain} chỗ chưa chắc là của ai`}>
+            ⚠ {p.uncertain}
+          </span>
+        )}
         <ExportDot status={p.exportStatus} />
       </button>
       <button

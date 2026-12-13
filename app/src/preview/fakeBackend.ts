@@ -177,27 +177,34 @@ interface Placed extends Found {
 }
 
 /** Các Lần nhắc của từng Thực thể còn lại, theo thứ tự đọc. */
-function layout(cs: CaseState): Map<number, Placed[]> {
+function layout(cs: CaseState, pageBase: number): Map<number, Placed[]> {
   const present = ENTITIES.filter((e) => !cs.removed.has(e.id));
   const out = new Map<number, Placed[]>();
   const taken = new Set<string>();
   for (const e of present) {
     const n = e.value.split(" ").length;
-    const found = phraseBoxes(e.value).map((f) => ({ ...f, text: e.value, pos: f.page * 1e6 + f.word, lone: null }));
+    const found = phraseBoxes(e.value).map((f) => ({
+    ...f,
+    page: f.page + pageBase,
+    text: e.value,
+    pos: (f.page + pageBase) * 1e6 + f.word,
+    lone: null,
+  }));
     found.forEach((f) => Array.from({ length: n }, (_, k) => taken.add(`${f.page}:${f.word + k}`)));
     out.set(e.id, found);
   }
   const owners = LONE.owners.filter((id) => out.has(id));
   for (const f of phraseBoxes(LONE.word)) {
-    const key = `${f.page}:${f.word}`;
+    const page = f.page + pageBase;
+    const key = `${page}:${f.word}`;
     if (taken.has(key) || cs.loneRemoved.has(key) || owners.length === 0) continue;
-    const pos = f.page * 1e6 + f.word;
+    const pos = page * 1e6 + f.word;
     // Tạm gán cho người được nhắc gần nhất phía trước, như Che đồng loạt.
     const before = owners
       .map((id) => ({ id, at: Math.max(-1, ...out.get(id)!.filter((m) => m.pos < pos).map((m) => m.pos)) }))
       .sort((a, b) => b.at - a.at)[0];
     const owner = cs.loneOwner.get(key) ?? before.id;
-    out.get(owner)?.push({ ...f, text: LONE.word, pos, lone: key });
+    out.get(owner)?.push({ ...f, page, text: LONE.word, pos, lone: key });
   }
   for (const list of out.values()) list.sort((a, b) => a.pos - b.pos);
   return out;
@@ -282,25 +289,31 @@ function docsOfCase(caseId: number) {
     }));
 }
 
+/** Trang Hồ sơ đầu tiên của tab = vị trí trong Hồ sơ × số trang mỗi Tài liệu. */
+function pageBaseOf(d: Doc): number {
+  return docsOfCase(d.caseId).findIndex((x) => x.name === d.name) * PAGES_PER_DOC;
+}
+
 /** Số chỗ Chưa chắc còn lại của tab (tính như kho thật: đếm từ trạng thái Duyệt). */
 function needsReviewCount(d: Doc): number {
   const cs = cases.get(d.caseId)!.state;
   let n = 0;
-  for (const list of layout(cases.get(d.caseId)!.state).values())
+  for (const list of layout(cs, pageBaseOf(d)).values())
     for (const m of list) if (m.lone && !cs.loneConfirmed.has(m.lone)) n++;
   return n;
 }
 
 /** Mở một tab giả trong Hồ sơ, xếp OCR như Tài liệu thật. */
-function newTab(caseId: number, name: string, engineDoc: number): number {
+function newTab(caseId: number, name: string, engineDoc: number, ocrDelayMs = 50): number {
   const id = ++nextDoc;
   docs.set(id, { id, caseId, engineDoc, name, manual: [] });
-  setTimeout(() => scheduleOcr(id), 50);
+  scheduleOcr(id, ocrDelayMs);
   return id;
 }
 
 function view(doc: Doc, ocrDone: boolean): CaseView {
   const cs = cases.get(doc.caseId)!.state;
+  const pageBase = pageBaseOf(doc);
   if (!ocrDone)
     return {
       entities: [],
@@ -317,7 +330,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
   const entities: EntityView[] = [];
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
-  const placed = layout(cs);
+  const placed = layout(cs, pageBase);
   const present = ENTITIES.filter((e) => placed.has(e.id)).map((e) => ({ e, found: placed.get(e.id)! }));
   const firsts = present.map(({ found }) => found[0]?.pos ?? Infinity).sort((a, b) => a - b);
   const loneOwners = LONE.owners.filter((id) => placed.has(id));
@@ -396,20 +409,60 @@ async function renderPage(page: number, dpi: number): Promise<ArrayBuffer> {
   return blob.arrayBuffer();
 }
 
-/** OCR giả: Tài liệu đầu xong ngay, Tài liệu thứ hai chạy dở, các Tài liệu sau chờ. */
+/** OCR giả: mỗi tab xong sau chốc lát, lần lượt như hàng đợi thật. */
 const ocrDone = new Set<number>();
-function scheduleOcr(doc: number) {
-  const total = PAGE_LINES.length * 4;
-  const waiting = [...docs.keys()].filter((d) => d > 2);
-  void emit("ocr-queue", { running: docs.has(2) ? 2 : doc === 1 ? 1 : null, waiting });
-  if (doc === 1) {
-    setTimeout(() => {
-      ocrDone.add(1);
-      void emit("ocr-progress", { doc: 1, done: total, total });
-      void emit("ocr-finished", { doc: 1, error: null });
-    }, 300);
+const ocrQueue: number[] = [];
+let ocrRunning = false;
+const OCR_TOTAL = PAGE_LINES.length * 4;
+function scheduleOcr(doc: number, delayMs = 50) {
+  setTimeout(() => {
+    ocrQueue.push(doc);
+    pumpOcr();
+  }, delayMs);
+}
+function pumpOcr() {
+  if (ocrRunning) return;
+  const next = ocrQueue.shift();
+  if (next === undefined) {
+    void emit("ocr-queue", { running: null, waiting: [] });
+    return;
   }
-  if (doc === 2) void emit("ocr-progress", { doc: 2, done: 3, total });
+  ocrRunning = true;
+  void emit("ocr-queue", { running: next, waiting: [...ocrQueue] });
+  void emit("ocr-progress", { doc: next, done: 0, total: OCR_TOTAL });
+  setTimeout(() => {
+    ocrDone.add(next);
+    void emit("ocr-progress", { doc: next, done: OCR_TOTAL, total: OCR_TOTAL });
+    void emit("ocr-finished", { doc: next, error: null });
+    ocrRunning = false;
+    pumpOcr();
+  }, 400);
+}
+
+{
+  // Hồ sơ mẫu cho bản xem thử: một Hồ sơ một Tài liệu, và một Hồ sơ hai Tài
+  // liệu dùng chung Thực thể (trang 8-15 lặp lại nội dung trang 0-7).
+  const seed = (name: string, names: string[]): number => {
+    const caseId = ++nextCase;
+    cases.set(caseId, { name, documents: [], exportDir: null, nextEngine: 0, state: freshState(DEFAULT_PERSON_REDACTION) });
+    const c = cases.get(caseId)!;
+    for (const f of names) {
+      const engineDoc = c.nextEngine++;
+      c.documents.push({ name: f, engineDoc });
+    }
+    return caseId;
+  };
+  const demo1 = seed("Hồ sơ mẫu", ["cao-trang.pdf"]);
+  const demo2 = seed("Hồ sơ hai tài liệu", ["cao-trang.pdf", "ban-an.pdf"]);
+  // Mở sẵn tab cho hai Hồ sơ mẫu (người xem chỉ việc bấm mở); OCR chạy trễ để
+  // sự kiện xong tới sau khi giao diện đã đăng ký nghe.
+  setTimeout(() => {
+    for (const [caseId, f] of [[demo1, "cao-trang.pdf"], [demo2, "cao-trang.pdf"], [demo2, "ban-an.pdf"]] as const) {
+      const c = cases.get(caseId)!;
+      const engineDoc = c.documents.find((x) => x.name === f)!.engineDoc;
+      newTab(caseId, f, engineDoc, 50);
+    }
+  }, 800);
 }
 
 export function handle(cmd: string, args: Record<string, unknown> = {}): unknown {
@@ -468,6 +521,13 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
           already_open: open.length > 0,
         }),
       );
+      for (const d of [...docs.values()].filter((dd) => dd.caseId === caseId && ocrDone.has(dd.id))) {
+        const reemit = d.id;
+        setTimeout(() => {
+          void emit("ocr-progress", { doc: reemit, done: OCR_TOTAL, total: OCR_TOTAL });
+          void emit("ocr-finished", { doc: reemit, error: null });
+        }, 50);
+      }
       return { case: caseId, name: c.name, tabs, already_open: open.length > 0 };
     }
     case "add_case_documents": {
@@ -503,12 +563,12 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "list_cases":
       return [...cases.entries()].map(([cid, c]) => {
-        const first = [...docs.values()].find((d) => d.caseId === cid);
+        const open = [...docs.values()].filter((d) => d.caseId === cid);
         return {
           id: cid,
           name: c.name,
           document_count: c.documents.length,
-          needs_review_count: first && ocrDone.has(first.id) ? needsReviewCount(first) : 0,
+          needs_review_count: open.reduce((n, d) => n + (ocrDone.has(d.id) ? needsReviewCount(d) : 0), 0),
           modified_at: new Date().toISOString(),
         };
       });
@@ -542,6 +602,15 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "export_status":
       return { exported: false, modified_since_export: false };
+    case "tab_uncertain_counts": {
+      const anchor = docs.get(Number(args.doc));
+      if (!anchor) return [];
+      const order = docsOfCase(anchor.caseId);
+      return order.map((d) => {
+        const tab = [...docs.values()].find((x) => x.caseId === anchor.caseId && x.name === d.name);
+        return { engine_doc: d.id, count: tab ? needsReviewCount(tab) : 0 };
+      });
+    }
     case "close_document":
       docs.delete(Number(args.doc));
       return null;
@@ -567,8 +636,9 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "search": {
       const q = String(args.query);
+      const off = doc ? pageBaseOf(doc) : 0;
       return phraseBoxes(q).map((o) => ({
-        mention: { text: q, spans: [], regions: [{ page: o.page, ...o.rect }] },
+        mention: { text: q, spans: [], regions: [{ page: o.page + off, ...o.rect }] },
         taken_by: ENTITIES.find((e) => e.value === q)?.id ?? null,
       }));
     }
@@ -620,7 +690,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         entity: Number(args.id),
         index: (args.indices as number[])[0],
       };
-      const key = layout(cs!).get(at.entity)?.[at.index]?.lone;
+      const key = layout(cs!, pageBaseOf(doc!)).get(at.entity)?.[at.index]?.lone;
       if (key && cmd === "remove_mention") cs!.loneRemoved.add(key);
       else if (key) {
         cs!.loneConfirmed.add(key);

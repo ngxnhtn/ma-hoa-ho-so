@@ -4,7 +4,7 @@
 
 **Blocked by:** 30, 31
 
-**Status:** in-progress (pha A + B xong: backend đa Tài liệu, màn đầu + khung Hồ sơ; còn pha C: cột phải + chuyển tab)
+**Status:** in-progress (pha A + B + C xong: còn người dùng kiểm tra tay trên app thật)
 
 Màn đầu:
 - [x] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất (`CaseList` + `list_cases` + `case_export_status`)
@@ -19,21 +19,21 @@ Trong một Hồ sơ:
 - [x] Mỗi tab và mỗi dòng ở màn đầu hiện Chưa xuất / Đã xuất / Đã sửa sau lần xuất (`export_status`, `case_export_status`)
 
 Cột phải:
-- [ ] Danh sách Thực thể mặc định chỉ hiện Thực thể có Lần nhắc ở Tài liệu đang xem; chip "Cả Hồ sơ" để xem hết. Số Lần nhắc ghi "3 ở đây · 9 cả Hồ sơ"
-- [ ] Màn chi tiết nhóm Lần nhắc theo Tài liệu; bấm một Lần nhắc ở Tài liệu khác thì chuyển sang tab đó, tới đúng trang
-- [ ] Thanh báo Chưa chắc và chế độ hỏi từng câu chỉ đếm Tài liệu đang xem; huy hiệu ⚠ trên từng tab
+- [x] Danh sách Thực thể mặc định chỉ hiện Thực thể có Lần nhắc ở Tài liệu đang xem; chip "Cả Hồ sơ" để xem hết. Số Lần nhắc ghi "3 ở đây · 9 cả Hồ sơ"
+- [x] Màn chi tiết nhóm Lần nhắc theo Tài liệu; bấm một Lần nhắc ở Tài liệu khác thì chuyển sang tab đó, tới đúng trang
+- [x] Thanh báo Chưa chắc và chế độ hỏi từng câu chỉ đếm Tài liệu đang xem; huy hiệu ⚠ trên từng tab (`tab_uncertain_counts`)
 
 Thao tác trên cả Hồ sơ:
-- [ ] ⌘Z, ⌘⇧Z dùng lịch sử chung; Hoàn tác thay đổi ở Tài liệu khác thì chuyển sang tab đó (pha C: backend đã trả `changed_tabs`, giao diện chưa tự chuyển)
+- [x] ⌘Z, ⌘⇧Z dùng lịch sử chung; Hoàn tác thay đổi ở Tài liệu khác thì chuyển sang tab đó (theo thứ tự Tài liệu)
 - [x] Cách che Người chọn theo Hồ sơ; Cài đặt chỉ là mặc định cho Hồ sơ mới (tự có vì Hồ sơ dùng chung)
 - [x] Xoá hết chỗ che: lời hỏi nói rõ áp cho cả Hồ sơ, N Tài liệu
-- [x] Bảng đối chiếu xuất cho cả Hồ sơ (theo tên Hồ sơ trong kho)
+- [x] Bảng đối chiếu xuất cho cả Hồ sơ (theo tên Hồ sơ trong kho; "Xuất tất cả" xuất một bảng duy nhất)
 - [x] "Xuất tất cả…" xuất mọi Tài liệu của Hồ sơ, hộp chọn thư mục mở sẵn thư mục lần trước của Hồ sơ đó (`last_export_dir`)
 - [x] Hồ sơ nhiều Tài liệu: "Đánh dấu Dữ liệu chuẩn" và "Mở Dữ liệu chuẩn" bị làm mờ, kèm lời giải thích
 
 Kiểm tra:
-- [ ] Bản preview (`fakeBackend.ts`) có vài Hồ sơ và một Hồ sơ nhiều Tài liệu dùng chung Thực thể
-- [ ] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật (tắt app rồi mở lại, Cmd+Q, kéo thả, Gỡ Tài liệu, Xoá Hồ sơ)
+- [x] Bản preview (`fakeBackend.ts`) có vài Hồ sơ và một Hồ sơ nhiều Tài liệu dùng chung Thực thể (seed sẵn, OCR giả chạy mọi tab)
+- [ ] Soát trên bản preview (dev: `cd app && pnpm dev`, mở `/preview.html`), rồi người dùng kiểm tra tay trong app thật (tắt app rồi mở lại, Cmd+Q, kéo thả, Gỡ Tài liệu, Xoá Hồ sơ)
 
 ## Comments
 
