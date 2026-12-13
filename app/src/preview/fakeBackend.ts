@@ -14,6 +14,7 @@ import type {
   WordView,
 } from "../engine";
 import { DEFAULT_PERSON_REDACTION } from "../personRedaction";
+import { baseName, nameStem } from "../paths";
 import { TABLE_FORMATS } from "../referenceTable";
 
 const PAGE: PageInfo = { width_pt: 595, height_pt: 842, native_dpi: 300 };
@@ -239,7 +240,7 @@ interface Doc {
   caseId: number;
   /** Mã Tài liệu ổn định trong Hồ sơ (không đánh lại khi gỡ Tài liệu khác). */
   engineDoc: number;
-  /** Tên Tài liệu hiển thị (GLOSSARY tránh từ `file`). */
+  /** Tên Tài liệu hiển thị. */
   name: string;
   /** Vùng che vẽ tay của riêng tab này (bản thật tính theo trang của Hồ sơ). */
   manual: ManualRegion[];
@@ -249,13 +250,13 @@ const docs = new Map<number, Doc>();
 let nextDoc = 0;
 
 /** Hồ sơ giả: tên, các Tài liệu theo thứ tự thêm, thư mục xuất lần trước. */
-interface CaseFile {
+interface CaseDoc {
   name: string;
   engineDoc: number;
 }
 interface FakeCase {
   name: string;
-  files: CaseFile[];
+  documents: CaseDoc[];
   exportDir: string | null;
   nextEngine: number;
   state: CaseState;
@@ -267,8 +268,6 @@ let nextCase = 0;
 const PAGES_PER_DOC = 8;
 const PAGES: PageInfo[] = PAGE_LINES.map(() => PAGE).concat(Array(PAGES_PER_DOC - PAGE_LINES.length).fill(PAGE));
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-const fileStem = (path: string) => fileName(path).replace(/\.pdf$/i, "");
 
 /** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào (id ổn định, không đánh lại). */
 function docsOfCase(caseId: number) {
@@ -284,7 +283,7 @@ function docsOfCase(caseId: number) {
 }
 
 /** Số chỗ Chưa chắc còn lại của tab (tính như kho thật: đếm từ trạng thái Duyệt). */
-function uncertainCount(d: Doc): number {
+function needsReviewCount(d: Doc): number {
   const cs = cases.get(d.caseId)!.state;
   let n = 0;
   for (const list of layout(cases.get(d.caseId)!.state).values())
@@ -437,10 +436,10 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "open_documents": {
       const paths = args.paths as string[];
       const caseId = ++nextCase;
-      const first = fileStem(paths[0]);
+      const first = nameStem(paths[0]);
       cases.set(caseId, {
         name: first,
-        files: [],
+        documents: [],
         exportDir: null,
         nextEngine: 0,
         state: freshState((args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION),
@@ -448,9 +447,9 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const c = cases.get(caseId)!;
       const tabs = paths.map((p) => {
         const engineDoc = c.nextEngine++;
-        c.files.push({ name: fileName(p), engineDoc });
-        const tab = newTab(caseId, fileName(p), engineDoc);
-        return { doc: tab, engine_doc: engineDoc, pages: PAGES, needs_ocr: true, already_open: false };
+        c.documents.push({ name: baseName(p), engineDoc });
+        const tab = newTab(caseId, baseName(p), engineDoc);
+        return { doc: tab, engine_doc: engineDoc, name: baseName(p), pages: PAGES, needs_ocr: true, already_open: false };
       });
       return { case: caseId, name: first, tabs, already_open: false };
     }
@@ -459,10 +458,11 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const c = cases.get(caseId);
       if (!c) throw new Error("không có Hồ sơ");
       const open = [...docs.values()].filter((d) => d.caseId === caseId);
-      const tabs = (open.length > 0 ? open : c.files.map((f) => docs.get(newTab(caseId, f.name, f.engineDoc))!)).map(
+      const tabs = (open.length > 0 ? open : c.documents.map((f) => docs.get(newTab(caseId, f.name, f.engineDoc))!)).map(
         (d) => ({
           doc: d.id,
           engine_doc: d.engineDoc,
+          name: d.name,
           pages: PAGES,
           needs_ocr: !ocrDone.has(d.id),
           already_open: open.length > 0,
@@ -471,26 +471,27 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       return { case: caseId, name: c.name, tabs, already_open: open.length > 0 };
     }
     case "add_case_documents": {
-      const anchor = docs.get(Number(args.doc));
-      if (!anchor) throw new Error("Tài liệu đã đóng");
-      const c = cases.get(anchor.caseId)!;
+      const caseId = Number(args.case);
+      const c = cases.get(caseId);
+      if (!c) throw new Error("không có Hồ sơ");
       const tabs = (args.paths as string[]).map((p) => {
-        const known = [...docs.values()].find((d) => d.caseId === anchor.caseId && d.name === fileName(p));
+        const known = [...docs.values()].find((d) => d.caseId === caseId && d.name === baseName(p));
         if (known) {
           return {
             doc: known.id,
             engine_doc: known.engineDoc,
+            name: known.name,
             pages: PAGES,
             needs_ocr: false,
             already_open: true,
           };
         }
         const engineDoc = c.nextEngine++;
-        c.files.push({ name: fileName(p), engineDoc });
-        const tab = newTab(anchor.caseId, fileName(p), engineDoc);
-        return { doc: tab, engine_doc: engineDoc, pages: PAGES, needs_ocr: true, already_open: false };
+        c.documents.push({ name: baseName(p), engineDoc });
+        const tab = newTab(caseId, baseName(p), engineDoc);
+        return { doc: tab, engine_doc: engineDoc, name: baseName(p), pages: PAGES, needs_ocr: true, already_open: false };
       });
-      return { case: anchor.caseId, name: c.name, tabs, already_open: false };
+      return { case: caseId, name: c.name, tabs, already_open: false };
     }
     case "remove_case_document": {
       if (!doc) throw new Error("Tài liệu đã đóng");
@@ -506,8 +507,8 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         return {
           id: cid,
           name: c.name,
-          document_count: c.files.length,
-          needs_review_count: first && ocrDone.has(first.id) ? uncertainCount(first) : 0,
+          document_count: c.documents.length,
+          needs_review_count: first && ocrDone.has(first.id) ? needsReviewCount(first) : 0,
           modified_at: new Date().toISOString(),
         };
       });
@@ -515,7 +516,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       const caseId = ++nextCase;
       cases.set(caseId, {
         name: String(args.name),
-        files: [],
+        documents: [],
         exportDir: null,
         nextEngine: 0,
         state: freshState(DEFAULT_PERSON_REDACTION),
@@ -535,6 +536,10 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "last_export_dir":
       return cases.get(Number(args.id))?.exportDir ?? null;
+    case "case_export_status": {
+      const n = [...docs.values()].filter((d) => d.caseId === Number(args.id)).length;
+      return { total: n, exported: 0, modified: 0 };
+    }
     case "export_status":
       return { exported: false, modified_since_export: false };
     case "close_document":

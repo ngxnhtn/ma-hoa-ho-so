@@ -1,55 +1,70 @@
-// Khung app: mở nhiều Tài liệu (chọn nhiều file, kéo thả), mỗi Tài liệu một
-// tab; theo dõi hàng đợi OCR; xuất từng tab hoặc tất cả; hỏi lại trước khi
-// đóng tab hay đóng app khi còn thay đổi chưa xuất.
+// Khung app: màn danh sách Hồ sơ; mở một Hồ sơ thì mỗi Tài liệu một tab dùng
+// chung Thực thể. Mọi thay đổi tự lưu vào kho nên đóng tab, đóng app không hỏi
+// lại; trạng thái xuất hiện trên từng tab và từng dòng Hồ sơ.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { FileText, FolderDown, FolderOpen, Info, Plus, Settings, X } from "lucide-react";
+import { Check, ChevronLeft, FolderDown, Pencil, Plus, Settings, X } from "lucide-react";
+import { CaseList, CaseNameInput } from "./CaseList";
 import { DocumentView } from "./DocumentView";
 import { OcrStateIcon, ocrFinished, type Ocr } from "./OcrBanner";
 import { SettingsDialog, loadOcrEngine, saveOcrEngine, usableOcrEngine } from "./SettingsDialog";
 import {
+  addCaseDocuments,
   caseView,
   closeDocument,
   defaultOutputPath,
   entityTypes as fetchEntityTypes,
   exportRedacted,
   exportReferenceTable,
+  exportStatus,
   exportTarget,
+  lastExportDir,
   onExportProgress,
   ocrEngines as fetchOcrEngines,
   onOcrEvents,
-  openDocument,
+  openCase,
+  openDocuments,
   pickPdfs,
+  removeCaseDocument,
+  renameCase,
   type TabId,
   type EntityTypeInfo,
   type ExportProgress,
+  type ExportStatus,
   type OcrChoice,
   type OcrEngineInfo,
   type OcrQueue,
+  type OpenedCase,
   type PageInfo,
   type PersonRedaction,
+  type StoredCaseId,
   type TableFormat,
 } from "./engine";
+import { baseName, safeStem } from "./paths";
 import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, saveExportChoice } from "./exportPresets";
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
-import { loadExportAllTableFormat, saveExportAllTableFormat } from "./referenceTable";
-import { uncertainCount } from "./uncertain";
+import { loadExportAllTableFormat, saveExportAllTableFormat, TABLE_FORMATS } from "./referenceTable";
+import { needsReviewCount } from "./NeedsReview";
 
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
 
-/** Một tab: một Tài liệu đang mở. */
-interface Tab {
+/** Một tab: một Tài liệu của Hồ sơ đang mở. */
+interface CaseTab {
   doc: TabId;
+  /** Tài liệu của tab trong Hồ sơ dùng chung. */
+  engineDoc: number;
   path: string;
   name: string;
   pages: PageInfo[];
 }
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+type Screen =
+  | { kind: "list" }
+  | { kind: "case"; caseId: StoredCaseId; name: string; tabs: CaseTab[]; active: TabId | null };
 
-/** Bỏ khoá `doc` khỏi một bảng theo Tài liệu. */
+
+/** Bỏ khoá `doc` khỏi một bảng theo tab. */
 function without<T>(m: Record<TabId, T>, doc: TabId): Record<TabId, T> {
   const rest = { ...m };
   delete rest[doc];
@@ -57,19 +72,18 @@ function without<T>(m: Record<TabId, T>, doc: TabId): Record<TabId, T> {
 }
 
 export function App() {
-  const [tabs, setTabsState] = useState<Tab[]>([]);
-  /** Bản mới nhất của `tabs`, cho các việc chạy qua nhiều lần `await`. */
-  const tabsRef = useRef<Tab[]>([]);
-  const [active, setActive] = useState<TabId | null>(null);
+  const [screen, setScreen] = useState<Screen>({ kind: "list" });
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const [ocrByDoc, setOcrByDoc] = useState<Record<TabId, Ocr>>({});
   const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
   const [startedAt, setStartedAt] = useState<Record<TabId, number>>({});
-  /** Có thay đổi chưa xuất Bản đã che (hay lưu Dữ liệu chuẩn). */
-  const [dirty, setDirty] = useState<Record<TabId, boolean>>({});
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  /** Đếm số lần sửa từng Tài liệu, để biết có sửa gì trong lúc đang xuất không. */
+  /** Trạng thái xuất từng tab: Chưa xuất / Đã xuất / Đã sửa sau lần xuất. */
+  const [exportByTab, setExportByTab] = useState<Record<TabId, ExportStatus>>({});
+  /** Đếm số lần sửa từng tab, để biết có sửa gì trong lúc đang xuất không. */
   const revisions = useRef<Record<TabId, number>>({});
+  /** Tải lại màn Duyệt sau khi Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung). */
+  const [revByDoc, setRevByDoc] = useState<Record<TabId, number>>({});
   const [exporting, setExporting] = useState<ExportProgress | null>(null);
   const [exportingAll, setExportingAll] = useState(false);
   /** Thông báo chung (mở lỗi, kết quả "Xuất tất cả"). */
@@ -78,7 +92,7 @@ export function App() {
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
   const [ocrEngine, setOcrEngine] = useState<OcrChoice>(loadOcrEngine);
-  /** Cách che Người cho Tài liệu mở sau (Cài đặt). */
+  /** Cách che Người cho Hồ sơ mới (Cài đặt). */
   const [personRedaction, setPersonRedaction] = useState<PersonRedaction>(loadPersonRedaction);
   /** Mẫu xuất cho mọi lần xuất (Cài đặt). */
   const [exportChoice, setExportChoice] = useState<ExportChoice>(loadExportChoice);
@@ -86,17 +100,24 @@ export function App() {
   /** Bảng đối chiếu xuất kèm khi Xuất tất cả (Cài đặt); `null`: không kèm. */
   const [exportAllTableFormat, setExportAllTableFormat] = useState<TableFormat | null>(loadExportAllTableFormat);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Đổi tên Hồ sơ đang mở. */
+  const [renamingCase, setRenamingCase] = useState(false);
 
-  const setTabs = (update: (t: Tab[]) => Tab[]) => {
-    tabsRef.current = update(tabsRef.current);
-    setTabsState(tabsRef.current);
-  };
-
-  const markChanged = useCallback((doc: TabId) => {
-    revisions.current[doc] = (revisions.current[doc] ?? 0) + 1;
-    setDirty((d) => (d[doc] ? d : { ...d, [doc]: true }));
+  /** Tải lại trạng thái xuất của một tab (sau mỗi thay đổi, OCR xong, xuất xong). */
+  const refreshExport = useCallback((doc: TabId) => {
+    void exportStatus(doc).then(
+      (s) => setExportByTab((m) => ({ ...m, [doc]: s })),
+      () => {},
+    );
   }, []);
-  const markSaved = useCallback((doc: TabId) => setDirty((d) => ({ ...d, [doc]: false })), []);
+
+  const markChanged = useCallback(
+    (doc: TabId) => {
+      revisions.current[doc] = (revisions.current[doc] ?? 0) + 1;
+      refreshExport(doc);
+    },
+    [refreshExport],
+  );
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
@@ -108,8 +129,17 @@ export function App() {
           if (ocrFinished(m[p.doc])) return m;
           return { ...m, [p.doc]: { state: "running", done: p.done, total: p.total } };
         }),
-      (f) =>
-        setOcrByDoc((m) => ({ ...m, [f.doc]: f.error ? { state: "failed", error: f.error } : { state: "done" } })),
+      (f) => {
+        setOcrByDoc((m) => ({ ...m, [f.doc]: f.error ? { state: "failed", error: f.error } : { state: "done" } }));
+        if (!f.error) {
+          refreshExport(f.doc);
+          const sc = screenRef.current;
+          if (sc.kind === "case") {
+            const t = sc.tabs.find((x) => x.doc === f.doc);
+            if (t) setRevByDoc((m) => ({ ...m, [f.doc]: (m[f.doc] ?? 0) + 1 }));
+          }
+        }
+      },
       (q) => {
         setQueue(q);
         const running = q.running;
@@ -125,7 +155,7 @@ export function App() {
   }, []);
 
   /** Trạng thái OCR của một tab, ghép từ sự kiện tiến độ và hàng đợi. */
-  function ocrOf(t: Tab): Ocr {
+  function ocrOf(t: CaseTab): Ocr {
     const known = ocrByDoc[t.doc];
     if (known && (ocrFinished(known) || known.state === "running")) return known;
     if (queue.running === t.doc) return { state: "running", done: 0, total: t.pages.length };
@@ -135,100 +165,156 @@ export function App() {
   const ocrOfRef = useRef(ocrOf);
   ocrOfRef.current = ocrOf;
 
-  /** Engine OCR sẽ dùng cho Tài liệu mở từ giờ. */
+  /** Engine OCR sẽ dùng cho Hồ sơ mở từ giờ. */
   const effectiveOcrEngine = usableOcrEngine(ocrEngine, ocrEngineList);
 
+  /** Vào màn Hồ sơ với các tab vừa mở. */
+  function showCase(opened: OpenedCase, active?: TabId | null) {
+    setScreen({
+      kind: "case",
+      caseId: opened.case,
+      name: opened.name,
+      tabs: opened.tabs.map((t) => ({ doc: t.doc, engineDoc: t.engine_doc, path: t.name, name: t.name, pages: t.pages })),
+      active: active !== undefined ? active : (opened.tabs[0]?.doc ?? null),
+    });
+    for (const t of opened.tabs) refreshExport(t.doc);
+  }
+
   /**
-   * Mở các PDF, mỗi Tài liệu một tab, theo thứ tự chọn. Tab mới không giành
-   * chỗ tab đang xem; chọn lại Tài liệu đã có tab thì chuyển sang tab đó.
+   * Mở các PDF thành một Hồ sơ mới (tên lấy theo file đầu tiên).
    */
-  async function openPaths(paths: string[]) {
-    const errors: string[] = [];
-    let opened: TabId | null = null;
-    let existing: TabId | null = null;
-    for (const path of paths) {
-      try {
-        const o = await openDocument(path, effectiveOcrEngine, personRedaction);
-        if (o.already_open) {
-          existing ??= o.doc;
-          continue;
+  async function openCaseFromPaths(paths: string[]) {
+    try {
+      showCase(await openDocuments(paths, effectiveOcrEngine, personRedaction));
+    } catch (e) {
+      setNotice(`Không mở được: ${e}`);
+    }
+  }
+  const openCaseRef = useRef(openCaseFromPaths);
+  openCaseRef.current = openCaseFromPaths;
+
+  /** Mở một Hồ sơ đã lưu: mỗi Tài liệu một tab. */
+  async function openStoredCase(id: StoredCaseId) {
+    try {
+      const opened = await openCase(id, effectiveOcrEngine);
+      showCase(opened);
+    } catch (e) {
+      setNotice(`Không mở được Hồ sơ: ${e}`);
+    }
+  }
+
+  /** Thêm Tài liệu vào Hồ sơ đang mở; PDF đã có thì chuyển sang tab của nó. */
+  async function addPathsToCase(paths: string[]) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return openCaseFromPaths(paths);
+    const caseId = sc.caseId;
+    try {
+      const opened = await addCaseDocuments(caseId, paths, effectiveOcrEngine);
+      setScreen((prev) => {
+        if (prev.kind !== "case" || prev.caseId !== caseId) return prev;
+        const have = new Set(prev.tabs.map((t) => t.doc));
+        const merged = [...prev.tabs];
+        for (const t of opened.tabs) {
+          if (!have.has(t.doc)) {
+            merged.push({ doc: t.doc, engineDoc: t.engine_doc, path: t.name, name: t.name, pages: t.pages });
+            refreshExport(t.doc);
+          }
         }
-        const tab = { doc: o.doc, path, name: fileName(path), pages: o.pages };
-        setTabs((ts) => [...ts, tab]);
-        opened ??= o.doc;
-      } catch (e) {
-        errors.push(`${fileName(path)}: ${e}`);
+        // Về tab đầu tiên trong đợt thêm (mới hoặc đã có).
+        return { ...prev, tabs: merged, active: opened.tabs[0]?.doc ?? prev.active };
+      });
+      // Thêm Tài liệu có thể đổi Tên nhãn: tải lại mọi tab.
+      for (const t of opened.tabs) {
+        setRevByDoc((m) => ({ ...m, [t.doc]: (m[t.doc] ?? 0) + 1 }));
+      }
+    } catch (e) {
+      setNotice(`Không thêm được Tài liệu: ${e}`);
+    }
+  }
+
+  /** Đóng các tab backend rồi về màn danh sách (mọi thứ đã tự lưu, không hỏi). */
+  async function backToList() {
+    const sc = screenRef.current;
+    if (sc.kind === "case") {
+      for (const t of sc.tabs) {
+        try {
+          await closeDocument(t.doc);
+        } catch {
+          // Tab có thể đã mất khi Xoá Hồ sơ từ chỗ khác: cứ về danh sách.
+        }
       }
     }
-    setActive((a) => existing ?? a ?? opened);
-    setNotice(errors.length > 0 ? `Không mở được ${errors.join("; ")}` : "");
+    setScreen({ kind: "list" });
+    setNotice("");
   }
-  const openPathsRef = useRef(openPaths);
-  openPathsRef.current = openPaths;
 
-  async function onOpen() {
+  /** Gỡ Tài liệu khỏi Hồ sơ: hỏi lại (không Hoàn tác được, Tên nhãn có thể đánh
+   * số lại, file gốc không bị xoá). */
+  async function removeTab(t: CaseTab) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return;
+    const go = await ask(
+      `Gỡ "${t.name}" khỏi Hồ sơ "${sc.name}"? Không Hoàn tác được, Tên nhãn có thể đánh số lại; file PDF gốc trên máy không bị xoá.`,
+      { title: "Gỡ Tài liệu", kind: "warning", okLabel: "Gỡ", cancelLabel: "Giữ lại" },
+    );
+    if (!go) return;
+    try {
+      await removeCaseDocument(t.doc);
+    } catch (e) {
+      setNotice(`Không gỡ được: ${e}`);
+      return;
+    }
+    const rest = sc.tabs.filter((x) => x.doc !== t.doc);
+    setOcrByDoc((m) => without(m, t.doc));
+    setStartedAt((m) => without(m, t.doc));
+    setExportByTab((m) => without(m, t.doc));
+    delete revisions.current[t.doc];
+    if (rest.length === 0) {
+      setScreen({ ...sc, tabs: rest, active: null });
+      return;
+    }
+    const i = sc.tabs.findIndex((x) => x.doc === t.doc);
+    const active = sc.active === t.doc ? (rest[Math.min(i, rest.length - 1)]?.doc ?? null) : sc.active;
+    // Trang Hồ sơ đánh số lại: tải lại màn Duyệt mọi tab còn lại.
+    setRevByDoc((m) => Object.fromEntries(rest.map((x) => [x.doc, (m[x.doc] ?? 0) + 1])));
+    setScreen({ ...sc, tabs: rest, active });
+  }
+
+  async function onPickAdd() {
     const picked = await pickPdfs();
-    if (picked && picked.length > 0) await openPaths(picked);
+    if (!picked || picked.length === 0) return;
+    const sc = screenRef.current;
+    if (sc.kind !== "case") await openCaseRef.current(picked);
+    else await addPathsToCase(picked);
   }
 
-  // Kéo thả Tài liệu PDF vào cửa sổ.
+  // Kéo thả PDF: màn danh sách thì tạo Hồ sơ mới, màn Hồ sơ thì thêm Tài liệu.
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") return setDropping(true);
       setDropping(false);
       if (e.payload.type === "drop") {
         const pdfs = e.payload.paths.filter((p) => p.toLowerCase().endsWith(".pdf"));
-        if (pdfs.length > 0) void openPathsRef.current(pdfs);
-        else setNotice("Chỉ mở được Tài liệu PDF.");
+        if (pdfs.length > 0) {
+          const sc = screenRef.current;
+          void (sc.kind === "case" ? addPathsToCase(pdfs) : openCaseRef.current(pdfs));
+        } else setNotice("Chỉ mở được Tài liệu PDF.");
       }
     });
     return () => void unlisten.then((u) => u());
   }, []);
 
-  // Đóng app khi còn thay đổi chưa xuất: hỏi lại.
-  useEffect(() => {
-    const unlisten = getCurrentWindow().onCloseRequested(async (e) => {
-      const unsaved = tabsRef.current.filter((t) => dirtyRef.current[t.doc]).map((t) => t.name);
-      if (unsaved.length === 0) return;
-      const quit = await ask(`Còn thay đổi chưa xuất ở: ${unsaved.join(", ")}. Thoát và bỏ các thay đổi?`, {
-        title: "Thoát",
-        kind: "warning",
-      });
-      if (!quit) e.preventDefault();
-    });
-    return () => void unlisten.then((u) => u());
-  }, []);
-
-  async function closeTab(t: Tab) {
-    if (dirty[t.doc]) {
-      const go = await ask(`"${t.name}" còn thay đổi chưa xuất (hay chưa lưu Dữ liệu chuẩn). Đóng tab và bỏ các thay đổi?`, {
-        title: "Đóng tab",
-        kind: "warning",
-      });
-      if (!go) return;
-    }
-    await closeDocument(t.doc);
-    const i = tabsRef.current.findIndex((x) => x.doc === t.doc);
-    setTabs((ts) => ts.filter((x) => x.doc !== t.doc));
-    const rest = tabsRef.current;
-    setActive((a) => (a === t.doc ? (rest[Math.min(i, rest.length - 1)]?.doc ?? null) : a));
-    setDirty((m) => without(m, t.doc));
-    setOcrByDoc((m) => without(m, t.doc));
-    setStartedAt((m) => without(m, t.doc));
-    delete revisions.current[t.doc];
-  }
-
   /**
    * Xuất Bản đã che của một tab vào `output`, với Vùng che hiện có lúc bắt
    * đầu. Sửa trong lúc xuất thì tab vẫn là chưa xuất.
    */
-  async function exportTab(t: Tab, output: string) {
+  async function exportTab(t: CaseTab, output: string) {
     const startedRevision = revisions.current[t.doc] ?? 0;
     setExporting({ doc: t.doc, done: 0, total: t.pages.length });
     try {
       await exportRedacted(t.doc, output, exportOptions(exportChoice));
       // Sửa trong lúc đang xuất thì chưa có trong file vừa xuất: vẫn là chưa xuất.
-      if ((revisions.current[t.doc] ?? 0) === startedRevision) markSaved(t.doc);
+      if ((revisions.current[t.doc] ?? 0) === startedRevision) refreshExport(t.doc);
     } finally {
       setExporting(null);
     }
@@ -241,11 +327,13 @@ export function App() {
   const exportOneRef = useRef(exportOne);
   exportOneRef.current = exportOne;
   const exportDoc = useCallback((doc: TabId) => {
-    const t = tabsRef.current.find((x) => x.doc === doc);
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return Promise.resolve(null);
+    const t = sc.tabs.find((x) => x.doc === doc);
     return t ? exportOneRef.current(t) : Promise.resolve(null);
   }, []);
 
-  async function exportOne(t: Tab): Promise<string | null> {
+  async function exportOne(t: CaseTab): Promise<string | null> {
     const output = await save({ defaultPath: await defaultOutputPath(t.path), filters: PDF_FILTER });
     if (!output) return null;
     try {
@@ -256,14 +344,16 @@ export function App() {
     }
   }
 
-  /** Xuất mọi tab đã OCR xong vào một thư mục; báo tab bị bỏ qua. */
+  /** Xuất mọi tab của Hồ sơ đang mở vào một thư mục; báo tab bị bỏ qua. */
   async function exportAll() {
-    const all = tabsRef.current;
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return;
+    const all = sc.tabs;
     const ready = all.filter((t) => ocrOfRef.current(t).state === "done");
     const skipped = all.filter((t) => ocrOfRef.current(t).state !== "done").map((t) => t.name);
-    if (ready.length === 0) return setNotice("Chưa có tab nào OCR xong để xuất.");
+    if (ready.length === 0) return setNotice("Chưa có Tài liệu nào OCR xong để xuất.");
     // Tài liệu còn chỗ Chưa chắc: hỏi một lần trước khi chọn thư mục.
-    const counts = await Promise.all(ready.map(async (t) => uncertainCount((await caseView(t.doc)).entities)));
+    const counts = await Promise.all(ready.map(async (t) => needsReviewCount((await caseView(t.doc)).entities)));
     const unsure = ready.flatMap((t, i) => (counts[i] > 0 ? [`${t.name} (${counts[i]})`] : []));
     if (unsure.length > 0) {
       const go = await ask(
@@ -272,13 +362,19 @@ export function App() {
       );
       if (!go) return;
     }
-    const dir = await open({ directory: true, title: "Chọn thư mục để xuất mọi Bản đã che" });
+    const lastDir = await lastExportDir(sc.caseId).catch(() => null);
+    const dir = await open({ directory: true, defaultPath: lastDir ?? undefined, title: "Chọn thư mục để xuất mọi Bản đã che" });
     if (!dir || Array.isArray(dir)) return;
-    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, exportAllTableFormat)));
-    const clashes = targets
-      .flatMap((x) => [x, ...(x.table ? [x.table] : [])])
-      .filter((x) => x.exists)
-      .map((x) => fileName(x.path));
+    const targets = await Promise.all(ready.map((t) => exportTarget(dir, t.path, null)));
+    // Bảng đối chiếu xuất một file cho cả Hồ sơ (nội dung đã bao mọi Tài liệu),
+    // đặt theo tên Hồ sơ.
+    let table: { path: string; exists: boolean } | null = null;
+    if (exportAllTableFormat) {
+      const ext = TABLE_FORMATS.find((f) => f.id === exportAllTableFormat)?.extension ?? "xlsx";
+      const probe = await exportTarget(dir, `${safeStem(sc.name)}.pdf`, exportAllTableFormat);
+      table = probe.table ?? { path: `${dir}/${safeStem(sc.name)}_doi-chieu.${ext}`, exists: false };
+    }
+    const clashes = [...targets, ...(table ? [table] : [])].filter((x) => x.exists).map((x) => baseName(x.path));
     if (clashes.length > 0) {
       const go = await ask(`Thư mục đã có ${clashes.length} file trùng tên (${clashes.join(", ")}). Ghi đè?`, {
         title: "Xuất tất cả",
@@ -306,14 +402,13 @@ export function App() {
           failed.push(`${t.name}: ${e}`);
           continue;
         }
-        const table = targets[i].table;
-        if (table) {
-          try {
-            await exportReferenceTable(t.doc, table.path);
-            tables++;
-          } catch (e) {
-            failed.push(`${t.name} (Bảng đối chiếu): ${e}`);
-          }
+      }
+      if (table && exportAllTableFormat) {
+        try {
+          await exportReferenceTable(ready[0].doc, table.path);
+          tables++;
+        } catch (e) {
+          failed.push(`Bảng đối chiếu: ${e}`);
         }
       }
     } finally {
@@ -335,49 +430,117 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <nav className="doc-tabs" aria-label="Tài liệu đang mở">
-          {tabs.map((t) => (
-            <TabButton
-              key={t.doc}
-              tab={t}
-              ocr={ocrOf(t)}
-              active={t.doc === active}
-              dirty={dirty[t.doc] ?? false}
-              onSelect={() => setActive(t.doc)}
-              onClose={() => void closeTab(t)}
-            />
-          ))}
-          <button
-            className="btn btn-ghost btn-icon"
-            style={{ alignSelf: "center", flex: "none" }}
-            onClick={() => void onOpen()}
-            title="Mở Tài liệu PDF (chọn được nhiều; cũng kéo thả được vào cửa sổ)"
-            aria-label="Mở Tài liệu"
-          >
-            <Plus size={18} />
-          </button>
-        </nav>
-        <div className="topbar-actions">
-          <button
-            className="btn btn-ghost"
-            onClick={() => void exportAll()}
-            disabled={tabs.length === 0 || busy}
-            title={`Xuất Bản đã che của mọi tab đã OCR xong vào một thư mục. Mẫu xuất: ${exportLabel}`}
-          >
-            <FolderDown size={16} />
-            <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
-          </button>
-          <button
-            className="btn btn-ghost btn-icon"
-            onClick={() => setSettingsOpen(true)}
-            title="Cài đặt: cách che Người, Mẫu xuất, engine OCR"
-            aria-label="Cài đặt"
-          >
-            <Settings size={18} />
-          </button>
-        </div>
-      </header>
+      {screen.kind === "list" ? (
+        <CaseList onOpenFiles={(p) => void openCaseFromPaths(p)} onOpenCase={(id) => void openStoredCase(id)} />
+      ) : (
+        <>
+          <header className="topbar">
+            <button className="btn btn-ghost" onClick={() => void backToList()} title="Về màn danh sách Hồ sơ">
+              <ChevronLeft size={16} />
+              <span className="btn-label">Hồ sơ</span>
+            </button>
+            {renamingCase ? (
+              <CaseNameInput
+                initial={screen.name}
+                onCommit={(n) => {
+                  setRenamingCase(false);
+                  if (!n.trim() || n === screen.name) return;
+                  renameCase(screen.caseId, n.trim())
+                    .then(() => setScreen({ ...screenRef.current as Extract<Screen, { kind: "case" }>, name: n.trim() }))
+                    .catch((e) => setNotice(`Không đổi được tên: ${e}`));
+                }}
+                onCancel={() => setRenamingCase(false)}
+              />
+            ) : (
+              <button
+                className="btn btn-ghost case-name"
+                onClick={() => setRenamingCase(true)}
+                title="Đổi tên Hồ sơ"
+                aria-label={`Đổi tên Hồ sơ ${screen.name}`}
+              >
+                <span className="case-name-text">{screen.name}</span>
+                <Pencil size={13} className="faint" />
+              </button>
+            )}
+            <nav className="doc-tabs" aria-label="Tài liệu trong Hồ sơ">
+              {screen.tabs.map((t) => (
+                <TabButton
+                  key={t.doc}
+                  tab={t}
+                  ocr={ocrOf(t)}
+                  exportStatus={exportByTab[t.doc] ?? null}
+                  active={t.doc === screen.active}
+                  onSelect={() => setScreen({ ...screen, active: t.doc })}
+                  onRemove={() => void removeTab(t)}
+                />
+              ))}
+              <button
+                className="btn btn-ghost btn-icon"
+                style={{ alignSelf: "center", flex: "none" }}
+                onClick={() => void onPickAdd()}
+                title="Thêm Tài liệu vào Hồ sơ (cũng kéo thả được vào cửa sổ)"
+                aria-label="Thêm Tài liệu"
+              >
+                <Plus size={18} />
+              </button>
+            </nav>
+            <div className="topbar-actions">
+              <button
+                className="btn btn-ghost"
+                onClick={() => void exportAll()}
+                disabled={screen.tabs.length === 0 || busy}
+                title={`Xuất Bản đã che của mọi Tài liệu đã OCR xong vào một thư mục. Mẫu xuất: ${exportLabel}`}
+              >
+                <FolderDown size={16} />
+                <span className="btn-label">{exportingAll ? "Đang xuất…" : "Xuất tất cả"}</span>
+              </button>
+              <button
+                className="btn btn-ghost btn-icon"
+                onClick={() => setSettingsOpen(true)}
+                title="Cài đặt: cách che Người, Mẫu xuất, engine OCR"
+                aria-label="Cài đặt"
+              >
+                <Settings size={18} />
+              </button>
+            </div>
+          </header>
+          {screen.tabs.length === 0 ? (
+            <main className="welcome">
+              <div className="welcome-card">
+                <p className="muted">Hồ sơ chưa có Tài liệu nào.</p>
+                <div className="actions" style={{ justifyContent: "center", marginTop: 12 }}>
+                  <button className="btn btn-primary" onClick={() => void onPickAdd()}>
+                    <Plus size={16} />
+                    Thêm Tài liệu…
+                  </button>
+                </div>
+                <p className="hint">Hoặc kéo thả PDF vào cửa sổ.</p>
+              </div>
+            </main>
+          ) : (
+            screen.tabs.map((t) => (
+              <DocumentView
+                key={t.doc}
+                doc={t.doc}
+                engineDoc={t.engineDoc}
+                path={t.path}
+                pages={t.pages}
+                active={t.doc === screen.active}
+                ocr={ocrOf(t)}
+                ocrStartedAt={startedAt[t.doc] ?? 0}
+                types={types}
+                onChanged={markChanged}
+                onSaved={() => {}}
+                refreshKey={revByDoc[t.doc] ?? 0}
+                exporting={busy}
+                exportProgress={exporting?.doc === t.doc ? exporting : null}
+                exportLabel={exportLabel}
+                onExport={exportDoc}
+              />
+            ))
+          )}
+        </>
+      )}
       {settingsOpen && (
         <SettingsDialog
           personRedaction={personRedaction}
@@ -406,7 +569,6 @@ export function App() {
       )}
       {notice && (
         <div className="banner banner-warn" role="status">
-          <Info size={16} />
           <span className="banner-body" style={{ wordBreak: "break-word" }}>
             {notice}
           </span>
@@ -415,74 +577,26 @@ export function App() {
           </button>
         </div>
       )}
-      {tabs.map((t) => (
-        <DocumentView
-          key={t.doc}
-          doc={t.doc}
-          path={t.path}
-          pages={t.pages}
-          active={t.doc === active}
-          ocr={ocrOf(t)}
-          ocrStartedAt={startedAt[t.doc] ?? 0}
-          types={types}
-          onChanged={markChanged}
-          onSaved={markSaved}
-          exporting={busy}
-          exportProgress={exporting?.doc === t.doc ? exporting : null}
-          exportLabel={exportLabel}
-          onExport={exportDoc}
-        />
-      ))}
-      {tabs.length === 0 && <Welcome onOpen={() => void onOpen()} />}
-      {dropping && <div className="drop-overlay">Thả Tài liệu PDF để mở, mỗi Tài liệu một tab</div>}
+      {dropping && (
+        <div className="drop-overlay">
+          {screen.kind === "case" ? "Thả Tài liệu PDF để thêm vào Hồ sơ" : "Thả Tài liệu PDF để tạo Hồ sơ mới"}
+        </div>
+      )}
     </div>
   );
 }
 
-/** Màn hình khi chưa mở Tài liệu nào: mở, kéo thả, và ba bước làm việc. */
-function Welcome(p: { onOpen(): void }) {
-  return (
-    <main className="welcome">
-      <div className="welcome-card">
-        <FileText size={40} strokeWidth={1.5} className="faint" />
-        <h1>Mở bản án, cáo trạng để che thông tin cá nhân</h1>
-        <p className="muted">Kéo thả Tài liệu PDF scan vào đây, hoặc chọn từ máy. Mở được nhiều Tài liệu cùng lúc.</p>
-        <div className="actions" style={{ justifyContent: "center", marginTop: 20 }}>
-          <button className="btn btn-primary btn-lg" onClick={p.onOpen}>
-            <FolderOpen size={16} />
-            Mở Tài liệu PDF…
-          </button>
-        </div>
-        <div className="welcome-steps">
-          <div className="welcome-step">
-            <b>1. Mở</b>
-            Mỗi Tài liệu một tab, được OCR lần lượt.
-          </div>
-          <div className="welcome-step">
-            <b>2. Duyệt</b>
-            Bấm Đề xuất che rồi soát lại; bôi đen chữ hoặc tìm để che thêm.
-          </div>
-          <div className="welcome-step">
-            <b>3. Xuất</b>
-            Bản đã che: thông tin đã thay bằng Tên nhãn.
-          </div>
-        </div>
-      </div>
-    </main>
-  );
-}
-
-/** Một tab: trạng thái OCR, tên Tài liệu, dấu chưa xuất, nút đóng. */
+/** Một tab: trạng thái OCR, tên Tài liệu, trạng thái xuất, nút gỡ khỏi Hồ sơ. */
 function TabButton(p: {
-  tab: Tab;
+  tab: CaseTab;
   ocr: Ocr;
+  exportStatus: ExportStatus | null;
   active: boolean;
-  dirty: boolean;
   onSelect(): void;
-  onClose(): void;
+  onRemove(): void;
 }) {
   return (
-    <div className={`doc-tab${p.active ? " active" : ""}`} onAuxClick={(e) => e.button === 1 && p.onClose()}>
+    <div className={`doc-tab${p.active ? " active" : ""}`} onAuxClick={(e) => e.button === 1 && p.onRemove()}>
       <button
         className="doc-tab-main"
         onClick={p.onSelect}
@@ -491,17 +605,31 @@ function TabButton(p: {
       >
         <OcrBadge ocr={p.ocr} />
         <span className="doc-tab-name">{p.tab.name}</span>
-        {p.dirty && <span className="dirty-dot" title="Có thay đổi chưa xuất" aria-label="có thay đổi chưa xuất" />}
+        <ExportDot status={p.exportStatus} />
       </button>
       <button
         className="btn btn-ghost btn-icon btn-sm tab-close"
-        onClick={p.onClose}
-        aria-label={`Đóng ${p.tab.name}`}
-        title="Đóng tab"
+        onClick={p.onRemove}
+        aria-label={`Gỡ ${p.tab.name} khỏi Hồ sơ`}
+        title="Gỡ khỏi Hồ sơ"
       >
         <X size={14} />
       </button>
     </div>
+  );
+}
+
+/** Chấm trạng thái xuất: Chưa xuất / Đã xuất / Đã sửa sau lần xuất. */
+function ExportDot(p: { status: ExportStatus | null }) {
+  const s = p.status;
+  if (!s || !s.exported)
+    return <span className="export-dot export-none" title="Chưa xuất Bản đã che" aria-label="chưa xuất" />;
+  if (s.modified_since_export)
+    return <span className="dirty-dot" title="Đã sửa sau lần xuất" aria-label="đã sửa sau lần xuất" />;
+  return (
+    <span className="export-dot export-done" title="Đã xuất Bản đã che" aria-label="đã xuất">
+      <Check size={11} />
+    </span>
   );
 }
 

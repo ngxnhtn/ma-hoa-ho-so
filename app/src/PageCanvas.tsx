@@ -15,6 +15,7 @@ import {
 } from "./engine";
 
 interface Props {
+  /** Trang để gán cho Vùng che mới vẽ (tính theo Hồ sơ dùng chung). */
   page: number;
   info: PageInfo;
   /** `null` khi ảnh trang đang được dựng: chưa cho vẽ để tránh che theo ảnh của trang khác. */
@@ -36,7 +37,7 @@ interface Props {
   /** Thực thể đang mở trong danh sách: mọi Vùng che của nó được tô sáng. */
   focusedEntity: EntityId | null;
   /** Các Lần nhắc Chưa chắc (khoá `thực thể:chỉ số`): vẽ màu hổ phách, có dấu "?". */
-  uncertain: Set<string>;
+  needsReview: Set<string>;
   onSelectMention(m: MentionRef | null): void;
   onAdd(r: ManualRegion): void;
   onChange(r: ManualRegion): void;
@@ -118,7 +119,7 @@ export function PageCanvas(p: Props) {
               scale={s}
               selected={sameMention(r.mention, p.selectedMention)}
               focused={r.mention !== null && r.mention.entity === p.focusedEntity}
-              uncertain={r.mention !== null && p.uncertain.has(`${r.mention.entity}:${r.mention.index}`)}
+              needsReview={r.mention !== null && p.needsReview.has(`${r.mention.entity}:${r.mention.index}`)}
               onSelect={() => {
                 p.onSelect(null);
                 p.onSelectMention(r.mention);
@@ -214,14 +215,14 @@ function EntityRegion({
   scale: s,
   selected,
   focused,
-  uncertain,
+  needsReview,
   onSelect,
 }: {
   region: LabeledRegion;
   scale: number;
   selected: boolean;
   focused: boolean;
-  uncertain: boolean;
+  needsReview: boolean;
   onSelect(): void;
 }) {
   const r = region.region;
@@ -230,17 +231,17 @@ function EntityRegion({
     <>
       <Rect
         {...toScreen(r, s)}
-        fill={uncertain ? UNCERTAIN_FILL : focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
-        stroke={selected ? "#e11d48" : uncertain ? UNCERTAIN_STROKE : focused ? "#f59e0b" : "black"}
-        strokeWidth={selected ? 2 : uncertain ? 2 : focused ? 2.5 : 1}
-        dash={uncertain && !selected ? [5, 3] : undefined}
+        fill={needsReview ? UNCERTAIN_FILL : focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
+        stroke={selected ? "#e11d48" : needsReview ? UNCERTAIN_STROKE : focused ? "#f59e0b" : "black"}
+        strokeWidth={selected ? 2 : needsReview ? 2 : focused ? 2.5 : 1}
+        dash={needsReview && !selected ? [5, 3] : undefined}
         onMouseDown={(e) => {
           e.cancelBubble = true;
           onSelect();
         }}
       />
       <LabelText rect={r} label={region.label ?? ""} scale={s} />
-      {uncertain && (
+      {needsReview && (
         <>
           <Circle
             x={(r.x + r.width) * s}

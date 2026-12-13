@@ -5,8 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Scissors, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
 import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef } from "./engine";
 import { TYPE_COLOR } from "./entityTypeColors";
-import { UncertainQuestion } from "./UncertainReview";
-import type { Choice } from "./uncertain";
+import { NeedsReviewQuestion } from "./NeedsReview";
+import type { Choice } from "./NeedsReview";
 
 interface Props {
   entity: EntityView;
@@ -32,6 +32,8 @@ interface Props {
   onRemoveMention(at: MentionRef): Promise<void>;
   /** Mở từ danh sách: đưa con trỏ phím vào màn chi tiết (Esc, Tab dùng được ngay). */
   takeFocus: boolean;
+  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
+  pageBase?: number;
 }
 
 export function EntityDetail(p: Props) {
@@ -298,7 +300,7 @@ export function EntityDetail(p: Props) {
                 />
                 <button className="mention-body" onClick={() => p.onGoToMention(at, m.page)} title="Xem trên trang">
                   <span className="page-ref">
-                    {m.needs_review && <TriangleAlert size={11} />}tr. {m.page + 1}
+                    {m.needs_review && <TriangleAlert size={11} />}tr. {m.page + 1 - (p.pageBase ?? 0)}
                   </span>
                   <span className="mention-context">
                     {m.before && "…"}
@@ -320,11 +322,12 @@ export function EntityDetail(p: Props) {
                   </button>
                 </span>
                 {m.needs_review && (
-                  <UncertainQuestion
+                  <NeedsReviewQuestion
                     item={{ at, owner: e, mention: m }}
                     entities={p.entities}
                     full={false}
                     onChoose={p.onChoose}
+                    pageBase={p.pageBase}
                   />
                 )}
               </li>

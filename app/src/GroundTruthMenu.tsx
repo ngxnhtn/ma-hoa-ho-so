@@ -24,6 +24,8 @@ interface Props {
   marking: boolean;
   /** Số Thực thể của Hồ sơ: đã có thì không bật được chế độ đánh dấu. */
   entities: number;
+  /** Số Tài liệu của Hồ sơ: Dữ liệu chuẩn chỉ dùng được với Hồ sơ một Tài liệu. */
+  documents: number;
   /** Số Vùng che vẽ tay chưa gắn Thực thể (không vào Dữ liệu chuẩn). */
   unattached: number;
   /** Đóng menu chứa các mục này. */
@@ -91,8 +93,16 @@ export function GroundTruthMenuItems(p: Props) {
     }
   }
 
-  /** Bật được khi chưa có Thực thể nào; tắt thì lúc nào cũng được. */
+  /** Bật được khi chưa có Thực thể nào và Hồ sơ chỉ có một Tài liệu; tắt thì lúc nào cũng được. */
   const blocked = !p.marking && p.entities > 0;
+  const multiDoc = p.documents > 1;
+  const whyDisabled = !p.caseReady
+    ? "Chờ OCR xong"
+    : multiDoc
+      ? "Dữ liệu chuẩn chỉ dùng được trong Hồ sơ có đúng một Tài liệu"
+      : blocked
+        ? "Hoàn tác hoặc xoá hết Thực thể trước"
+        : "Không Đề xuất, không Che đồng loạt: mọi Lần nhắc do người đánh dấu chọn";
 
   return (
     <>
@@ -102,23 +112,17 @@ export function GroundTruthMenuItems(p: Props) {
         role="menuitemcheckbox"
         aria-checked={p.marking}
         onClick={() => void onToggleMarking()}
-        disabled={!p.caseReady || blocked}
-        title={
-          !p.caseReady
-            ? "Chờ OCR xong"
-            : blocked
-              ? "Hoàn tác hoặc xoá hết Thực thể trước"
-              : "Không Đề xuất, không Che đồng loạt: mọi Lần nhắc do người đánh dấu chọn"
-        }
+        disabled={!p.caseReady || blocked || multiDoc}
+        title={whyDisabled}
       >
         {p.marking ? <SquareCheck size={16} /> : <Square size={16} />}
         Đánh dấu Dữ liệu chuẩn
       </button>
-      <button className="menu-item" role="menuitem" onClick={() => void onSave()} disabled={!p.caseReady}>
+      <button className="menu-item" role="menuitem" onClick={() => void onSave()} disabled={!p.caseReady || multiDoc} title={multiDoc ? whyDisabled : undefined}>
         <Save size={16} />
         Lưu Dữ liệu chuẩn…
       </button>
-      <button className="menu-item" role="menuitem" onClick={() => void onOpen()} disabled={!p.caseReady}>
+      <button className="menu-item" role="menuitem" onClick={() => void onOpen()} disabled={!p.caseReady || multiDoc} title={multiDoc ? whyDisabled : undefined}>
         <FolderOpen size={16} />
         Mở Dữ liệu chuẩn để sửa…
       </button>

@@ -201,6 +201,13 @@ impl Review {
         &self.state
     }
 
+    /// Trạng thái Duyệt để sửa trực tiếp, không qua một bước Hoàn tác: chỉ
+    /// dùng khi dựng lại từ kho (thêm Tài liệu còn thiếu sau khi tắt app giữa
+    /// chừng), vì lịch sử Hoàn tác không lưu trong kho.
+    pub fn state_mut(&mut self) -> &mut ReviewState {
+        &mut self.state
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

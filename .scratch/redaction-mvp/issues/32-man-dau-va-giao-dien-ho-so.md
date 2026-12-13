@@ -4,19 +4,19 @@
 
 **Blocked by:** 30, 31
 
-**Status:** in-progress (pha A xong: backend Hồ sơ đa Tài liệu dùng chung; tiếp pha B: màn đầu + khung Hồ sơ)
+**Status:** in-progress (pha A + B xong: backend đa Tài liệu, màn đầu + khung Hồ sơ; còn pha C: cột phải + chuyển tab)
 
 Màn đầu:
-- [ ] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất
-- [ ] Tạo Hồ sơ mới, Đổi tên, Xoá (hỏi lại, nói rõ xoá sạch bản sao và công Duyệt; file PDF gốc trên máy không bị xoá)
-- [ ] Kéo thả PDF hoặc "Mở Tài liệu…" ở màn đầu tạo Hồ sơ mới, tên lấy theo file đầu tiên, sửa được
+- [x] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất (`CaseList` + `list_cases` + `case_export_status`)
+- [x] Tạo Hồ sơ mới, Đổi tên, Xoá (hỏi lại, nói rõ xoá sạch bản sao và công Duyệt; file PDF gốc trên máy không bị xoá)
+- [x] Kéo thả PDF hoặc "Mở Tài liệu…" ở màn đầu tạo Hồ sơ mới, tên lấy theo file đầu tiên, sửa được (`open_documents`)
 
 Trong một Hồ sơ:
-- [ ] Mỗi lúc mở một Hồ sơ; mỗi Tài liệu một tab theo thứ tự thêm vào. Tên Hồ sơ trên thanh tab, đổi tên được; nút "Hồ sơ" về màn đầu, không hỏi gì
-- [ ] "Thêm Tài liệu…" và kéo thả thêm PDF vào Hồ sơ đang mở; PDF đã có thì chuyển sang tab của nó
-- [ ] Dấu × trên tab là Gỡ khỏi Hồ sơ: hỏi lại, nói rõ không Hoàn tác được, Tên nhãn có thể đánh số lại, file gốc không bị xoá
-- [ ] Bỏ lời hỏi "còn thay đổi chưa xuất" khi đóng tab, đóng app, Cmd+Q
-- [ ] Mỗi tab và mỗi dòng ở màn đầu hiện Chưa xuất / Đã xuất / Đã sửa sau lần xuất
+- [x] Mỗi lúc mở một Hồ sơ; mỗi Tài liệu một tab theo thứ tự thêm vào. Tên Hồ sơ trên thanh tab, đổi tên được; nút "Hồ sơ" về màn đầu, không hỏi gì
+- [x] "Thêm Tài liệu…" và kéo thả thêm PDF vào Hồ sơ đang mở; PDF đã có thì chuyển sang tab của nó (`add_case_documents`)
+- [x] Dấu × trên tab là Gỡ khỏi Hồ sơ: hỏi lại, nói rõ không Hoàn tác được, Tên nhãn có thể đánh số lại, file gốc không bị xoá (`remove_case_document`)
+- [x] Bỏ lời hỏi "còn thay đổi chưa xuất" khi đóng tab, đóng app, Cmd+Q (mọi thứ tự lưu vào kho)
+- [x] Mỗi tab và mỗi dòng ở màn đầu hiện Chưa xuất / Đã xuất / Đã sửa sau lần xuất (`export_status`, `case_export_status`)
 
 Cột phải:
 - [ ] Danh sách Thực thể mặc định chỉ hiện Thực thể có Lần nhắc ở Tài liệu đang xem; chip "Cả Hồ sơ" để xem hết. Số Lần nhắc ghi "3 ở đây · 9 cả Hồ sơ"
@@ -24,12 +24,12 @@ Cột phải:
 - [ ] Thanh báo Chưa chắc và chế độ hỏi từng câu chỉ đếm Tài liệu đang xem; huy hiệu ⚠ trên từng tab
 
 Thao tác trên cả Hồ sơ:
-- [ ] ⌘Z, ⌘⇧Z dùng lịch sử chung; Hoàn tác thay đổi ở Tài liệu khác thì chuyển sang tab đó
-- [ ] Cách che Người chọn theo Hồ sơ; Cài đặt chỉ là mặc định cho Hồ sơ mới
-- [ ] Xoá hết chỗ che: lời hỏi nói rõ áp cho cả Hồ sơ, N Tài liệu
-- [ ] Bảng đối chiếu xuất cho cả Hồ sơ
-- [ ] "Xuất tất cả…" xuất mọi Tài liệu của Hồ sơ, hộp chọn thư mục mở sẵn thư mục lần trước của Hồ sơ đó
-- [ ] Hồ sơ nhiều Tài liệu: "Đánh dấu Dữ liệu chuẩn" và "Mở Dữ liệu chuẩn" bị làm mờ, kèm lời giải thích
+- [ ] ⌘Z, ⌘⇧Z dùng lịch sử chung; Hoàn tác thay đổi ở Tài liệu khác thì chuyển sang tab đó (pha C: backend đã trả `changed_tabs`, giao diện chưa tự chuyển)
+- [x] Cách che Người chọn theo Hồ sơ; Cài đặt chỉ là mặc định cho Hồ sơ mới (tự có vì Hồ sơ dùng chung)
+- [x] Xoá hết chỗ che: lời hỏi nói rõ áp cho cả Hồ sơ, N Tài liệu
+- [x] Bảng đối chiếu xuất cho cả Hồ sơ (theo tên Hồ sơ trong kho)
+- [x] "Xuất tất cả…" xuất mọi Tài liệu của Hồ sơ, hộp chọn thư mục mở sẵn thư mục lần trước của Hồ sơ đó (`last_export_dir`)
+- [x] Hồ sơ nhiều Tài liệu: "Đánh dấu Dữ liệu chuẩn" và "Mở Dữ liệu chuẩn" bị làm mờ, kèm lời giải thích
 
 Kiểm tra:
 - [ ] Bản preview (`fakeBackend.ts`) có vài Hồ sơ và một Hồ sơ nhiều Tài liệu dùng chung Thực thể

@@ -33,7 +33,7 @@ import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { setSidebarWidth, SIDEBAR_MIN } from "./sidePrefs";
-import { mentionKey, uncertainItems, type Choice } from "./uncertain";
+import { mentionKey, needsReviewItems, type Choice } from "./NeedsReview";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, ocrFinished, type Ocr } from "./OcrBanner";
 import { SuggestDialog } from "./SuggestDialog";
@@ -107,6 +107,8 @@ const EMPTY_CASE: CaseView = {
 
 interface Props {
   doc: TabId;
+  /** Tài liệu của tab trong Hồ sơ dùng chung: để đổi trang Hồ sơ sang trang Tài liệu. */
+  engineDoc: number;
   path: string;
   pages: PageInfo[];
   /** Tab đang xem: chỉ tab này nhận phím tắt và giữ ảnh trang. */
@@ -119,6 +121,8 @@ interface Props {
   onChanged(doc: TabId): void;
   /** Vừa lưu Dữ liệu chuẩn. */
   onSaved(doc: TabId): void;
+  /** Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung): tải lại màn Duyệt. */
+  refreshKey: number;
   /** Đang xuất (tab nào cũng được): chỉ xuất một Tài liệu một lúc. */
   exporting: boolean;
   /** Tiến độ xuất Tài liệu này. */
@@ -181,8 +185,12 @@ function DocumentViewImpl(p: Props) {
   const [choosingSuggest, setChoosingSuggest] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const { onChanged } = p;
+  /** Trang đầu của Tài liệu này, tính theo Hồ sơ dùng chung (Tài liệu đầu là 0). */
+  const pageStart = caseState.documents.find((d) => d.id === p.engineDoc)?.start ?? 0;
+  /** Trang Hồ sơ có thuộc Tài liệu đang xem không. */
+  const inDoc = (casePage: number) => casePage >= pageStart && casePage < pageStart + pages.length;
   /** Đang hỏi lần lượt các chỗ Chưa chắc: câu thứ mấy; `null`: không hỏi. */
-  const [reviewIndex, setReviewIndex] = useState<number | null>(null);
+  const [askIndex, setAskIndex] = useState<number | null>(null);
   /** Vùng che vẽ tay chưa gắn Thực thể. */
   const regions = caseState.manual_regions;
   const selectedRegion = regions.find((r) => r.id === selectedId) ?? null;
@@ -225,6 +233,20 @@ function DocumentViewImpl(p: Props) {
       cancelled = true;
     };
   }, [p.ocr.state, doc, setCase]);
+
+  // Hồ sơ đổi từ tab khác (thêm/gỡ Tài liệu, Hoàn tác chung): tải lại.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    let cancelled = false;
+    void caseView(doc).then((v) => !cancelled && setCase(v, false));
+    return () => {
+      cancelled = true;
+    };
+  }, [p.refreshKey, doc, setCase]);
 
   const info = pages[page];
   // Vừa khung: `areaWidth` đã trừ lề của khung xem (kích thước phần nội dung).
@@ -279,27 +301,30 @@ function DocumentViewImpl(p: Props) {
     if (searchRequest) setSideTab("search");
   }, [searchRequest]);
 
-  /** Các chỗ Chưa chắc theo thứ tự trên trang. */
-  const uncertain = useMemo(() => uncertainItems(caseState), [caseState]);
-  const uncertainKeys = useMemo(() => new Set(uncertain.map((i) => mentionKey(i.at))), [uncertain]);
-  const reviewItem = reviewIndex === null ? null : (uncertain[reviewIndex] ?? null);
+  /** Các chỗ Chưa chắc của Tài liệu đang xem, theo thứ tự trên trang. */
+  const needsReview = useMemo(
+    () => needsReviewItems(caseState).filter((i) => inDoc(i.mention.page)),
+    [caseState, pageStart, pages.length],
+  );
+  const needsReviewKeys = useMemo(() => new Set(needsReview.map((i) => mentionKey(i.at))), [needsReview]);
+  const askItem = askIndex === null ? null : (needsReview[askIndex] ?? null);
 
   // Đang hỏi lần lượt: trang nhảy tới chỗ của câu đang hỏi và chọn nó (cả sau
   // mỗi lần trả lời, vì Hồ sơ đổi thì bỏ chọn).
   useEffect(() => {
-    if (!reviewItem) return;
-    setPage(reviewItem.mention.page);
-    setSelectedMention(reviewItem.at);
+    if (!askItem) return;
+    setPage(askItem.mention.page - pageStart);
+    setSelectedMention(askItem.at);
     // Chỉ khi sang câu khác hay Hồ sơ đổi, không phải mỗi lần vẽ.
-  }, [reviewItem && mentionKey(reviewItem.at), caseState]);
+  }, [askItem && mentionKey(askItem.at), caseState]);
 
   /** Hỏi lần lượt từ câu `index` (`null`: thôi hỏi, về danh sách). */
-  const review = useCallback((index: number | null) => {
+  const askEach = useCallback((index: number | null) => {
     if (index !== null) {
       setFocused(null);
       setSideTab("entities");
     }
-    setReviewIndex(index);
+    setAskIndex(index);
   }, []);
 
   /**
@@ -309,9 +334,9 @@ function DocumentViewImpl(p: Props) {
   function pickOnPage(at: MentionRef | null) {
     setSelectedMention(at);
     if (!at) return;
-    const k = uncertain.findIndex((i) => i.at.entity === at.entity && i.at.index === at.index);
-    if (k >= 0) return review(k);
-    setReviewIndex(null);
+    const k = needsReview.findIndex((i) => i.at.entity === at.entity && i.at.index === at.index);
+    if (k >= 0) return askEach(k);
+    setAskIndex(null);
     setSideTab("entities");
     setFocused(at.entity);
   }
@@ -334,7 +359,7 @@ function DocumentViewImpl(p: Props) {
           : moveMention(doc, at, choice.owner);
     try {
       setCase(await change);
-      if (m) setStatus(`“${m.text}” ở trang ${m.page + 1}: ${answer} (${MOD_KEY}Z để Hoàn tác)`);
+      if (m) setStatus(`“${m.text}” ở trang ${m.page - pageStart + 1}: ${answer} (${MOD_KEY}Z để Hoàn tác)`);
     } catch (e) {
       setStatus(`Lỗi: ${e}`);
     }
@@ -422,12 +447,12 @@ function DocumentViewImpl(p: Props) {
 
   async function onExport() {
     setStatus("");
-    if (uncertain.length > 0) {
+    if (needsReview.length > 0) {
       const go = await ask(
-        `Còn ${uncertain.length} chỗ chưa chắc là của ai trong Hồ sơ này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
+        `Còn ${needsReview.length} chỗ chưa chắc là của ai trong Tài liệu này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
         { title: "Còn chỗ chưa chắc", kind: "warning", okLabel: "Vẫn xuất", cancelLabel: "Duyệt trước" },
       );
-      if (!go) return review(0);
+      if (!go) return askEach(0);
     }
     const message = await p.onExport(doc);
     if (message) setStatus(message);
@@ -439,11 +464,18 @@ function DocumentViewImpl(p: Props) {
       caseState.entities.length > 0 && `${caseState.entities.length} Thực thể`,
       regions.length > 0 && `${regions.length} Vùng che`,
     ].filter(Boolean);
+    const docs = caseState.documents.length;
     // Trang trống, chỉ còn nhớ các chỗ đã xoá: hỏi về việc quên chúng.
     const [question, okLabel] =
       counts.length > 0
-        ? [`Xoá hết ${counts.join(" và ")} trong Hồ sơ này để làm lại? Có thể Hoàn tác.`, "Xoá hết"]
-        : ["Quên các chỗ đã xoá để Đề xuất che che lại đủ? Có thể Hoàn tác.", "Quên"];
+        ? [
+            `Xoá hết ${counts.join(" và ")} trong Hồ sơ này (${docs} Tài liệu) để làm lại? Có thể Hoàn tác.`,
+            "Xoá hết",
+          ]
+        : [
+            `Quên các chỗ đã xoá trong Hồ sơ này (${docs} Tài liệu) để Đề xuất che che lại đủ? Có thể Hoàn tác.`,
+            "Quên",
+          ];
     const go = await ask(question, { title: "Xoá hết chỗ che", kind: "warning", okLabel, cancelLabel: "Huỷ" });
     if (!go) return;
     try {
@@ -484,11 +516,12 @@ function DocumentViewImpl(p: Props) {
     if (used !== undefined) setRecent((r) => [used, ...r.filter((x) => x !== used)].slice(0, 20));
   }
 
-  /** Đoạn chữ bôi đen trên trang `onPage` thành Lần nhắc (engine dựng lại chữ và Vùng che). */
+  /** Đoạn chữ bôi đen trên trang `onPage` (chỉ số trong Tài liệu) thành Lần nhắc
+   * (engine dựng lại chữ và Vùng che; trang tính theo Hồ sơ). */
   function selectionMention(sel: TextSelection, onPage: number): Mention {
     return {
       text: sel.text,
-      spans: sel.spans.map((s) => ({ page: onPage, word: s.word, chars: { start: s.start, end: s.end } })),
+      spans: sel.spans.map((s) => ({ page: onPage + pageStart, word: s.word, chars: { start: s.start, end: s.end } })),
       regions: [],
     };
   }
@@ -498,7 +531,7 @@ function DocumentViewImpl(p: Props) {
     const inside = (r: { x: number; y: number; width: number; height: number }) =>
       pt.x >= r.x && pt.x <= r.x + r.width && pt.y >= r.y && pt.y <= r.y + r.height;
     const manual = onPage.find(inside);
-    const mention = caseState.regions.find((r) => r.region.page === page && r.mention && inside(r.region));
+    const mention = caseState.regions.find((r) => r.region.page === page + pageStart && r.mention && inside(r.region));
     setSelectedId(manual?.id ?? null);
     pickOnPage(manual ? null : (mention?.mention ?? null));
   }
@@ -513,11 +546,14 @@ function DocumentViewImpl(p: Props) {
     if (selectedRegion) void apply(updateManualRegion(doc, { ...selectedRegion, seal }));
   }
 
-  /** Mở màn chi tiết một Thực thể; trang đang xem không có Lần nhắc nào của nó thì sang trang đầu tiên có. */
+  /** Mở màn chi tiết một Thực thể; trang đang xem không có Lần nhắc nào của nó thì sang trang đầu tiên có trong Tài liệu này. */
   function openEntity(id: EntityId | null) {
     setFocused(id);
     const e = caseState.entities.find((x) => x.id === id);
-    if (e && !e.mentions.some((m) => m.page === page)) setPage(e.first_page);
+    if (e && !e.mentions.some((m) => m.page === page + pageStart)) {
+      const first = e.mentions.find((m) => inDoc(m.page));
+      if (first) setPage(first.page - pageStart);
+    }
   }
 
   const zoomBy = (direction: 1 | -1) =>
@@ -526,7 +562,7 @@ function DocumentViewImpl(p: Props) {
         ? (ZOOM_STEPS.find((z) => z > scale + 0.01) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1])
         : ([...ZOOM_STEPS].reverse().find((z) => z < scale - 0.01) ?? ZOOM_STEPS[0]),
     );
-  const onPage = regions.filter((r) => r.page === page);
+  const onPage = regions.filter((r) => r.page === page + pageStart);
   const ocrDone = p.ocr.state === "done";
   const ocrPending = p.ocr.state === "running" || p.ocr.state === "queued";
   /** OCR đã kết thúc (thành công hay thất bại): Đề xuất che dùng được. */
@@ -661,6 +697,7 @@ function DocumentViewImpl(p: Props) {
                 caseReady={ocrDone}
                 marking={marking}
                 entities={caseState.entities.length}
+                documents={caseState.documents.length}
                 unattached={regions.length}
                 close={close}
                 onSaved={() => p.onSaved(doc)}
@@ -718,19 +755,19 @@ function DocumentViewImpl(p: Props) {
           {info && (
             <div className="page-sheet">
               <PageCanvas
-                page={page}
+                page={page + pageStart}
                 info={info}
                 imageUrl={imageUrl}
                 scale={scale}
                 regions={onPage}
-                entityRegions={caseState.regions.filter((r) => r.region.page === page)}
-                hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page))}
-                keptRegions={caseState.kept_regions.filter((r) => r.region.page === page)}
+                entityRegions={caseState.regions.filter((r) => r.region.page === page + pageStart)}
+                hitRegions={results.flatMap((r) => r.mention.regions.filter((g) => g.page === page + pageStart))}
+                keptRegions={caseState.kept_regions.filter((r) => r.region.page === page + pageStart)}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 selectedMention={selectedMention}
                 onSelectMention={pickOnPage}
-                uncertain={uncertainKeys}
+                needsReview={needsReviewKeys}
                 focusedEntity={focused}
                 onAdd={(r) => void apply(addManualRegion(doc, r))}
                 onChange={(r) => void apply(updateManualRegion(doc, r))}
@@ -772,10 +809,10 @@ function DocumentViewImpl(p: Props) {
                 <Tags size={15} />
                 Thực thể
                 {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
-                {uncertain.length > 0 && (
-                  <span className="badge badge-uncertain" title={`${uncertain.length} chỗ chưa chắc là của ai`}>
+                {needsReview.length > 0 && (
+                  <span className="badge badge-uncertain" title={`${needsReview.length} chỗ chưa chắc là của ai`}>
                     <TriangleAlert size={11} />
-                    {uncertain.length}
+                    {needsReview.length}
                   </span>
                 )}
               </button>
@@ -803,7 +840,8 @@ function DocumentViewImpl(p: Props) {
               entities={caseState.entities}
               manualRegions={regions}
               caseReady={ocrDone}
-              page={page}
+              page={page + pageStart}
+              pageBase={pageStart}
               personRedaction={caseState.person_redaction}
               onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
               open={focused}
@@ -811,12 +849,14 @@ function DocumentViewImpl(p: Props) {
               selectedMention={selectedMention}
               selectedRegion={selectedId}
               onSelectRegion={(r) => {
-                setPage(r.page);
+                setPage(r.page - pageStart);
                 setSelectedMention(null);
                 setSelectedId(r.id);
               }}
               onGoToMention={(at, n) => {
-                setPage(n);
+                // Lần nhắc ở Tài liệu khác: pha C chuyển tab; pha B bỏ qua.
+                if (!inDoc(n)) return;
+                setPage(n - pageStart);
                 setSelectedMention(at);
               }}
               onSearchText={(text, ignoreDiacritics) => setSearchRequest({ text, nonce: Date.now(), ignoreDiacritics })}
@@ -829,9 +869,9 @@ function DocumentViewImpl(p: Props) {
               }}
               onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
               onRemoveMention={async (at) => setCase(await removeMention(doc, at))}
-              uncertain={uncertain}
-              reviewIndex={reviewIndex}
-              onReviewIndex={review}
+              needsReview={needsReview}
+              askIndex={askIndex}
+              onAskIndex={askEach}
               onChoose={(at, c) => void choose(at, c)}
               active={p.active}
             />
@@ -851,7 +891,9 @@ function DocumentViewImpl(p: Props) {
               onApply={addAndRemember}
               request={searchRequest}
               onResults={setResults}
-              onGoTo={setPage}
+              onGoTo={(n) => {
+                if (inDoc(n)) setPage(n - pageStart);
+              }}
             />
           </div>
         </aside>
@@ -884,10 +926,10 @@ function DocumentViewImpl(p: Props) {
         )}
         {ocrDone && <span>{activeEntities} Thực thể bị che</span>}
         {regions.length > 0 && <span>{regions.length} Vùng che vẽ tay chưa gắn</span>}
-        {uncertain.length > 0 && (
-          <button className="statusbar-warn" onClick={() => review(0)} title="Duyệt các chỗ chưa chắc">
+        {needsReview.length > 0 && (
+          <button className="statusbar-warn" onClick={() => askEach(0)} title="Duyệt các chỗ chưa chắc">
             <TriangleAlert size={12} />
-            {uncertain.length} chỗ chưa chắc
+            {needsReview.length} chỗ chưa chắc
           </button>
         )}
         <span className="statusbar-hints">

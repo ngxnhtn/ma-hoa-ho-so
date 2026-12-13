@@ -150,27 +150,6 @@ export interface ReviewChanged {
 /** Một tab đang mở (một Tài liệu của một Hồ sơ); không dùng lại sau khi đóng tab. */
 export type TabId = number;
 
-export interface OpenedDocument {
-  doc: TabId;
-  pages: PageInfo[];
-  /** Tài liệu đã có tab từ trước: `doc` là tab đó. */
-  already_open: boolean;
-}
-
-/**
- * Mở một PDF (giữ để App cũ còn chạy trong pha A; màn Hồ sơ ở pha B dùng
- * `openDocuments`). Tạo một Hồ sơ mới một Tài liệu.
- */
-export const openDocument = async (
-  path: string,
-  ocrEngine: OcrChoice,
-  personRedaction: PersonRedaction,
-): Promise<OpenedDocument> => {
-  const opened = await openDocuments([path], ocrEngine, personRedaction);
-  const first = opened.tabs[0];
-  return { doc: first.doc, pages: first.pages, already_open: first.already_open };
-};
-
 /** Chỉ tới một Hồ sơ đã lưu trong kho. */
 export type StoredCaseId = number;
 
@@ -189,6 +168,8 @@ export interface OpenedTab {
   doc: TabId;
   /** Tài liệu của tab trong Hồ sơ dùng chung. */
   engine_doc: number;
+  /** Tên Tài liệu hiển thị (tên file, không kèm đường dẫn). */
+  name: string;
   pages: PageInfo[];
   /** Tài liệu chưa OCR xong: đã xếp vào hàng đợi, xong báo qua `ocr-finished`. */
   needs_ocr: boolean;
@@ -216,9 +197,9 @@ export const openDocuments = (paths: string[], ocrEngine: OcrChoice, personRedac
 export const openCase = (id: StoredCaseId, ocrEngine: OcrChoice) =>
   invoke<OpenedCase>("open_case", { id, ocrEngine });
 
-/** Thêm Tài liệu vào Hồ sơ đang mở (tab `doc` thuộc Hồ sơ đó). */
-export const addCaseDocuments = (doc: TabId, paths: string[]) =>
-  invoke<OpenedCase>("add_case_documents", { doc, paths });
+/** Thêm Tài liệu vào Hồ sơ đang mở; PDF đã có thì chuyển sang tab của nó. */
+export const addCaseDocuments = (id: StoredCaseId, paths: string[], ocrEngine: OcrChoice) =>
+  invoke<OpenedCase>("add_case_documents", { case: id, paths, ocrEngine });
 
 /** Gỡ Tài liệu của tab khỏi Hồ sơ (không Hoàn tác được). Trả về màn Duyệt sau khi gỡ. */
 export const removeCaseDocument = (doc: TabId) => invoke<CaseView>("remove_case_document", { doc });
@@ -238,6 +219,16 @@ export const deleteCase = (id: StoredCaseId) => invoke<void>("delete_case", { id
 
 /** Thư mục xuất lần trước của Hồ sơ (`null`: chưa xuất lần nào). */
 export const lastExportDir = (id: StoredCaseId) => invoke<string | null>("last_export_dir", { id });
+
+/** Trạng thái xuất gộp của cả Hồ sơ (cho mỗi dòng ở màn danh sách). */
+export interface CaseExportSummary {
+  total: number;
+  exported: number;
+  modified: number;
+}
+
+/** Số Tài liệu đã xuất / đổi sau lần xuất của Hồ sơ, không cần mở tab. */
+export const caseExportStatus = (id: StoredCaseId) => invoke<CaseExportSummary>("case_export_status", { id });
 
 /** Trạng thái xuất của Tài liệu đang mở. */
 export interface ExportStatus {
@@ -387,7 +378,7 @@ export const exportRedacted = (doc: TabId, output: string, options: ExportOption
   invoke<void>("export_redacted", { doc, output, options });
 
 /** Một file sẽ ghi khi "Xuất tất cả"; `exists`: đã có file trùng tên. */
-export interface TargetFile {
+export interface OutputTarget {
   path: string;
   exists: boolean;
 }
@@ -397,7 +388,7 @@ export interface TargetFile {
  * định dạng `tableFormat` (khi Cài đặt bật xuất kèm).
  */
 export const exportTarget = (dir: string, input: string, tableFormat: TableFormat | null) =>
-  invoke<TargetFile & { table: TargetFile | null }>("export_target", { dir, input, tableFormat });
+  invoke<OutputTarget & { table: OutputTarget | null }>("export_target", { dir, input, tableFormat });
 
 /** Định dạng file của Bảng đối chiếu. */
 export type TableFormat = "Xlsx" | "Csv" | "Txt";

@@ -1647,3 +1647,97 @@ input[type="radio"] {
     animation-duration: 2.4s;
   }
 }
+
+/* ---------- Màn danh sách Hồ sơ ---------- */
+
+.welcome-card.case-list {
+  width: min(680px, 100%);
+  text-align: left;
+}
+.case-list > h1,
+.case-list > p {
+  text-align: center;
+}
+.case-rows {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.case-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.case-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+}
+.case-row-main:hover .case-row-name {
+  text-decoration: underline;
+}
+.case-row-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.case-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.case-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* Tên Hồ sơ trên thanh tab. */
+.case-name {
+  max-width: 240px;
+}
+.case-name-text {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chấm trạng thái xuất trên tab. */
+.export-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+}
+.export-none {
+  border: 1.5px solid var(--text-faint);
+}
+.export-done {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

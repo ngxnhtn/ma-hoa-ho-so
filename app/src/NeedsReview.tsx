@@ -3,12 +3,11 @@
 // (phím 1–9 để chọn, chọn xong sang câu sau).
 import { useEffect, useRef } from "react";
 import { CircleCheck, ChevronRight, TriangleAlert, X } from "lucide-react";
-import type { EntityView, MentionRef } from "./engine";
+import type { CaseView, EntityId, EntityView, MentionRef, MentionView } from "./engine";
 import { LabelChip } from "./LabelChip";
-import type { Choice, UncertainItem } from "./uncertain";
 
 /** Thanh báo khi còn chỗ Chưa chắc: lối vào chế độ hỏi lần lượt. */
-export function UncertainBanner({ count, onStart }: { count: number; onStart(): void }) {
+export function NeedsReviewBanner({ count, onStart }: { count: number; onStart(): void }) {
   return (
     <div className="uncertain-banner" role="status">
       <TriangleAlert size={18} className="uncertain-banner-icon" />
@@ -34,7 +33,7 @@ interface Option {
   danger?: boolean;
 }
 
-function options(item: UncertainItem, entities: EntityView[]): Option[] {
+function options(item: NeedsReviewItem, entities: EntityView[]): Option[] {
   const { owner, mention } = item;
   const owners = mention.possible_owners
     .map((id) => entities.find((e) => e.id === id))
@@ -59,16 +58,19 @@ function options(item: UncertainItem, entities: EntityView[]): Option[] {
  * Câu hỏi "là ai?" cho một chỗ Chưa chắc. `full`: có tiêu đề, ngữ cảnh và số phím
  * tắt (chế độ hỏi lần lượt); không thì chỉ các nút (ở màn chi tiết, ngữ cảnh đã có).
  */
-export function UncertainQuestion({
+export function NeedsReviewQuestion({
   item,
   entities,
   full,
   onChoose,
+  pageBase = 0,
 }: {
-  item: UncertainItem;
+  item: NeedsReviewItem;
   entities: EntityView[];
   full: boolean;
   onChoose(at: MentionRef, choice: Choice): void;
+  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
+  pageBase?: number;
 }) {
   const m = item.mention;
   return (
@@ -76,7 +78,7 @@ export function UncertainQuestion({
       {full ? (
         <>
           <p className="question-title">
-            “{m.text}” ở trang {m.page + 1} là ai?
+            “{m.text}” ở trang {m.page + 1 - pageBase} là ai?
           </p>
           <p className="question-context">
             {m.before && "…"}
@@ -115,7 +117,7 @@ export function UncertainQuestion({
  * Chế độ hỏi lần lượt: một câu mỗi lúc, theo thứ tự trên trang. `index` vượt quá
  * danh sách: hết câu (còn chỗ đã bỏ qua thì mời duyệt lại).
  */
-export function UncertainReview({
+export function NeedsReviewWizard({
   items,
   index,
   entities,
@@ -124,8 +126,9 @@ export function UncertainReview({
   onSkip,
   onRestart,
   onExit,
+  pageBase = 0,
 }: {
-  items: UncertainItem[];
+  items: NeedsReviewItem[];
   index: number;
   entities: EntityView[];
   /** Tab đang xem: chỉ tab này nhận phím tắt. */
@@ -134,6 +137,8 @@ export function UncertainReview({
   onSkip(): void;
   onRestart(): void;
   onExit(): void;
+  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
+  pageBase?: number;
 }) {
   const item = items[index] ?? null;
   /** Số chỗ lúc bắt đầu hỏi (hoặc nhiều nhất từ đó): thanh tiến độ tính trên số này. */
@@ -187,7 +192,7 @@ export function UncertainReview({
             <div className="review-progress" aria-hidden>
               <span style={{ width: `${((total.current - items.length) / total.current) * 100}%` }} />
             </div>
-            <UncertainQuestion item={item} entities={entities} full onChoose={onChoose} />
+            <NeedsReviewQuestion item={item} entities={entities} full onChoose={onChoose} pageBase={pageBase} />
             <p className="hint review-keys">
               Bấm số <span className="kbd">1</span>–<span className="kbd">{options(item, entities).length}</span> để chọn
               nhanh. Mỗi lựa chọn Hoàn tác được.
@@ -222,4 +227,47 @@ export function UncertainReview({
       </div>
     </div>
   );
+}
+
+// ---- Dữ liệu chỗ Chưa chắc (dùng chung cho danh sách, wizard, đếm) ----
+// Chỗ Chưa chắc: Lần nhắc có thể là của nhiều Thực thể, phần mềm tạm gán cho
+// Thực thể được nhắc gần nhất phía trước. Người dùng chọn nó là của ai.
+
+/** Một chỗ Chưa chắc: Lần nhắc và Thực thể đang tạm giữ nó. */
+export interface NeedsReviewItem {
+  at: MentionRef;
+  owner: EntityView;
+  mention: MentionView;
+}
+
+/** Câu trả lời cho "là ai?": một Thực thể có sẵn, một Thực thể mới, hay không che chỗ này. */
+export type Choice = { owner: EntityId } | "new" | "remove";
+
+/** Khoá so một Lần nhắc (cho Set, Map). */
+export const mentionKey = (at: MentionRef) => `${at.entity}:${at.index}`;
+
+/** Đếm Lần nhắc Chưa chắc của các Thực thể. */
+export function needsReviewCount(entities: EntityView[]): number {
+  return entities.reduce((n, e) => n + e.needs_review, 0);
+}
+
+/** Các chỗ Chưa chắc theo thứ tự trên trang (trang, rồi từ trên xuống, trái sang phải). */
+export function needsReviewItems(view: CaseView): NeedsReviewItem[] {
+  const where = new Map<string, { page: number; y: number; x: number }>();
+  for (const r of [...view.regions, ...view.kept_regions]) {
+    if (!r.mention) continue;
+    const key = mentionKey(r.mention);
+    if (!where.has(key)) where.set(key, { page: r.region.page, y: r.region.y, x: r.region.x });
+  }
+  const items = view.entities.flatMap((owner) =>
+    owner.mentions.flatMap((mention, index) =>
+      mention.needs_review ? [{ at: { entity: owner.id, index }, owner, mention }] : [],
+    ),
+  );
+  const place = (i: NeedsReviewItem) => where.get(mentionKey(i.at)) ?? { page: i.mention.page, y: 0, x: 0 };
+  return items.sort((a, b) => {
+    const [p, q] = [place(a), place(b)];
+    // Cùng dòng (lệch dưới nửa cỡ chữ) thì xếp trái sang phải.
+    return p.page - q.page || (Math.abs(p.y - q.y) > 4 ? p.y - q.y : p.x - q.x);
+  });
 }

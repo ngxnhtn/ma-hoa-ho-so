@@ -2,12 +2,12 @@
 // chip lọc (Trang này, Giữ lại), cách xếp và Cách che Người. Dưới: danh sách
 // Thực thể (nhóm theo Nhãn che thu gọn được, hoặc phẳng), rồi nhóm Vùng che
 // không gắn Thực thể. Bấm một Thực thể thì màn chi tiết (EntityDetail) thay chỗ
-// danh sách; đang hỏi lần lượt các chỗ Chưa chắc (UncertainReview) thì màn đó.
+// danh sách; đang hỏi lần lượt các chỗ Chưa chắc (NeedsReviewWizard) thì màn đó.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
 import { LabelChip } from "./LabelChip";
-import { UncertainBanner, UncertainReview } from "./UncertainReview";
-import type { Choice, UncertainItem } from "./uncertain";
+import { NeedsReviewBanner, NeedsReviewWizard } from "./NeedsReview";
+import type { Choice, NeedsReviewItem } from "./NeedsReview";
 import {
   SEAL_LABEL,
   type EntityEdit,
@@ -31,8 +31,10 @@ interface Props {
   manualRegions: ManualRegion[];
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
-  /** Trang đang xem, cho chip Trang này. */
+  /** Trang đang xem, cho chip Trang này (tính theo Hồ sơ). */
   page: number;
+  /** Trang đầu của Tài liệu đang xem, tính theo Hồ sơ: hiển thị số trang theo Tài liệu. */
+  pageBase?: number;
   /** `null` khi chưa có Hồ sơ. */
   personRedaction: PersonRedaction | null;
   onPersonRedaction(style: PersonRedaction): void;
@@ -56,10 +58,10 @@ interface Props {
   onSplit(id: EntityId, indices: number[]): Promise<void>;
   onRemoveMention(at: MentionRef): Promise<void>;
   /** Các chỗ Chưa chắc, theo thứ tự trên trang. */
-  uncertain: UncertainItem[];
-  /** Đang hỏi lần lượt: câu thứ mấy trong `uncertain`; `null`: không hỏi. */
-  reviewIndex: number | null;
-  onReviewIndex(index: number | null): void;
+  needsReview: NeedsReviewItem[];
+  /** Đang hỏi lần lượt: câu thứ mấy trong `needsReview`; `null`: không hỏi. */
+  askIndex: number | null;
+  onAskIndex(index: number | null): void;
   /** Trả lời "là ai?" cho một chỗ Chưa chắc. */
   onChoose(at: MentionRef, choice: Choice): void;
   /** Tab đang xem: chỉ tab này nhận phím tắt. */
@@ -143,17 +145,18 @@ export function EntityPanel(p: Props) {
     p.onOpen(id);
   }
 
-  if (p.reviewIndex !== null) {
+  if (p.askIndex !== null) {
     return (
-      <UncertainReview
-        items={p.uncertain}
-        index={p.reviewIndex}
+      <NeedsReviewWizard
+        items={p.needsReview}
+        index={p.askIndex}
         entities={p.entities}
         active={p.active}
         onChoose={p.onChoose}
-        onSkip={() => p.onReviewIndex((p.reviewIndex ?? 0) + 1)}
-        onRestart={() => p.onReviewIndex(0)}
-        onExit={() => p.onReviewIndex(null)}
+        onSkip={() => p.onAskIndex((p.askIndex ?? 0) + 1)}
+        onRestart={() => p.onAskIndex(0)}
+        onExit={() => p.onAskIndex(null)}
+        pageBase={p.pageBase}
       />
     );
   }
@@ -183,6 +186,7 @@ export function EntityPanel(p: Props) {
         onSplit={p.onSplit}
         onChoose={p.onChoose}
         onRemoveMention={p.onRemoveMention}
+        pageBase={p.pageBase}
       />
     );
   }
@@ -213,7 +217,7 @@ export function EntityPanel(p: Props) {
 
   return (
     <>
-      {p.uncertain.length > 0 && <UncertainBanner count={p.uncertain.length} onStart={() => p.onReviewIndex(0)} />}
+      {p.needsReview.length > 0 && <NeedsReviewBanner count={p.needsReview.length} onStart={() => p.onAskIndex(0)} />}
       <div className="list-tools">
         <div className="filter-field">
           <Search size={14} className="filter-icon" />
@@ -262,7 +266,7 @@ export function EntityPanel(p: Props) {
             </select>
           </label>
           {p.personRedaction && (
-            <label className="inline-select" title="Cách che Người của Tài liệu này">
+            <label className="inline-select" title="Cách che Người của Hồ sơ này">
               <span>Che Người</span>
               <select
                 className="field field-sm"
@@ -413,15 +417,15 @@ function EntityRow({
     `${e.mention_count} Lần nhắc`,
     pageRanges(pages),
   ].filter(Boolean);
-  const uncertain = e.needs_review > 0;
+  const needsReview = e.needs_review > 0;
   return (
     <li>
-      <div className={`entity-row${e.kept ? " kept" : ""}${uncertain ? " uncertain" : ""}`}>
+      <div className={`entity-row${e.kept ? " kept" : ""}${needsReview ? " uncertain" : ""}`}>
         <button className="entity-main" data-row data-entity={e.id} onClick={onOpen} title="Xem chi tiết và các Lần nhắc">
           {typeName && <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />}
           <span className="entity-text">
             <span className="entity-value">{e.value}</span>
-            {uncertain && (
+            {needsReview && (
               <span className="entity-uncertain">
                 <TriangleAlert size={11} />
                 {e.needs_review} chỗ chưa chắc
