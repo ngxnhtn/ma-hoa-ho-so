@@ -4,7 +4,7 @@
 
 **Blocked by:** 25
 
-**Status:** in-progress
+**Status:** done
 
 Đầu danh sách:
 - [x] Ô lọc theo Giá trị gốc, Tên nhãn và chữ của Lần nhắc, không phân biệt dấu ("hung" ra "Hùng"). Đang gõ chữ thì mọi nhóm mở ra, để không có kết quả nào bị nhóm thu gọn che mất
@@ -25,7 +25,7 @@ Cột:
 
 Kiểm tra:
 - [x] Test ở engine: thứ tự xuất hiện của Thực thể trên cả Tài liệu (khác Nhãn che vẫn so được)
-- [ ] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
+- [x] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
 
 ## Comments
 

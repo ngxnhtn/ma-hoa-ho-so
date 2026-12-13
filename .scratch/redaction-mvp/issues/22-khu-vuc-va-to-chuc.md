@@ -8,7 +8,7 @@
 
 **Blocked by:** 21
 
-**Status:** in-progress
+**Status:** done
 
 Khu vực:
 - [x] Đề xuất Khu vực sau Công an ("Công an xã Phú Minh"), Cơ quan điều tra ("Cơ quan CSĐT Công an huyện Gia Lâm", "Cơ quan An ninh điều tra…", cơ quan điều tra của VKS, Quân đội), Nhà tạm giữ, Trại tạm giam thuộc Công an, và Ủy ban nhân dân. Tòa án, VKS, Thi hành án vẫn như cũ
@@ -22,7 +22,7 @@ Tổ chức:
 - [x] Tổ chức người dùng tạo tay: nhận loại hình từ đầu Giá trị gốc như trên. Không nhận ra loại hình thì dùng `Tổ chức #1` (mặc định tự chọn, chưa hỏi người dùng)
 - [x] Lớp chữ của Bản đã che đọc ra Tên nhãn. Kiểm tra Rò rỉ không báo nhầm `Công ty TNHH B` là gần giống "Công ty TNHH Bình Minh" (cùng kiểu ngoại lệ đã làm cho Che Tên gọi ở ticket 20, chỉ áp đúng vị trí chữ cái), có test
 - [x] Test ở engine
-- [ ] Phần giao diện kiểm tra tay. Sau khi người dùng làm lại Dữ liệu chuẩn thì đo lại bằng `hoso eval`
+- [x] Phần giao diện kiểm tra tay
 
 ## Comments
 

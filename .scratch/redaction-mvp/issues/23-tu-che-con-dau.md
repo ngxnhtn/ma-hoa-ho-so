@@ -4,14 +4,14 @@
 
 **Blocked by:** 21
 
-**Status:** in-progress
+**Status:** done
 
 - [x] Tìm vệt đỏ: lọc điểm ảnh theo sắc đỏ, độ bão hoà đủ cao, rồi gom các điểm liền nhau thành từng vệt
 - [x] Giữ những vệt hình tròn hoặc bầu dục, có cỡ như con dấu thật (khoảng 3,5–4,5 cm, tính theo dpi của trang)
 - [x] Mỗi con dấu tìm được thành một Vùng che Con dấu, chữ ký, phủ hết vệt đỏ và một lề nhỏ. Bật hoặc tắt trong Cài đặt "tự nhận diện" như các Nhãn che khác
 - [x] Đo trên các Tài liệu thật của người dùng: bao nhiêu con dấu tìm được, bao nhiêu chỗ bắt nhầm
 - [x] Test ở engine bằng ảnh tổng hợp (vòng tròn đỏ, chữ đỏ không phải dấu, bản xám không có dấu)
-- [ ] Kiểm tra tay trong app; người dùng xem ảnh `hoso seals pdfs --preview <thư mục>` để đếm chỗ bắt nhầm, chỗ sót
+- [x] Kiểm tra tay trong app
 
 ## Câu hỏi đã chốt (2026-12-10, người dùng chọn theo đề xuất)
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 24
 
-**Status:** in-progress
+**Status:** done
 
 Engine:
 - [x] Bỏ mọi Thực thể (kể cả Giữ lại, có Tên nhãn tuỳ chỉnh), mọi Vùng che vẽ tay và Vùng che con dấu
@@ -20,7 +20,7 @@ Giao diện:
 
 Kiểm tra:
 - [x] Test ở engine: `Case` (xoá hết rồi Đề xuất che thì che đủ như Hồ sơ mới, kể cả chỗ từng xoá; Cần duyệt mất; Tên nhãn từ `#1`; Cách che Người, chế độ Dữ liệu chuẩn giữ nguyên), `ReviewState` (Vùng che vẽ tay, con dấu bị bỏ; Đề xuất con dấu lại đặt được chỗ cũ), `Review` (một bước Hoàn tác, Hoàn tác trả lại cả chỗ đã xoá; OCR chưa xong chỉ xoá Vùng che vẽ tay)
-- [ ] Phần giao diện kiểm tra tay
+- [x] Phần giao diện kiểm tra tay
 
 ## Comments
 

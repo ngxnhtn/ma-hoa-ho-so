@@ -4,7 +4,7 @@
 
 **Blocked by:** 26
 
-**Status:** in-progress
+**Status:** done
 
 Màn chi tiết:
 - [x] Bấm một Thực thể thì màn chi tiết thay chỗ danh sách. Có nút quay lại, vị trí "3/9" và ‹ › để sang Thực thể trước hoặc sau, theo đúng cách đang lọc, xếp. Esc để quay lại. Quay lại thì danh sách ở đúng chỗ đang cuộn
@@ -17,7 +17,7 @@ Nối trang với cột:
 
 Kiểm tra:
 - [x] Test ở engine: ngữ cảnh của Lần nhắc (từ trước, sau trong cùng trang; dấu câu dính vào từ; Lần nhắc ở đầu, cuối trang; Lần nhắc vẽ tay)
-- [ ] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
+- [x] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
 
 ## Comments
 

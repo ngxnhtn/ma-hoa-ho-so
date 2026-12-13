@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** in-progress
+**Status:** done
 
 - [x] Giao diện dùng **Nhãn che**, **Tên nhãn**, **Nhãn che tự đặt** (thay Tên loại của Khác) và **Tên nhãn tuỳ chỉnh**, trong menu bôi đen chữ, danh sách Thực thể, thẻ Tìm, Cài đặt và Bảng đối chiếu. Không còn chữ "Loại" ở đâu
 - [x] Mọi danh sách Nhãn che theo một thứ tự: Tên người → Địa chỉ → Số văn bản → Giấy tờ → Khu vực → Tổ chức → Con dấu, chữ ký → Khác. Bảng đối chiếu cũng xếp nhóm theo thứ tự này
@@ -18,7 +18,7 @@
 - [x] Dữ liệu chuẩn (`.truth.json`) có Nhãn che cũ thì mở ra báo lỗi rõ ràng, ví dụ "Dữ liệu chuẩn theo Nhãn che cũ, cần làm lại", không tự chuyển (người dùng sẽ làm lại hết). Tính cả Khác "Số khung", "Số máy", "IMEI" (hướng dẫn cũ bảo đánh dấu vào Khác)
 - [x] Viết lại `docs/huong-dan-du-lieu-chuan.md` theo 8 Nhãn che và chữ trên giao diện mới. Sửa dòng thuật ngữ trong `spec.md`
 - [x] Test ở engine
-- [ ] Phần giao diện kiểm tra tay trong app (đã xem trên bản xem trước với dữ liệu giả)
+- [x] Phần giao diện kiểm tra tay
 
 ## Comments
 

@@ -6,7 +6,7 @@ Trước đây chưa nhận Đề xuất thì Thực thể tạo tay không đư
 
 **Blocked by:** 23
 
-**Status:** in-progress
+**Status:** done
 
 Mở Tài liệu:
 - [x] Bỏ "Tự đề xuất khi mở" trong Cài đặt và công tắc ở màn hình chào. Mở Tài liệu chỉ OCR: không Đề xuất, không tìm con dấu. Giá trị cũ đã lưu (`tu-de-xuat-khi-mo`) bỏ qua
@@ -38,7 +38,7 @@ Che đồng loạt (thay tên Lan truyền):
 Tài liệu và kiểm tra:
 - [x] Viết lại `docs/huong-dan-du-lieu-chuan.md`: bật "Đánh dấu Dữ liệu chuẩn" trong menu ⋯ trước khi tạo Thực thể, thay cho bước tắt "Tự đề xuất khi mở"
 - [x] Test ở engine cho Che đồng loạt luôn chạy và không chạy khi đánh dấu Dữ liệu chuẩn
-- [ ] Phần giao diện kiểm tra tay
+- [x] Phần giao diện kiểm tra tay
 
 ## Comments
 
