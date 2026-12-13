@@ -38,30 +38,31 @@ impl Session {
 #[derive(Default)]
 struct SessionState {
     next_id: u64,
-    tabs: HashMap<DocId, Arc<Tab>>,
-    queue: OcrQueue<DocId>,
+    tabs: HashMap<TabId, Arc<Tab>>,
+    queue: OcrQueue<TabId>,
 }
 
 impl SessionState {
-    fn tab(&self, doc: DocId) -> CmdResult<Arc<Tab>> {
+    fn tab(&self, doc: TabId) -> CmdResult<Arc<Tab>> {
         self.tabs.get(&doc).cloned().ok_or_else(|| NO_DOCUMENT.to_string())
     }
 }
 
-/// Chỉ tới một Tài liệu đang mở (một tab). Không dùng lại sau khi đóng tab.
+/// Chỉ tới một tab đang mở (một Tài liệu của một Hồ sơ). Không dùng lại sau khi đóng tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-struct DocId(u64);
+struct TabId(u64);
 
-/// Một tab: Tài liệu đang mở và việc Duyệt nó.
+/// Một tab: Tài liệu đang mở và việc Duyệt nó. Các tab của cùng một Hồ sơ dùng
+/// chung một `Review` (Thực thể, Lần nhắc, Vùng che của cả Hồ sơ).
 struct Tab {
     /// Đường dẫn thật (đã giải symlink), để nhận ra Tài liệu đã có tab.
     path: PathBuf,
     document: Document,
-    /// Hồ sơ riêng của tab (một Tài liệu, giữ chỗ từ lúc mở, có chữ khi OCR
-    /// xong), Vùng che vẽ tay và lịch sử Hoàn tác của tab.
-    review: Mutex<Review>,
-    /// Tài liệu của tab trong Hồ sơ đó.
+    /// Hồ sơ dùng chung của tab (nhiều Tài liệu, giữ chỗ từ lúc mở, có chữ khi
+    /// OCR xong), Vùng che vẽ tay và lịch sử Hoàn tác chung của Hồ sơ.
+    review: Arc<Mutex<Review>>,
+    /// Tài liệu của tab trong Hồ sơ dùng chung đó.
     case_doc: engine::DocumentId,
     /// Hồ sơ và Tài liệu tương ứng trong kho (ticket 31): tự lưu sau mỗi thay đổi.
     case_id: StoredCaseId,
@@ -83,22 +84,45 @@ const NO_DOCUMENT: &str = "Tài liệu đã đóng";
 
 #[derive(Clone, Serialize)]
 struct OcrProgress {
-    doc: DocId,
+    doc: TabId,
     done: usize,
     total: usize,
 }
 
 #[derive(Clone, Serialize)]
 struct OcrFinished {
-    doc: DocId,
+    doc: TabId,
     /// `None` khi thành công.
     error: Option<String>,
 }
 
-/// Trả lời `open_document`.
+/// Trả lời `open_documents` / `open_case`: các tab vừa mở của một Hồ sơ.
+#[derive(Serialize)]
+struct OpenedCase {
+    case: StoredCaseId,
+    name: String,
+    tabs: Vec<OpenedTab>,
+    /// Hồ sơ đã có tab từ trước: không mở thêm.
+    already_open: bool,
+}
+
+/// Một tab vừa mở (hay đã có) của Hồ sơ.
+#[derive(Serialize)]
+struct OpenedTab {
+    doc: TabId,
+    /// Tài liệu của tab trong Hồ sơ dùng chung: để biết tab đang xem Tài liệu nào.
+    engine_doc: engine::DocumentId,
+    pages: Vec<PageInfo>,
+    /// Tài liệu chưa OCR xong: đã xếp vào hàng đợi, xong báo qua `ocr-finished`.
+    needs_ocr: bool,
+    already_open: bool,
+}
+
+/// Trả lời `open_document` (mở một PDF): giữ để giao diện cũ còn chạy được tới
+/// khi màn Hồ sơ (ticket 32) thay bằng `open_documents`.
 #[derive(Serialize)]
 struct OpenReply {
-    doc: DocId,
+    doc: TabId,
     pages: Vec<PageInfo>,
     /// Tài liệu đã có tab từ trước: `doc` là tab đó, không mở thêm.
     already_open: bool,
@@ -107,7 +131,7 @@ struct OpenReply {
 /// Lưu trạng thái Duyệt của tab vào kho (tự lưu sau mỗi thay đổi, kể cả Hoàn
 /// tác, Làm lại). Lỗi kho làm lệnh gọi thất bại ngay: im lặng mà tưởng đã lưu
 /// thì mất công Duyệt.
-fn persist(session: &Session, doc: DocId) -> engine::Result<()> {
+fn persist(session: &Session, doc: TabId) -> engine::Result<()> {
     let tab = tab(session, doc).map_err(engine::Error::Store)?;
     let review = tab.review.lock().unwrap();
     session.1.set_review(tab.case_id, review.state())
@@ -156,14 +180,14 @@ async fn open_document(
             .add_document(case_id, NewDocument { name, pdf: bytes, pages: pages.len() })
             .map_err(to_message)?;
         s.next_id += 1;
-        let doc = DocId(s.next_id);
+        let doc = TabId(s.next_id);
         let mut case = Case::empty();
         case.set_person_redaction(person_redaction);
         let case_doc = case.add_document_awaiting_ocr(document_name(&path), &pages).map_err(to_message)?;
         let tab = Tab {
             path,
             document,
-            review: Mutex::new(Review::new(case)),
+            review: Arc::new(Mutex::new(Review::new(case))),
             case_doc,
             case_id,
             store_doc,
@@ -187,7 +211,7 @@ async fn pick_pdfs(window: tauri::WebviewWindow, app: AppHandle) -> CmdResult<Op
 /// Đóng tab: bỏ Tài liệu khỏi RAM, huỷ lượt OCR của nó (đang chạy hoặc đang
 /// chờ). Hồ sơ đã tự lưu trong kho sau mỗi thay đổi nên đóng là mở lại được.
 #[tauri::command]
-fn close_document(doc: DocId, app: AppHandle) {
+fn close_document(doc: TabId, app: AppHandle) {
     let session = app.state::<Session>();
     let mut s = session.0.lock().unwrap();
     if let Some(tab) = s.tabs.remove(&doc) {
@@ -198,7 +222,7 @@ fn close_document(doc: DocId, app: AppHandle) {
 }
 
 /// Hàng đợi vừa đổi: báo giao diện, nhả khoá, rồi chạy Tài liệu kế tiếp (nếu có).
-fn queue_changed(app: &AppHandle, s: MutexGuard<SessionState>, next: Option<DocId>) {
+fn queue_changed(app: &AppHandle, s: MutexGuard<SessionState>, next: Option<TabId>) {
     let _ = app.emit("ocr-queue", s.queue.view());
     drop(s);
     if let Some(next) = next {
@@ -208,7 +232,7 @@ fn queue_changed(app: &AppHandle, s: MutexGuard<SessionState>, next: Option<DocI
 
 /// OCR Tài liệu `doc` ở một luồng riêng; xong (hoặc lỗi, hoặc bị huỷ) thì Tài
 /// liệu kế tiếp trong hàng đợi chạy.
-fn start_ocr(app: AppHandle, doc: DocId) {
+fn start_ocr(app: AppHandle, doc: TabId) {
     std::thread::spawn(move || {
         let session = app.state::<Session>();
         let tab = session.0.lock().unwrap().tab(doc).ok();
@@ -248,7 +272,7 @@ fn persist_ocr(session: &Session, tab: &Tab) -> engine::Result<()> {
 
 /// Ảnh JPEG của một trang, dùng để hiển thị.
 #[tauri::command]
-async fn render_page(doc: DocId, index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
+async fn render_page(doc: TabId, index: usize, dpi: f32, app: AppHandle) -> CmdResult<Response> {
     in_background(app, move |app| {
         let tab = tab(&app.state::<Session>(), doc)?;
         let jpeg = app.state::<Engine>().render_page_jpeg(&tab.document, index, dpi).map_err(to_message)?;
@@ -258,7 +282,7 @@ async fn render_page(doc: DocId, index: usize, dpi: f32, app: AppHandle) -> CmdR
 }
 
 /// Tab của Tài liệu `doc` (khoá chung chỉ giữ trong lúc tra).
-fn tab(session: &Session, doc: DocId) -> CmdResult<Arc<Tab>> {
+fn tab(session: &Session, doc: TabId) -> CmdResult<Arc<Tab>> {
     session.0.lock().unwrap().tab(doc)
 }
 
@@ -367,13 +391,18 @@ struct MentionView {
 /// Những gì màn Duyệt cần: danh sách Thực thể, các Vùng che có Tên nhãn để vẽ, vị
 /// trí các Lần nhắc của Thực thể Giữ lại (không che, chỉ đánh dấu khi Duyệt),
 /// các Vùng che vẽ tay chưa gắn Thực thể, và có Hoàn tác, Làm lại được không.
-/// Khi OCR chưa xong hoặc thất bại thì chỉ có Vùng che vẽ tay.
+/// Khi OCR chưa xong hoặc thất bại thì chỉ có Vùng che vẽ tay. Thực thể, Vùng
+/// che và trang tính trên cả Hồ sơ (nhiều Tài liệu); giao diện lọc theo Tài
+/// liệu đang xem (`documents`).
 #[derive(Serialize)]
 struct CaseView {
     entities: Vec<EntityView>,
     regions: Vec<LabeledRegion>,
     kept_regions: Vec<LabeledRegion>,
     manual_regions: Vec<ManualRegion>,
+    /// Các Tài liệu của Hồ sơ, theo thứ tự thêm vào (`start` là trang đầu, `end`
+    /// là sau trang cuối, tính theo toàn Hồ sơ dùng chung).
+    documents: Vec<CaseDocumentView>,
     /// `None` khi OCR chưa xong (chưa có Hồ sơ).
     person_redaction: Option<PersonRedaction>,
     /// Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt.
@@ -384,16 +413,45 @@ struct CaseView {
     can_redo: bool,
 }
 
+/// Một Tài liệu của Hồ sơ trong màn Duyệt.
+#[derive(Serialize)]
+struct CaseDocumentView {
+    id: engine::DocumentId,
+    name: String,
+    start: usize,
+    end: usize,
+    has_text: bool,
+}
+
+/// Kết quả Hoàn tác / Làm lại: màn Duyệt mới và các tab có Bản đã che đổi theo
+/// (kể cả tab hiện tại), để giao diện chuyển tới.
+#[derive(Serialize)]
+struct ReviewChanged {
+    view: CaseView,
+    changed_tabs: Vec<TabId>,
+}
+
 fn view(review: &Review) -> CaseView {
     let state = review.state();
     let case = state.case();
-    // Hồ sơ của tab chỉ có Tài liệu của tab.
+    // OCR xong mọi Tài liệu mới có Tên nhãn đầy đủ.
     let ocr_done = case.documents().iter().all(|d| d.has_text);
     CaseView {
         entities: entity_views(case),
         regions: case.redaction_plan(&[]).regions,
         kept_regions: case.kept_regions(),
         manual_regions: state.manual_regions().to_vec(),
+        documents: case
+            .documents()
+            .into_iter()
+            .map(|d| CaseDocumentView {
+                id: d.id,
+                name: d.name,
+                start: d.pages.start,
+                end: d.pages.end,
+                has_text: d.has_text,
+            })
+            .collect(),
         person_redaction: ocr_done.then(|| case.person_redaction()),
         marking_ground_truth: case.marking_ground_truth(),
         can_clear: state.can_clear(),
@@ -444,7 +502,7 @@ fn entity_views(case: &Case) -> Vec<EntityView> {
 
 /// Một thao tác Duyệt trên Tài liệu `doc` (một bước Hoàn tác) rồi trả về màn
 /// Duyệt mới. Xong thì lưu vào kho.
-fn change(session: &Session, doc: DocId, f: impl FnOnce(&mut ReviewState) -> engine::Result<()>) -> CmdResult<CaseView> {
+fn change(session: &Session, doc: TabId, f: impl FnOnce(&mut ReviewState) -> engine::Result<()>) -> CmdResult<CaseView> {
     let view = with_review(session, doc, |r| {
         r.change(f).map_err(to_message)?;
         Ok(view(r))
@@ -454,7 +512,7 @@ fn change(session: &Session, doc: DocId, f: impl FnOnce(&mut ReviewState) -> eng
 }
 
 /// Như [`change`], cho thao tác chỉ đổi Hồ sơ (cần OCR xong).
-fn change_case(session: &Session, doc: DocId, f: impl FnOnce(&mut Case) -> engine::Result<()>) -> CmdResult<CaseView> {
+fn change_case(session: &Session, doc: TabId, f: impl FnOnce(&mut Case) -> engine::Result<()>) -> CmdResult<CaseView> {
     let case_doc = tab(session, doc)?.case_doc;
     change(session, doc, |s| f(case_with_text(s, case_doc)?))
 }
@@ -464,14 +522,14 @@ fn case_with_text(s: &mut ReviewState, case_doc: engine::DocumentId) -> engine::
     if s.case().has_text(case_doc) { Ok(s.case_mut()) } else { Err(engine::Error::NoOcrText) }
 }
 
-fn with_review<T>(session: &Session, doc: DocId, f: impl FnOnce(&mut Review) -> CmdResult<T>) -> CmdResult<T> {
+fn with_review<T>(session: &Session, doc: TabId, f: impl FnOnce(&mut Review) -> CmdResult<T>) -> CmdResult<T> {
     let tab = tab(session, doc)?;
     let mut review = tab.review.lock().unwrap();
     f(&mut review)
 }
 
 /// Đọc Hồ sơ của Tài liệu `doc` (cần OCR xong).
-fn with_case<T>(session: &Session, doc: DocId, f: impl FnOnce(&Case) -> T) -> CmdResult<T> {
+fn with_case<T>(session: &Session, doc: TabId, f: impl FnOnce(&Case) -> T) -> CmdResult<T> {
     let case_doc = tab(session, doc)?.case_doc;
     with_review(session, doc, |r| {
         let case = r.state().case();
@@ -480,35 +538,53 @@ fn with_case<T>(session: &Session, doc: DocId, f: impl FnOnce(&Case) -> T) -> Cm
 }
 
 #[tauri::command]
-fn case_view(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
+fn case_view(doc: TabId, session: State<Session>) -> CmdResult<CaseView> {
     with_review(&session, doc, |r| Ok(view(r)))
 }
 
-/// Hoàn tác thao tác Duyệt gần nhất của Tài liệu `doc`. Xong thì lưu vào kho.
+/// Hoàn tác thao tác Duyệt gần nhất của Tài liệu `doc`. Xong thì lưu vào kho;
+/// trả về các tab có Bản đã che đổi theo, để giao diện chuyển tới.
 #[tauri::command]
-fn undo(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
-    let view = with_review(&session, doc, |r| {
-        r.undo();
-        Ok(view(r))
+fn undo(doc: TabId, session: State<Session>) -> CmdResult<ReviewChanged> {
+    let tab = tab(&session, doc)?;
+    let (view, changed) = with_review(&session, doc, |r| {
+        let changed = r.undo().unwrap_or_default();
+        Ok((view(r), changed))
     })?;
     persist(&session, doc).map_err(to_message)?;
-    Ok(view)
+    Ok(ReviewChanged { view, changed_tabs: changed_tabs(&session, tab.case_id, &changed) })
 }
 
-/// Làm lại thao tác Duyệt vừa hoàn tác. Xong thì lưu vào kho.
+/// Làm lại thao tác Duyệt vừa hoàn tác. Xong thì lưu vào kho; trả về các tab
+/// có Bản đã che đổi theo.
 #[tauri::command]
-fn redo(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
-    let view = with_review(&session, doc, |r| {
-        r.redo();
-        Ok(view(r))
+fn redo(doc: TabId, session: State<Session>) -> CmdResult<ReviewChanged> {
+    let tab = tab(&session, doc)?;
+    let (view, changed) = with_review(&session, doc, |r| {
+        let changed = r.redo().unwrap_or_default();
+        Ok((view(r), changed))
     })?;
     persist(&session, doc).map_err(to_message)?;
-    Ok(view)
+    Ok(ReviewChanged { view, changed_tabs: changed_tabs(&session, tab.case_id, &changed) })
+}
+
+/// Các tab của Hồ sơ `case_id` mà Bản đã che đổi theo (`changed` là các Tài
+/// liệu trong Hồ sơ): kể cả tab hiện tại.
+fn changed_tabs(session: &Session, case_id: StoredCaseId, changed: &[engine::DocumentId]) -> Vec<TabId> {
+    session
+        .0
+        .lock()
+        .unwrap()
+        .tabs
+        .iter()
+        .filter(|(_, t)| t.case_id == case_id && changed.contains(&t.case_doc))
+        .map(|(&doc, _)| doc)
+        .collect()
 }
 
 /// Vẽ một Vùng che tay (chưa gắn Thực thể; vẽ được cả khi OCR chưa xong).
 #[tauri::command]
-fn add_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
+fn add_manual_region(doc: TabId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
         s.add_manual_region(region);
         Ok(())
@@ -517,7 +593,7 @@ fn add_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) 
 
 /// Kéo hoặc đổi cỡ Vùng che vẽ tay (gửi một lần khi thả chuột: một bước Hoàn tác).
 #[tauri::command]
-fn update_manual_region(doc: DocId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
+fn update_manual_region(doc: TabId, region: ManualRegion, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
         s.update_manual_region(region);
         Ok(())
@@ -525,7 +601,7 @@ fn update_manual_region(doc: DocId, region: ManualRegion, session: State<Session
 }
 
 #[tauri::command]
-fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdResult<CaseView> {
+fn remove_manual_region(doc: TabId, id: String, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
         s.remove_manual_region(&id);
         Ok(())
@@ -534,7 +610,7 @@ fn remove_manual_region(doc: DocId, id: String, session: State<Session>) -> CmdR
 
 /// Xoá hết chỗ che của Tài liệu: về như lúc vừa OCR xong (một bước Hoàn tác).
 #[tauri::command]
-fn clear(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
+fn clear(doc: TabId, session: State<Session>) -> CmdResult<CaseView> {
     change(&session, doc, |s| {
         s.clear();
         Ok(())
@@ -549,7 +625,7 @@ fn clear(doc: DocId, session: State<Session>) -> CmdResult<CaseView> {
 /// của cửa sổ) không phải chờ khoá. Hồ sơ bị sửa trong lúc Đề xuất thì không ghi
 /// đè, báo bấm lại.
 #[tauri::command]
-async fn suggest(doc: DocId, types: Vec<EntityType>, seals: bool, app: AppHandle) -> CmdResult<CaseView> {
+async fn suggest(doc: TabId, types: Vec<EntityType>, seals: bool, app: AppHandle) -> CmdResult<CaseView> {
     in_background(app, move |app| {
         let session = app.state::<Session>();
         let case_doc = tab(&session, doc)?.case_doc;
@@ -595,7 +671,7 @@ struct WordView {
 }
 
 #[tauri::command]
-fn page_words(doc: DocId, page: usize, session: State<Session>) -> CmdResult<Vec<WordView>> {
+fn page_words(doc: TabId, page: usize, session: State<Session>) -> CmdResult<Vec<WordView>> {
     with_case(&session, doc, |c| {
         let words = c.text().pages.get(page).map_or(&[][..], |p| &p.words[..]);
         words.iter().enumerate().map(|(index, w)| WordView { index, text: w.text.clone(), bbox: w.bbox }).collect()
@@ -603,21 +679,21 @@ fn page_words(doc: DocId, page: usize, session: State<Session>) -> CmdResult<Vec
 }
 
 #[tauri::command]
-fn search(doc: DocId, query: String, options: SearchOptions, session: State<Session>) -> CmdResult<Vec<SearchResult>> {
+fn search(doc: TabId, query: String, options: SearchOptions, session: State<Session>) -> CmdResult<Vec<SearchResult>> {
     with_case(&session, doc, |c| c.search(&query, options))
 }
 
 /// Các Thực thể khớp gần đúng `query` (chữ gõ để lọc, hay chữ vừa bôi đen),
 /// giống nhất trước: để gợi ý Thực thể cần gắn.
 #[tauri::command]
-fn find_entities(doc: DocId, query: String, kind: QueryKind, session: State<Session>) -> CmdResult<Vec<EntityMatch>> {
+fn find_entities(doc: TabId, query: String, kind: QueryKind, session: State<Session>) -> CmdResult<Vec<EntityMatch>> {
     with_case(&session, doc, |c| c.find_entities(&query, kind))
 }
 
 #[tauri::command]
 /// `declined`: các kết quả tìm kiếm người dùng đã bỏ chọn, để Che đồng loạt không gắn vào đó.
 fn add_mentions(
-    doc: DocId,
+    doc: TabId,
     target: Target,
     mentions: Vec<Mention>,
     details: Option<NewEntityDetails>,
@@ -634,7 +710,7 @@ fn add_mentions(
 /// một Lần nhắc (cùng một bước Hoàn tác).
 #[tauri::command]
 fn attach_manual_region(
-    doc: DocId,
+    doc: TabId,
     id: String,
     target: Target,
     details: Option<NewEntityDetails>,
@@ -689,20 +765,20 @@ fn attach(
 
 /// Gộp Thực thể `from` vào `into`.
 #[tauri::command]
-fn merge_entities(doc: DocId, from: EntityId, into: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+fn merge_entities(doc: TabId, from: EntityId, into: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.merge(from, into))
 }
 
 /// Tách các Lần nhắc ở vị trí `indices` của Thực thể `id` thành Thực thể mới.
 #[tauri::command]
-fn split_entity(doc: DocId, id: EntityId, indices: Vec<usize>, session: State<Session>) -> CmdResult<CaseView> {
+fn split_entity(doc: TabId, id: EntityId, indices: Vec<usize>, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.split(id, &indices).map(|_| ()))
 }
 
 /// Sửa Nhãn che, Nhãn che tự đặt (Nhãn che Khác) và Tên nhãn tuỳ chỉnh của Thực thể cùng lúc.
 #[tauri::command]
 fn edit_entity(
-    doc: DocId,
+    doc: TabId,
     id: EntityId,
     entity_type: EntityType,
     category: Option<String>,
@@ -715,12 +791,12 @@ fn edit_entity(
 /// Người dùng chọn Lần nhắc `at` là của Thực thể `to` (có thể chính Thực thể
 /// đang giữ nó): hết Chưa chắc.
 #[tauri::command]
-fn move_mention(doc: DocId, at: MentionRef, to: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+fn move_mention(doc: TabId, at: MentionRef, to: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.move_mention(at, to))
 }
 
 #[tauri::command]
-fn remove_mention(doc: DocId, at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
+fn remove_mention(doc: TabId, at: MentionRef, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.remove_mention(at))
 }
 
@@ -735,7 +811,7 @@ fn document_name(path: &std::path::Path) -> String {
 
 /// Lưu các Thực thể của Hồ sơ thành dữ liệu chuẩn của Tài liệu `doc`.
 #[tauri::command]
-fn save_ground_truth(doc: DocId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
+fn save_ground_truth(doc: TabId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
     let tab = tab(&session, doc)?;
     let truth = with_case(&session, doc, |c| c.ground_truth(&document_name(&tab.path)))?.map_err(to_message)?;
     let json = serde_json::to_vec_pretty(&truth).map_err(to_message)?;
@@ -745,7 +821,7 @@ fn save_ground_truth(doc: DocId, output: PathBuf, session: State<Session>) -> Cm
 /// Mở Dữ liệu chuẩn của Tài liệu `doc` để sửa tiếp (thay các Thực thể hiện có;
 /// Hoàn tác được), ở chế độ đánh dấu Dữ liệu chuẩn.
 #[tauri::command]
-fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
+fn open_ground_truth(doc: TabId, input: PathBuf, session: State<Session>) -> CmdResult<CaseView> {
     let truth = GroundTruth::from_json(&std::fs::read(&input).map_err(to_message)?).map_err(to_message)?;
     let current = document_name(&tab(&session, doc)?.path);
     if truth.document != current {
@@ -758,7 +834,7 @@ fn open_ground_truth(doc: DocId, input: PathBuf, session: State<Session>) -> Cmd
 /// bước Hoàn tác). Chỉ bật được khi Hồ sơ chưa có Thực thể nào. Đổi chế độ thì
 /// lưu vào kho.
 #[tauri::command]
-fn set_marking_ground_truth(doc: DocId, on: bool, session: State<Session>) -> CmdResult<CaseView> {
+fn set_marking_ground_truth(doc: TabId, on: bool, session: State<Session>) -> CmdResult<CaseView> {
     let view = with_review(&session, doc, |r| {
         r.set_marking_ground_truth(on).map_err(to_message)?;
         Ok(view(r))
@@ -769,7 +845,7 @@ fn set_marking_ground_truth(doc: DocId, on: bool, session: State<Session>) -> Cm
 
 /// Che cả họ tên hay Che Tên gọi cho mọi Người của Tài liệu `doc`.
 #[tauri::command]
-fn set_person_redaction(doc: DocId, style: PersonRedaction, session: State<Session>) -> CmdResult<CaseView> {
+fn set_person_redaction(doc: TabId, style: PersonRedaction, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| {
         c.set_person_redaction(style);
         Ok(())
@@ -778,12 +854,12 @@ fn set_person_redaction(doc: DocId, style: PersonRedaction, session: State<Sessi
 
 /// Bật/tắt Giữ lại: Thực thể Giữ lại không bị che và không chiếm số Tên nhãn.
 #[tauri::command]
-fn set_kept(doc: DocId, id: EntityId, kept: bool, session: State<Session>) -> CmdResult<CaseView> {
+fn set_kept(doc: TabId, id: EntityId, kept: bool, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.set_kept(id, kept))
 }
 
 #[tauri::command]
-fn remove_entity(doc: DocId, id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+fn remove_entity(doc: TabId, id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| {
         c.remove_entity(id);
         Ok(())
@@ -833,14 +909,15 @@ fn default_reference_table_path(input: PathBuf, format: TableFormat) -> PathBuf 
 /// Xuất Bảng đối chiếu của Tài liệu `doc` ra `output`; định dạng theo đuôi file.
 /// Nhớ thư mục xuất lần trước của Hồ sơ.
 #[tauri::command]
-fn export_reference_table(doc: DocId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
+fn export_reference_table(doc: TabId, output: PathBuf, session: State<Session>) -> CmdResult<()> {
     let format = TableFormat::from_path(&output).ok_or_else(|| {
         let names: Vec<String> = TableFormat::ALL.iter().map(|f| format!(".{}", f.extension())).collect();
         format!("Bảng đối chiếu phải là file {}", names.join(", "))
     })?;
     let tab = tab(&session, doc)?;
-    // Hồ sơ của tab chưa có tên riêng (ticket 31): đặt theo tên file.
-    let table = with_case(&session, doc, |c| c.reference_table(&document_name(&tab.path)))?;
+    // Bảng đối chiếu xuất cho cả Hồ sơ: đặt theo tên Hồ sơ trong kho.
+    let name = session.1.case_name(tab.case_id).map_err(to_message)?;
+    let table = with_case(&session, doc, |c| c.reference_table(&name))?;
     std::fs::write(&output, table.encode(format).map_err(to_message)?).map_err(to_message)?;
     if let Some(dir) = output.parent() {
         session.1.set_export_dir(tab.case_id, dir).map_err(to_message)?;
@@ -852,18 +929,18 @@ fn export_reference_table(doc: DocId, output: PathBuf, session: State<Session>) 
 /// `options` (Mẫu xuất trong Cài đặt). Nếu OCR thất bại thì chỉ có Vùng che vẽ
 /// tay và không có lớp chữ.
 #[tauri::command]
-async fn export_redacted(doc: DocId, output: PathBuf, options: ExportOptions, app: AppHandle) -> CmdResult<()> {
+async fn export_redacted(doc: TabId, output: PathBuf, options: ExportOptions, app: AppHandle) -> CmdResult<()> {
     in_background(app, move |app| write_redacted_output(doc, output, &options, app)).await
 }
 
 #[derive(Clone, Serialize)]
 struct ExportProgress {
-    doc: DocId,
+    doc: TabId,
     done: usize,
     total: usize,
 }
 
-fn write_redacted_output(doc: DocId, output: PathBuf, options: &ExportOptions, app: AppHandle) -> CmdResult<()> {
+fn write_redacted_output(doc: TabId, output: PathBuf, options: &ExportOptions, app: AppHandle) -> CmdResult<()> {
     let session = app.state::<Session>();
     let tab = tab(&session, doc)?;
     let plan = tab.review.lock().unwrap().state().redaction_plan_for(tab.case_doc).map_err(to_message)?;
@@ -907,7 +984,7 @@ fn rename_case(id: StoredCaseId, name: String, session: State<Session>) -> CmdRe
 fn delete_case(id: StoredCaseId, app: AppHandle) -> CmdResult<()> {
     let session = app.state::<Session>();
     let mut s = session.0.lock().unwrap();
-    let closing: Vec<DocId> = s.tabs.iter().filter(|(_, t)| t.case_id == id).map(|(&doc, _)| doc).collect();
+    let closing: Vec<TabId> = s.tabs.iter().filter(|(_, t)| t.case_id == id).map(|(&doc, _)| doc).collect();
     for doc in &closing {
         if let Some(tab) = s.tabs.remove(doc) {
             tab.cancel.store(true, Ordering::SeqCst);
@@ -918,67 +995,290 @@ fn delete_case(id: StoredCaseId, app: AppHandle) -> CmdResult<()> {
     session.1.delete_case(id).map_err(to_message)
 }
 
-/// Mở lại một Hồ sơ đã lưu thành tab: bản sao PDF từ kho, trạng thái Duyệt
-/// dựng lại y lúc đóng (Thực thể, Lần nhắc, Vùng che, chỗ Chưa chắc, Cách che
-/// Người). Tài liệu nào chưa OCR xong thì OCR lại từ đầu. Hồ sơ đã có tab thì
-/// về tab đó. `ocr_engine`: engine OCR chọn trong Cài đặt, dùng khi phải OCR lại.
+/// Tên Hồ sơ mới từ file đầu tiên: tên file bỏ đuôi.
+fn case_name_for(first: &PathBuf) -> String {
+    first
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| document_name(first))
+}
+
+/// Mở các PDF thành một Hồ sơ mới (tên lấy theo file đầu tiên, sửa được ở màn
+/// Hồ sơ): mỗi Tài liệu một tab, dùng chung Thực thể, OCR lần lượt. Mọi PDF
+/// phải đọc được trước khi tạo Hồ sơ (không tạo Hồ sơ dở khi file giữa chừng lỗi).
 #[tauri::command]
-async fn reopen_case(id: StoredCaseId, ocr_engine: OcrChoice, app: AppHandle) -> CmdResult<OpenReply> {
+async fn open_documents(
+    paths: Vec<PathBuf>,
+    ocr_engine: OcrChoice,
+    person_redaction: PersonRedaction,
+    app: AppHandle,
+) -> CmdResult<OpenedCase> {
+    in_background(app, move |app| {
+        if paths.is_empty() {
+            return Err("chưa chọn Tài liệu nào".into());
+        }
+        // Đọc và nạp mọi PDF trước.
+        let mut loaded = Vec::with_capacity(paths.len());
+        for path in &paths {
+            let bytes = std::fs::read(path).map_err(to_message)?;
+            let document = app.state::<Engine>().load(bytes.clone()).map_err(to_message)?;
+            loaded.push((path.clone(), bytes, document));
+        }
+        let session = app.state::<Session>();
+        let name = case_name_for(&loaded[0].0);
+        let case_id = session.1.create_case(NewCase { name: name.clone(), person_redaction }).map_err(to_message)?;
+        let review = Arc::new(Mutex::new(Review::new({
+            let mut case = Case::empty();
+            case.set_person_redaction(person_redaction);
+            case
+        })));
+        let mut s = session.0.lock().unwrap();
+        let mut tabs = Vec::with_capacity(loaded.len());
+        for (path, bytes, document) in loaded {
+            let pages = document.pages().to_vec();
+            let doc_name = document_name(&path);
+            let store_doc = session
+                .1
+                .add_document(case_id, NewDocument { name: doc_name.clone(), pdf: bytes, pages: pages.len() })
+                .map_err(to_message)?;
+            let case_doc =
+                review.lock().unwrap().add_document_awaiting_ocr(doc_name, &pages).map_err(to_message)?;
+            s.next_id += 1;
+            let doc = TabId(s.next_id);
+            // Kho và Hồ sơ trong RAM nhận Tài liệu cùng thứ tự nên ánh xạ khớp nhau.
+            s.tabs.insert(
+                doc,
+                Arc::new(Tab {
+                    path,
+                    document,
+                    review: review.clone(),
+                    case_doc,
+                    case_id,
+                    store_doc,
+                    ocr_engine,
+                    cancel: AtomicBool::new(false),
+                }),
+            );
+            tabs.push(OpenedTab { doc, engine_doc: case_doc, pages, needs_ocr: true, already_open: false });
+        }
+        session.1.set_review(case_id, review.lock().unwrap().state()).map_err(to_message)?;
+        // Xếp mọi Tài liệu vào hàng đợi; Tài liệu đầu chạy ngay khi hàng rảnh.
+        let mut next = None;
+        for t in &tabs {
+            next = next.or_else(|| s.queue.push(t.doc));
+        }
+        queue_changed(&app, s, next);
+        Ok(OpenedCase { case: case_id, name, tabs, already_open: false })
+    })
+    .await
+}
+
+/// Mở một Hồ sơ đã lưu: mỗi Tài liệu một tab, dùng chung một `Review` dựng từ
+/// trạng thái đã lưu (Thực thể, Lần nhắc, Vùng che, chỗ Chưa chắc, Cách che
+/// Người). Tài liệu nào chưa OCR xong thì OCR lại từ đầu (kết quả OCR trong
+/// kho lệch với trạng thái đã lưu thì gắn lại cho khớp). Hồ sơ đã có tab thì về
+/// các tab đó. `ocr_engine`: engine OCR chọn trong Cài đặt, dùng khi phải OCR lại.
+#[tauri::command]
+async fn open_case(id: StoredCaseId, ocr_engine: OcrChoice, app: AppHandle) -> CmdResult<OpenedCase> {
     in_background(app, move |app| {
         let session = app.state::<Session>();
-        if let Some(tab) = session.0.lock().unwrap().tabs.iter().find(|(_, t)| t.case_id == id) {
-            let (doc, tab) = (*tab.0, tab.1.clone());
-            return Ok(OpenReply { doc, pages: tab.document.pages().to_vec(), already_open: true });
+        {
+            let s = session.0.lock().unwrap();
+            let open: Vec<OpenedTab> = s
+                .tabs
+                .iter()
+                .filter(|(_, t)| t.case_id == id)
+                .map(|(&doc, t)| OpenedTab {
+                    doc,
+                    engine_doc: t.case_doc,
+                    pages: t.document.pages().to_vec(),
+                    needs_ocr: false,
+                    already_open: true,
+                })
+                .collect();
+            if !open.is_empty() {
+                let name = session.1.case_name(id).map_err(to_message)?;
+                return Ok(OpenedCase { case: id, name, tabs: open, already_open: true });
+            }
         }
         let reopened = session.1.open_case(id).map_err(to_message)?;
-        // Backend hiện chỉ tạo Hồ sơ một Tài liệu: mở Tài liệu đầu.
-        let stored = reopened.documents.first().ok_or("Hồ sơ này chưa có Tài liệu")?;
-        let pdf = session.1.document_pdf(stored.id).map_err(to_message)?;
-        let document = app.state::<Engine>().load(pdf).map_err(to_message)?;
-        let pages = document.pages().to_vec();
-        let (review, case_doc) = match reopened.review {
-            Some(state) => {
-                let doc = state
-                    .case()
-                    .documents()
-                    .first()
-                    .ok_or("trạng thái đã lưu không còn Tài liệu")?
-                    .id;
-                (Review::from_state(state), doc)
-            }
+        // Nạp mọi bản sao PDF trước.
+        let mut loaded = Vec::with_capacity(reopened.documents.len());
+        for stored in &reopened.documents {
+            let pdf = session.1.document_pdf(stored.id).map_err(to_message)?;
+            let document = app.state::<Engine>().load(pdf).map_err(to_message)?;
+            loaded.push((stored, document));
+        }
+        // Dựng Hồ sơ: trạng thái đã lưu, gắn lại kết quả OCR nào còn thiếu.
+        let review = Arc::new(Mutex::new(match reopened.review {
+            Some(state) => Review::from_state(state),
             None => {
                 let mut case = Case::empty();
                 case.set_person_redaction(reopened.person_redaction);
-                let doc = case
-                    .add_document_awaiting_ocr(stored.name.clone(), &pages)
-                    .map_err(to_message)?;
-                (Review::new(case), doc)
+                Review::new(case)
             }
-        };
+        }));
+        {
+            let mut review = review.lock().unwrap();
+            let engine_docs = review.state().case().documents();
+            if engine_docs.len() != loaded.len() {
+                return Err("trạng thái đã lưu không khớp số Tài liệu trong kho".into());
+            }
+            for ((stored, _document), engine) in loaded.iter().zip(&engine_docs) {
+                if stored.name != engine.name {
+                    return Err("trạng thái đã lưu không khớp Tài liệu trong kho".into());
+                }
+                // Kho có OCR mà trạng thái đã lưu chưa có (tắt app giữa hai lần
+                // lưu): gắn lại để mở tiếp, không OCR lại.
+                if stored.ocr.is_some() && !review.state().case().has_text(engine.id) {
+                    let text = stored.ocr.clone().expect("vừa kiểm tra");
+                    review.set_document_text(engine.id, text).map_err(to_message)?;
+                }
+            }
+        }
         let mut s = session.0.lock().unwrap();
-        s.next_id += 1;
-        let doc = DocId(s.next_id);
-        // Tài liệu chưa OCR xong (hay OCR thất bại trước khi lưu) thì OCR lại.
-        let needs_ocr = stored.ocr.is_none();
-        let tab = Tab {
-            // Đường dẫn gốc không lưu trong kho (file gốc có thể đã bị chuyển
-            // chỗ hay xoá; mở lại dùng bản sao trong kho): giữ tên file để
-            // đặt tên Dữ liệu chuẩn và Bảng đối chiếu như cũ.
-            path: PathBuf::from(&stored.name),
-            document,
-            review: Mutex::new(review),
-            case_doc,
-            case_id: id,
-            store_doc: stored.id,
-            ocr_engine,
-            cancel: AtomicBool::new(false),
-        };
-        s.tabs.insert(doc, Arc::new(tab));
-        let next = if needs_ocr { s.queue.push(doc) } else { None };
+        let mut tabs = Vec::with_capacity(loaded.len());
+        let mut next = None;
+        // Hồ sơ trong RAM nhận Tài liệu cùng thứ tự với kho nên ánh xạ khớp nhau.
+        let engine_docs = review.lock().unwrap().state().case().documents();
+        for ((stored, document), engine) in loaded.into_iter().zip(engine_docs) {
+            let pages = document.pages().to_vec();
+            let needs_ocr = !review.lock().unwrap().state().case().has_text(engine.id);
+            s.next_id += 1;
+            let doc = TabId(s.next_id);
+            s.tabs.insert(
+                doc,
+                Arc::new(Tab {
+                    // Đường dẫn gốc không lưu trong kho (file gốc có thể đã bị
+                    // chuyển chỗ hay xoá; mở lại dùng bản sao trong kho): giữ
+                    // tên file để đặt tên Dữ liệu chuẩn và Bảng đối chiếu như cũ.
+                    path: PathBuf::from(&stored.name),
+                    document,
+                    review: review.clone(),
+                    case_doc: engine.id,
+                    case_id: id,
+                    store_doc: stored.id,
+                    ocr_engine,
+                    cancel: AtomicBool::new(false),
+                }),
+            );
+            if needs_ocr {
+                next = next.or_else(|| s.queue.push(doc));
+            }
+            tabs.push(OpenedTab { doc, engine_doc: engine.id, pages, needs_ocr, already_open: false });
+        }
         queue_changed(&app, s, next);
-        Ok(OpenReply { doc, pages, already_open: false })
+        Ok(OpenedCase { case: id, name: reopened.name, tabs, already_open: false })
     })
     .await
+}
+
+/// Thêm Tài liệu vào Hồ sơ đang mở (tab `doc` thuộc Hồ sơ đó): mỗi PDF một tab
+/// mới, Che đồng loạt Thực thể đã có vào Tài liệu mới. PDF đã có trong Hồ sơ
+/// thì chuyển sang tab của nó. Mọi PDF phải đọc được trước khi thêm.
+#[tauri::command]
+async fn add_case_documents(doc: TabId, paths: Vec<PathBuf>, app: AppHandle) -> CmdResult<OpenedCase> {
+    in_background(app, move |app| {
+        if paths.is_empty() {
+            return Err("chưa chọn Tài liệu nào".into());
+        }
+        let session = app.state::<Session>();
+        let anchor = tab(&session, doc)?;
+        let (case_id, review, ocr_engine) = (anchor.case_id, anchor.review.clone(), anchor.ocr_engine);
+        drop(anchor);
+        // Đọc và nạp mọi PDF trước.
+        let mut loaded = Vec::with_capacity(paths.len());
+        for path in &paths {
+            let bytes = std::fs::read(path).map_err(to_message)?;
+            let document = app.state::<Engine>().load(bytes.clone()).map_err(to_message)?;
+            loaded.push((path.clone(), bytes, document));
+        }
+        let mut s = session.0.lock().unwrap();
+        let mut tabs = Vec::with_capacity(loaded.len());
+        let mut next = None;
+        let mut changed = false;
+        for (path, bytes, document) in loaded {
+            let pages = document.pages().to_vec();
+            let doc_name = document_name(&path);
+            let store_doc = session
+                .1
+                .add_document(case_id, NewDocument { name: doc_name.clone(), pdf: bytes, pages: pages.len() })
+                .map_err(to_message)?;
+            // PDF đã có: chuyển sang tab của nó.
+            if let Some((&existing, t)) = s.tabs.iter().find(|(_, t)| t.case_id == case_id && t.store_doc == store_doc) {
+                tabs.push(OpenedTab {
+                    doc: existing,
+                    engine_doc: t.case_doc,
+                    pages: t.document.pages().to_vec(),
+                    needs_ocr: false,
+                    already_open: true,
+                });
+                continue;
+            }
+            let case_doc =
+                review.lock().unwrap().add_document_awaiting_ocr(doc_name, &pages).map_err(to_message)?;
+            s.next_id += 1;
+            let new = TabId(s.next_id);
+            s.tabs.insert(
+                new,
+                Arc::new(Tab {
+                    path,
+                    document,
+                    review: review.clone(),
+                    case_doc,
+                    case_id,
+                    store_doc,
+                    ocr_engine,
+                    cancel: AtomicBool::new(false),
+                }),
+            );
+            next = next.or_else(|| s.queue.push(new));
+            tabs.push(OpenedTab { doc: new, engine_doc: case_doc, pages, needs_ocr: true, already_open: false });
+            changed = true;
+        }
+        if changed {
+            session.1.set_review(case_id, review.lock().unwrap().state()).map_err(to_message)?;
+        }
+        queue_changed(&app, s, next);
+        let name = session.1.case_name(case_id).map_err(to_message)?;
+        Ok(OpenedCase { case: case_id, name, tabs, already_open: false })
+    })
+    .await
+}
+
+/// Gỡ Tài liệu của tab `doc` khỏi Hồ sơ: hỏi lại ở giao diện (không Hoàn tác
+/// được, Tên nhãn có thể đánh số lại, file gốc không bị xoá). Trả về màn Duyệt
+/// của Hồ sơ sau khi gỡ; tab vừa gỡ đã đóng.
+#[tauri::command]
+fn remove_case_document(doc: TabId, session: State<Session>, app: AppHandle) -> CmdResult<CaseView> {
+    let tab = tab(&session, doc)?;
+    // Kiểm tra trong RAM trước: Tài liệu không còn thì kho chưa bị đụng tới.
+    with_review(&session, doc, |r| {
+        r.state().case().document_pages(tab.case_doc).map(|_| ()).map_err(to_message)
+    })?;
+    // 1) Kho (tỉa trạng thái đã lưu theo đúng thứ tự hiện tại),
+    // 2) Hồ sơ trong RAM, 3) lưu lại.
+    session.1.remove_document(tab.case_id, tab.store_doc).map_err(to_message)?;
+    let view = with_review(&session, doc, |r| {
+        r.remove_document(tab.case_doc).map_err(to_message)?;
+        Ok(view(r))
+    })?;
+    persist(&session, doc).map_err(to_message)?;
+    let mut s = session.0.lock().unwrap();
+    if let Some(t) = s.tabs.remove(&doc) {
+        t.cancel.store(true, Ordering::SeqCst);
+    }
+    s.queue.remove(doc);
+    queue_changed(&app, s, None);
+    Ok(view)
+}
+
+/// Thư mục xuất lần trước của Hồ sơ (`None`: chưa xuất lần nào): "Xuất tất cả…"
+/// mở sẵn thư mục này.
+#[tauri::command]
+fn last_export_dir(id: StoredCaseId, session: State<Session>) -> CmdResult<Option<String>> {
+    Ok(session.1.export_dir(id).map_err(to_message)?.map(|p| p.to_string_lossy().into_owned()))
 }
 
 /// Trạng thái xuất của Tài liệu đang mở, để hiện Chưa xuất / Đã xuất / Đã sửa
@@ -992,7 +1292,7 @@ struct ExportStatusView {
 }
 
 #[tauri::command]
-fn export_status(doc: DocId, session: State<Session>) -> CmdResult<ExportStatusView> {
+fn export_status(doc: TabId, session: State<Session>) -> CmdResult<ExportStatusView> {
     let tab = tab(&session, doc)?;
     let review = tab.review.lock().unwrap();
     let plan = review.state().redaction_plan_for(tab.case_doc).map_err(to_message)?;
@@ -1067,9 +1367,13 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             pick_pdfs,
+            open_documents,
             open_document,
+            open_case,
+            add_case_documents,
+            remove_case_document,
+            last_export_dir,
             close_document,
-            reopen_case,
             list_cases,
             create_case,
             rename_case,

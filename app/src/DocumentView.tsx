@@ -1,8 +1,8 @@
 // Màn Duyệt của một Tài liệu (một tab). Thanh công cụ: lịch sử và công cụ bên
 // trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải (kéo
 // mép trái để đổi bề rộng): Vùng che vẽ tay đang chọn, rồi hai thẻ Thực thể và
-// Tìm để che. Mỗi tab có Hồ sơ riêng; tab bị ẩn giữ nguyên trạng thái nhưng bỏ
-// ảnh trang khỏi bộ nhớ.
+// Tìm để che. Mọi tab của cùng một Hồ sơ dùng chung Thực thể, Lần nhắc và lịch
+// sử Hoàn tác; tab bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
@@ -60,7 +60,7 @@ import {
   search,
   suggest,
   type CaseView,
-  type DocId,
+  type TabId,
   type EntityTypeInfo,
   type EntityId,
   type EntityType,
@@ -97,6 +97,7 @@ const EMPTY_CASE: CaseView = {
   regions: [],
   kept_regions: [],
   manual_regions: [],
+  documents: [],
   person_redaction: null,
   marking_ground_truth: false,
   can_clear: false,
@@ -105,7 +106,7 @@ const EMPTY_CASE: CaseView = {
 };
 
 interface Props {
-  doc: DocId;
+  doc: TabId;
   path: string;
   pages: PageInfo[];
   /** Tab đang xem: chỉ tab này nhận phím tắt và giữ ảnh trang. */
@@ -115,9 +116,9 @@ interface Props {
   ocrStartedAt: number;
   types: EntityTypeInfo[];
   /** Hồ sơ vừa đổi: có thay đổi chưa xuất. Không đổi giữa các lần vẽ (để không tải lại Hồ sơ), như `onSaved`. */
-  onChanged(doc: DocId): void;
+  onChanged(doc: TabId): void;
   /** Vừa lưu Dữ liệu chuẩn. */
-  onSaved(doc: DocId): void;
+  onSaved(doc: TabId): void;
   /** Đang xuất (tab nào cũng được): chỉ xuất một Tài liệu một lúc. */
   exporting: boolean;
   /** Tiến độ xuất Tài liệu này. */
@@ -125,7 +126,7 @@ interface Props {
   /** Mẫu xuất đang chọn trong Cài đặt, cho chú thích nút Xuất. */
   exportLabel: string;
   /** Hỏi chỗ lưu rồi xuất Bản đã che của Tài liệu `doc`; trả về thông báo (`null` khi huỷ). */
-  onExport(doc: DocId): Promise<string | null>;
+  onExport(doc: TabId): Promise<string | null>;
 }
 
 /**
@@ -388,10 +389,10 @@ function DocumentViewImpl(p: Props) {
 
   /** Lịch sử trống thì không làm gì (không đánh dấu tab là có thay đổi). */
   const onUndo = useCallback(() => {
-    if (caseState.can_undo) void apply(undo(doc));
+    if (caseState.can_undo) void apply(undo(doc).then((r) => r.view));
   }, [caseState.can_undo, apply, doc]);
   const onRedo = useCallback(() => {
-    if (caseState.can_redo) void apply(redo(doc));
+    if (caseState.can_redo) void apply(redo(doc).then((r) => r.view));
   }, [caseState.can_redo, apply, doc]);
 
   useEffect(() => {
@@ -423,7 +424,7 @@ function DocumentViewImpl(p: Props) {
     setStatus("");
     if (uncertain.length > 0) {
       const go = await ask(
-        `Còn ${uncertain.length} chỗ chưa chắc là của ai trong Tài liệu này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
+        `Còn ${uncertain.length} chỗ chưa chắc là của ai trong Hồ sơ này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
         { title: "Còn chỗ chưa chắc", kind: "warning", okLabel: "Vẫn xuất", cancelLabel: "Duyệt trước" },
       );
       if (!go) return review(0);
@@ -441,7 +442,7 @@ function DocumentViewImpl(p: Props) {
     // Trang trống, chỉ còn nhớ các chỗ đã xoá: hỏi về việc quên chúng.
     const [question, okLabel] =
       counts.length > 0
-        ? [`Xoá hết ${counts.join(" và ")} trên Tài liệu này để làm lại? Có thể Hoàn tác.`, "Xoá hết"]
+        ? [`Xoá hết ${counts.join(" và ")} trong Hồ sơ này để làm lại? Có thể Hoàn tác.`, "Xoá hết"]
         : ["Quên các chỗ đã xoá để Đề xuất che che lại đủ? Có thể Hoàn tác.", "Quên"];
     const go = await ask(question, { title: "Xoá hết chỗ che", kind: "warning", okLabel, cancelLabel: "Huỷ" });
     if (!go) return;

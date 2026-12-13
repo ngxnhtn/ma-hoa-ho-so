@@ -176,8 +176,8 @@ interface Placed extends Found {
 }
 
 /** Các Lần nhắc của từng Thực thể còn lại, theo thứ tự đọc. */
-function layout(doc: Doc): Map<number, Placed[]> {
-  const present = ENTITIES.filter((e) => !doc.removed.has(e.id));
+function layout(cs: CaseState): Map<number, Placed[]> {
+  const present = ENTITIES.filter((e) => !cs.removed.has(e.id));
   const out = new Map<number, Placed[]>();
   const taken = new Set<string>();
   for (const e of present) {
@@ -189,21 +189,21 @@ function layout(doc: Doc): Map<number, Placed[]> {
   const owners = LONE.owners.filter((id) => out.has(id));
   for (const f of phraseBoxes(LONE.word)) {
     const key = `${f.page}:${f.word}`;
-    if (taken.has(key) || doc.loneRemoved.has(key) || owners.length === 0) continue;
+    if (taken.has(key) || cs.loneRemoved.has(key) || owners.length === 0) continue;
     const pos = f.page * 1e6 + f.word;
     // Tạm gán cho người được nhắc gần nhất phía trước, như Che đồng loạt.
     const before = owners
       .map((id) => ({ id, at: Math.max(-1, ...out.get(id)!.filter((m) => m.pos < pos).map((m) => m.pos)) }))
       .sort((a, b) => b.at - a.at)[0];
-    const owner = doc.loneOwner.get(key) ?? before.id;
+    const owner = cs.loneOwner.get(key) ?? before.id;
     out.get(owner)?.push({ ...f, text: LONE.word, pos, lone: key });
   }
   for (const list of out.values()) list.sort((a, b) => a.pos - b.pos);
   return out;
 }
 
-interface Doc {
-  manual: ManualRegion[];
+/** Trạng thái Duyệt dùng chung của một Hồ sơ giả (như `Review` dùng chung thật). */
+interface CaseState {
   steps: number;
   redo: number;
   removed: Set<number>;
@@ -219,32 +219,112 @@ interface Doc {
   loneRemoved: Set<string>;
 }
 
+function freshState(personRedaction: PersonRedaction): CaseState {
+  return {
+    steps: 0,
+    redo: 0,
+    removed: new Set(),
+    kept: new Set(),
+    personRedaction,
+    marking: false,
+    cleared: false,
+    loneOwner: new Map(),
+    loneConfirmed: new Set(),
+    loneRemoved: new Set(),
+  };
+}
+
+interface Doc {
+  id: number;
+  caseId: number;
+  /** Mã Tài liệu ổn định trong Hồ sơ (không đánh lại khi gỡ Tài liệu khác). */
+  engineDoc: number;
+  /** Tên Tài liệu hiển thị (GLOSSARY tránh từ `file`). */
+  name: string;
+  /** Vùng che vẽ tay của riêng tab này (bản thật tính theo trang của Hồ sơ). */
+  manual: ManualRegion[];
+}
+
 const docs = new Map<number, Doc>();
 let nextDoc = 0;
 
+/** Hồ sơ giả: tên, các Tài liệu theo thứ tự thêm, thư mục xuất lần trước. */
+interface CaseFile {
+  name: string;
+  engineDoc: number;
+}
+interface FakeCase {
+  name: string;
+  files: CaseFile[];
+  exportDir: string | null;
+  nextEngine: number;
+  state: CaseState;
+}
+const cases = new Map<number, FakeCase>();
+let nextCase = 0;
+
+/** 8 trang mỗi Tài liệu giả (2 trang chữ + 6 trang trắng), như `open_document` cũ. */
+const PAGES_PER_DOC = 8;
+const PAGES: PageInfo[] = PAGE_LINES.map(() => PAGE).concat(Array(PAGES_PER_DOC - PAGE_LINES.length).fill(PAGE));
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const fileStem = (path: string) => fileName(path).replace(/\.pdf$/i, "");
+
+/** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào (id ổn định, không đánh lại). */
+function docsOfCase(caseId: number) {
+  return [...docs.values()]
+    .filter((d) => d.caseId === caseId)
+    .map((d, i) => ({
+      id: d.engineDoc,
+      name: d.name,
+      start: i * PAGES_PER_DOC,
+      end: (i + 1) * PAGES_PER_DOC,
+      has_text: ocrDone.has(d.id),
+    }));
+}
+
+/** Số chỗ Chưa chắc còn lại của tab (tính như kho thật: đếm từ trạng thái Duyệt). */
+function uncertainCount(d: Doc): number {
+  const cs = cases.get(d.caseId)!.state;
+  let n = 0;
+  for (const list of layout(cases.get(d.caseId)!.state).values())
+    for (const m of list) if (m.lone && !cs.loneConfirmed.has(m.lone)) n++;
+  return n;
+}
+
+/** Mở một tab giả trong Hồ sơ, xếp OCR như Tài liệu thật. */
+function newTab(caseId: number, name: string, engineDoc: number): number {
+  const id = ++nextDoc;
+  docs.set(id, { id, caseId, engineDoc, name, manual: [] });
+  setTimeout(() => scheduleOcr(id), 50);
+  return id;
+}
+
 function view(doc: Doc, ocrDone: boolean): CaseView {
+  const cs = cases.get(doc.caseId)!.state;
   if (!ocrDone)
     return {
       entities: [],
       regions: [],
       kept_regions: [],
       manual_regions: doc.manual,
+      documents: docsOfCase(doc.caseId),
       person_redaction: null,
       marking_ground_truth: false,
       can_clear: doc.manual.length > 0,
-      can_undo: doc.steps > 0,
-      can_redo: doc.redo > 0,
+      can_undo: cs.steps > 0,
+      can_redo: cs.redo > 0,
     };
   const entities: EntityView[] = [];
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
-  const placed = layout(doc);
+  const placed = layout(cs);
   const present = ENTITIES.filter((e) => placed.has(e.id)).map((e) => ({ e, found: placed.get(e.id)! }));
   const firsts = present.map(({ found }) => found[0]?.pos ?? Infinity).sort((a, b) => a - b);
   const loneOwners = LONE.owners.filter((id) => placed.has(id));
   for (const { e, found } of present) {
     const mentions = found.map((f) => {
-      const unsure = f.lone !== null && !doc.loneConfirmed.has(f.lone);
+      const unsure = f.lone !== null && !cs.loneConfirmed.has(f.lone);
       return {
         text: f.text,
         page: f.page,
@@ -254,7 +334,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
         possible_owners: unsure ? loneOwners : [],
       };
     });
-    const kept = e.kept || doc.kept.has(e.id);
+    const kept = e.kept || cs.kept.has(e.id);
     entities.push({
       id: e.id,
       entity_type: e.type,
@@ -283,11 +363,12 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
     regions,
     kept_regions,
     manual_regions: doc.manual,
-    person_redaction: doc.personRedaction,
-    marking_ground_truth: doc.marking,
-    can_clear: entities.length > 0 || doc.manual.length > 0 || (doc.removed.size > 0 && !doc.cleared),
-    can_undo: doc.steps > 0,
-    can_redo: doc.redo > 0,
+    documents: docsOfCase(doc.caseId),
+    person_redaction: cs.personRedaction,
+    marking_ground_truth: cs.marking,
+    can_clear: entities.length > 0 || doc.manual.length > 0 || (cs.removed.size > 0 && !cs.cleared),
+    can_undo: cs.steps > 0,
+    can_redo: cs.redo > 0,
   };
 }
 
@@ -333,14 +414,17 @@ function scheduleOcr(doc: number) {
 }
 
 export function handle(cmd: string, args: Record<string, unknown> = {}): unknown {
-  const doc = docs.get(Number(args.doc));
-  const done = ocrDone.has(Number(args.doc));
+  const id = Number(args.doc);
+  const doc = docs.get(id);
+  const done = ocrDone.has(id);
+  const withDocs = (d: Doc, v: CaseView): CaseView => ({ ...v, documents: docsOfCase(d.caseId) });
+  const cs = doc ? cases.get(doc.caseId)!.state : null;
   const step = () => {
-    if (doc) {
-      doc.steps++;
-      doc.redo = 0;
+    if (cs) {
+      cs.steps++;
+      cs.redo = 0;
     }
-    return view(doc!, done);
+    return withDocs(doc!, view(doc!, done));
   };
   switch (cmd) {
     case "entity_types":
@@ -350,24 +434,109 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         { id: "Tesseract", name: "Tesseract", unavailable: null },
         { id: "AppleVision", name: "Apple Vision", unavailable: null },
       ];
-    case "open_document": {
-      const id = ++nextDoc;
-      docs.set(id, {
-        manual: [],
-        steps: 0,
-        redo: 0,
-        removed: new Set(),
-        kept: new Set(),
-        personRedaction: (args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION,
-        marking: false,
-        cleared: false,
-        loneOwner: new Map(),
-        loneConfirmed: new Set(),
-        loneRemoved: new Set(),
+    case "open_documents": {
+      const paths = args.paths as string[];
+      const caseId = ++nextCase;
+      const first = fileStem(paths[0]);
+      cases.set(caseId, {
+        name: first,
+        files: [],
+        exportDir: null,
+        nextEngine: 0,
+        state: freshState((args.personRedaction as PersonRedaction) ?? DEFAULT_PERSON_REDACTION),
       });
-      setTimeout(() => scheduleOcr(id), 50);
-      return { doc: id, pages: PAGE_LINES.map(() => PAGE).concat(Array(6).fill(PAGE)), already_open: false };
+      const c = cases.get(caseId)!;
+      const tabs = paths.map((p) => {
+        const engineDoc = c.nextEngine++;
+        c.files.push({ name: fileName(p), engineDoc });
+        const tab = newTab(caseId, fileName(p), engineDoc);
+        return { doc: tab, engine_doc: engineDoc, pages: PAGES, needs_ocr: true, already_open: false };
+      });
+      return { case: caseId, name: first, tabs, already_open: false };
     }
+    case "open_case": {
+      const caseId = Number(args.id);
+      const c = cases.get(caseId);
+      if (!c) throw new Error("không có Hồ sơ");
+      const open = [...docs.values()].filter((d) => d.caseId === caseId);
+      const tabs = (open.length > 0 ? open : c.files.map((f) => docs.get(newTab(caseId, f.name, f.engineDoc))!)).map(
+        (d) => ({
+          doc: d.id,
+          engine_doc: d.engineDoc,
+          pages: PAGES,
+          needs_ocr: !ocrDone.has(d.id),
+          already_open: open.length > 0,
+        }),
+      );
+      return { case: caseId, name: c.name, tabs, already_open: open.length > 0 };
+    }
+    case "add_case_documents": {
+      const anchor = docs.get(Number(args.doc));
+      if (!anchor) throw new Error("Tài liệu đã đóng");
+      const c = cases.get(anchor.caseId)!;
+      const tabs = (args.paths as string[]).map((p) => {
+        const known = [...docs.values()].find((d) => d.caseId === anchor.caseId && d.name === fileName(p));
+        if (known) {
+          return {
+            doc: known.id,
+            engine_doc: known.engineDoc,
+            pages: PAGES,
+            needs_ocr: false,
+            already_open: true,
+          };
+        }
+        const engineDoc = c.nextEngine++;
+        c.files.push({ name: fileName(p), engineDoc });
+        const tab = newTab(anchor.caseId, fileName(p), engineDoc);
+        return { doc: tab, engine_doc: engineDoc, pages: PAGES, needs_ocr: true, already_open: false };
+      });
+      return { case: anchor.caseId, name: c.name, tabs, already_open: false };
+    }
+    case "remove_case_document": {
+      if (!doc) throw new Error("Tài liệu đã đóng");
+      docs.delete(id);
+      ocrDone.delete(id);
+      const sibling = [...docs.values()].find((d) => d.caseId === doc.caseId);
+      if (!sibling) return { ...view(doc, false), entities: [], regions: [], documents: [] };
+      return withDocs(sibling, view(sibling, ocrDone.has(sibling.id)));
+    }
+    case "list_cases":
+      return [...cases.entries()].map(([cid, c]) => {
+        const first = [...docs.values()].find((d) => d.caseId === cid);
+        return {
+          id: cid,
+          name: c.name,
+          document_count: c.files.length,
+          needs_review_count: first && ocrDone.has(first.id) ? uncertainCount(first) : 0,
+          modified_at: new Date().toISOString(),
+        };
+      });
+    case "create_case": {
+      const caseId = ++nextCase;
+      cases.set(caseId, {
+        name: String(args.name),
+        files: [],
+        exportDir: null,
+        nextEngine: 0,
+        state: freshState(DEFAULT_PERSON_REDACTION),
+      });
+      return caseId;
+    }
+    case "rename_case": {
+      const c = cases.get(Number(args.id));
+      if (c) c.name = String(args.name);
+      return null;
+    }
+    case "delete_case": {
+      const caseId = Number(args.id);
+      for (const [tabId, d] of [...docs]) if (d.caseId === caseId) docs.delete(tabId);
+      cases.delete(caseId);
+      return null;
+    }
+    case "last_export_dir":
+      return cases.get(Number(args.id))?.exportDir ?? null;
+    case "export_status":
+      return { exported: false, modified_since_export: false };
     case "close_document":
       docs.delete(Number(args.doc));
       return null;
@@ -376,15 +545,15 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "page_words":
       return words(Number(args.page) % PAGE_LINES.length);
     case "case_view":
-      return view(doc!, done);
+      return withDocs(doc!, view(doc!, done));
     case "suggest":
       // Sau Xoá hết chỗ che, Đề xuất che lại che các Thực thể đã xoá (đã quên chỗ đã xoá).
-      if (doc!.cleared) {
-        doc!.removed.clear();
-        doc!.cleared = false;
+      if (cs!.cleared) {
+        cs!.removed.clear();
+        cs!.cleared = false;
         return step();
       }
-      return view(doc!, done);
+      return withDocs(doc!, view(doc!, done));
     case "find_entities": {
       const q = String(args.query).toLowerCase();
       return view(doc!, done)
@@ -411,33 +580,33 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       doc!.manual = doc!.manual.filter((m) => m.id !== args.id);
       return step();
     case "set_kept":
-      if (args.kept) doc!.kept.add(Number(args.id));
-      else doc!.kept.delete(Number(args.id));
+      if (args.kept) cs!.kept.add(Number(args.id));
+      else cs!.kept.delete(Number(args.id));
       return step();
     case "remove_entity":
-      doc!.removed.add(Number(args.id));
+      cs!.removed.add(Number(args.id));
       return step();
     case "clear":
-      for (const e of ENTITIES) doc!.removed.add(e.id);
-      doc!.kept.clear();
+      for (const e of ENTITIES) cs!.removed.add(e.id);
+      cs!.kept.clear();
       doc!.manual = [];
-      doc!.cleared = true;
+      cs!.cleared = true;
       return step();
     case "set_person_redaction":
-      doc!.personRedaction = args.style as PersonRedaction;
+      cs!.personRedaction = args.style as PersonRedaction;
       return step();
     case "undo":
-      if (doc!.steps > 0) {
-        doc!.steps--;
-        doc!.redo++;
+      if (cs!.steps > 0) {
+        cs!.steps--;
+        cs!.redo++;
       }
-      return view(doc!, done);
+      return { view: withDocs(doc!, view(doc!, done)), changed_tabs: [id] };
     case "redo":
-      if (doc!.redo > 0) {
-        doc!.redo--;
-        doc!.steps++;
+      if (cs!.redo > 0) {
+        cs!.redo--;
+        cs!.steps++;
       }
-      return view(doc!, done);
+      return { view: withDocs(doc!, view(doc!, done)), changed_tabs: [id] };
     case "move_mention":
     case "split_entity":
     case "remove_mention": {
@@ -446,11 +615,11 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
         entity: Number(args.id),
         index: (args.indices as number[])[0],
       };
-      const key = layout(doc!).get(at.entity)?.[at.index]?.lone;
-      if (key && cmd === "remove_mention") doc!.loneRemoved.add(key);
+      const key = layout(cs!).get(at.entity)?.[at.index]?.lone;
+      if (key && cmd === "remove_mention") cs!.loneRemoved.add(key);
       else if (key) {
-        doc!.loneConfirmed.add(key);
-        if (cmd === "move_mention") doc!.loneOwner.set(key, Number(args.to));
+        cs!.loneConfirmed.add(key);
+        if (cmd === "move_mention") cs!.loneOwner.set(key, Number(args.to));
       }
       return step();
     }
@@ -459,11 +628,11 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     case "edit_entity":
       return step();
     case "open_ground_truth":
-      doc!.marking = true;
+      cs!.marking = true;
       return step();
     case "set_marking_ground_truth":
-      doc!.marking = Boolean(args.on);
-      return view(doc!, done);
+      cs!.marking = Boolean(args.on);
+      return withDocs(doc!, view(doc!, done));
     case "default_output_path":
       return "/Users/luatsu/Tai-lieu/ban-an_da-che.pdf";
     case "default_ground_truth_path":

@@ -189,7 +189,7 @@ enum Origin {
 }
 
 /// Vị trí trong thứ tự đọc của Hồ sơ: (trang của Hồ sơ, chỉ số từ, ký tự).
-type Position = (usize, usize, usize);
+pub(crate) type Position = (usize, usize, usize);
 
 /// Lần nhắc không xác định được vị trí: xếp cuối.
 const UNPLACED: Position = (usize::MAX, usize::MAX, 0);

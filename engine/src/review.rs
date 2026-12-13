@@ -6,8 +6,8 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::case::page_after_removal;
-use crate::{Case, DocumentId, DocumentText, Error, LabeledRegion, PageInfo, RedactionPlan, RedactionRegion, Result};
+use crate::case::{Position, page_after_removal};
+use crate::{Case, DocumentId, DocumentText, Error, LabeledRegion, PageInfo, PersonRedaction, RedactionPlan, RedactionRegion, Result};
 
 /// Vùng che không gắn Thực thể nào: người dùng vẽ tay (`id` do giao diện đặt),
 /// hay Đề xuất đặt lên một con dấu (`id` dạng `dau-<số>`). Kéo, đổi cỡ, xoá như
@@ -125,6 +125,20 @@ impl ReviewState {
         self.manual_regions.iter().map(ManualRegion::labeled).collect()
     }
 
+    /// Dấu vân tay những gì thấy được khi Duyệt Tài liệu `doc`: Bản đã che
+    /// (kể cả Vùng che vẽ tay), chỗ Chưa chắc, chỗ Giữ lại và Cách che Người
+    /// của Hồ sơ. Đổi Cách che Người thì mọi Tài liệu có Người đều đổi theo.
+    pub(crate) fn visible_fingerprint(
+        &self,
+        doc: DocumentId,
+    ) -> Option<(String, Vec<Position>, Vec<RedactionRegion>, PersonRedaction)> {
+        let pages = self.case.document_pages(doc).ok()?;
+        let output = self.redaction_plan_for(doc).ok()?.fingerprint();
+        let kept: Vec<RedactionRegion> =
+            self.case.kept_regions().into_iter().map(|r| r.region).filter(|r| pages.contains(&r.page)).collect();
+        Some((output, self.case.uncertain_places(&pages), kept, self.case.person_redaction()))
+    }
+
     /// Các trang `gone` vừa bị gỡ khỏi Hồ sơ: bỏ Vùng che vẽ tay và chỗ đã Đề
     /// xuất con dấu trên đó, đánh số lại trang phía sau.
     fn forget_pages(&mut self, gone: Range<usize>) {
@@ -141,8 +155,8 @@ impl ReviewState {
 
     /// Gỡ Tài liệu `doc` khỏi trạng thái Duyệt (xem [`Case::remove_document`]),
     /// cùng Vùng che vẽ tay và chỗ đã Đề xuất con dấu trên trang của nó. Không
-    /// Hoàn tác được.
-    pub(crate) fn remove_document(&mut self, doc: DocumentId) -> Result<()> {
+    /// Hoàn tác được (lịch sử nằm ở [`Review`]).
+    pub fn remove_document(&mut self, doc: DocumentId) -> Result<()> {
         let gone = self.case.document_pages(doc)?;
         self.case.remove_document(doc)?;
         self.forget_pages(gone);
@@ -208,12 +222,10 @@ impl Review {
     }
 
     /// Gỡ Tài liệu `doc` khỏi Hồ sơ (xem [`Case::remove_document`]), cùng Vùng
-    /// che vẽ tay trên trang của nó. Không Hoàn tác được: lịch sử Hoàn tác bị
-    /// xoá, vì các trạng thái trong đó còn Tài liệu này.
+    /// che vẽ tay và chỗ đã Đề xuất con dấu trên trang của nó. Không Hoàn tác
+    /// được: lịch sử Hoàn tác bị xoá, vì các trạng thái trong đó còn Tài liệu này.
     pub fn remove_document(&mut self, doc: DocumentId) -> Result<()> {
-        let gone = self.state.case.document_pages(doc)?;
-        self.state.case.remove_document(doc)?;
-        self.state.forget_pages(gone);
+        self.state.remove_document(doc)?;
         self.undo.clear();
         self.redo.clear();
         Ok(())
@@ -283,16 +295,10 @@ impl Review {
         Some(changed)
     }
 
-    /// Các Tài liệu mà trạng thái hiện tại khác `before` ở chỗ thấy được khi Duyệt
-    /// Tài liệu đó: Bản đã che, chỗ Chưa chắc, chỗ Giữ lại.
+    /// Các Tài liệu mà trạng thái hiện tại khác `before` ở chỗ thấy được khi
+    /// Duyệt Tài liệu đó (xem [`ReviewState::visible_fingerprint`]).
     fn changed_since(&self, before: &ReviewState) -> Vec<DocumentId> {
-        let seen = |s: &ReviewState, doc| {
-            let pages = s.case.document_pages(doc).ok()?;
-            let output = s.redaction_plan_for(doc).ok()?.fingerprint();
-            let kept: Vec<RedactionRegion> =
-                s.case.kept_regions().into_iter().map(|r| r.region).filter(|r| pages.contains(&r.page)).collect();
-            Some((output, s.case.uncertain_places(&pages), kept))
-        };
+        let seen = |s: &ReviewState, doc| s.visible_fingerprint(doc);
         let docs = self.state.case.documents().into_iter().map(|d| d.id);
         docs.filter(|&doc| seen(&self.state, doc) != seen(before, doc)).collect()
     }

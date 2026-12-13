@@ -22,7 +22,7 @@ import {
   onOcrEvents,
   openDocument,
   pickPdfs,
-  type DocId,
+  type TabId,
   type EntityTypeInfo,
   type ExportProgress,
   type OcrChoice,
@@ -41,7 +41,7 @@ const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
 
 /** Một tab: một Tài liệu đang mở. */
 interface Tab {
-  doc: DocId;
+  doc: TabId;
   path: string;
   name: string;
   pages: PageInfo[];
@@ -50,7 +50,7 @@ interface Tab {
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** Bỏ khoá `doc` khỏi một bảng theo Tài liệu. */
-function without<T>(m: Record<DocId, T>, doc: DocId): Record<DocId, T> {
+function without<T>(m: Record<TabId, T>, doc: TabId): Record<TabId, T> {
   const rest = { ...m };
   delete rest[doc];
   return rest;
@@ -60,16 +60,16 @@ export function App() {
   const [tabs, setTabsState] = useState<Tab[]>([]);
   /** Bản mới nhất của `tabs`, cho các việc chạy qua nhiều lần `await`. */
   const tabsRef = useRef<Tab[]>([]);
-  const [active, setActive] = useState<DocId | null>(null);
-  const [ocrByDoc, setOcrByDoc] = useState<Record<DocId, Ocr>>({});
+  const [active, setActive] = useState<TabId | null>(null);
+  const [ocrByDoc, setOcrByDoc] = useState<Record<TabId, Ocr>>({});
   const [queue, setQueue] = useState<OcrQueue>({ running: null, waiting: [] });
-  const [startedAt, setStartedAt] = useState<Record<DocId, number>>({});
+  const [startedAt, setStartedAt] = useState<Record<TabId, number>>({});
   /** Có thay đổi chưa xuất Bản đã che (hay lưu Dữ liệu chuẩn). */
-  const [dirty, setDirty] = useState<Record<DocId, boolean>>({});
+  const [dirty, setDirty] = useState<Record<TabId, boolean>>({});
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   /** Đếm số lần sửa từng Tài liệu, để biết có sửa gì trong lúc đang xuất không. */
-  const revisions = useRef<Record<DocId, number>>({});
+  const revisions = useRef<Record<TabId, number>>({});
   const [exporting, setExporting] = useState<ExportProgress | null>(null);
   const [exportingAll, setExportingAll] = useState(false);
   /** Thông báo chung (mở lỗi, kết quả "Xuất tất cả"). */
@@ -92,11 +92,11 @@ export function App() {
     setTabsState(tabsRef.current);
   };
 
-  const markChanged = useCallback((doc: DocId) => {
+  const markChanged = useCallback((doc: TabId) => {
     revisions.current[doc] = (revisions.current[doc] ?? 0) + 1;
     setDirty((d) => (d[doc] ? d : { ...d, [doc]: true }));
   }, []);
-  const markSaved = useCallback((doc: DocId) => setDirty((d) => ({ ...d, [doc]: false })), []);
+  const markSaved = useCallback((doc: TabId) => setDirty((d) => ({ ...d, [doc]: false })), []);
 
   useEffect(() => {
     void fetchEntityTypes().then(setTypes);
@@ -144,8 +144,8 @@ export function App() {
    */
   async function openPaths(paths: string[]) {
     const errors: string[] = [];
-    let opened: DocId | null = null;
-    let existing: DocId | null = null;
+    let opened: TabId | null = null;
+    let existing: TabId | null = null;
     for (const path of paths) {
       try {
         const o = await openDocument(path, effectiveOcrEngine, personRedaction);
@@ -240,7 +240,7 @@ export function App() {
    */
   const exportOneRef = useRef(exportOne);
   exportOneRef.current = exportOne;
-  const exportDoc = useCallback((doc: DocId) => {
+  const exportDoc = useCallback((doc: TabId) => {
     const t = tabsRef.current.find((x) => x.doc === doc);
     return t ? exportOneRef.current(t) : Promise.resolve(null);
   }, []);

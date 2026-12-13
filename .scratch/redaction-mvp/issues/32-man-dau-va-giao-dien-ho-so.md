@@ -4,7 +4,7 @@
 
 **Blocked by:** 30, 31
 
-**Status:** chưa làm
+**Status:** in-progress (pha A xong: backend Hồ sơ đa Tài liệu dùng chung; tiếp pha B: màn đầu + khung Hồ sơ)
 
 Màn đầu:
 - [ ] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất

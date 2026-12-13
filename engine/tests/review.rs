@@ -537,3 +537,59 @@ fn marking_ground_truth_can_be_switched_on_after_clearing() {
     review.set_marking_ground_truth(true).expect("Hồ sơ không còn Thực thể");
     assert!(marking(&review));
 }
+
+#[test]
+fn removing_a_document_drops_manual_regions_and_seal_suggestions_on_its_pages() {
+    let mut case = Case::empty();
+    let first = case
+        .add_document("cao-trang.pdf", lines_doc(&[&["Bị can Nguyễn Văn An, sinh năm 1985."]]))
+        .unwrap();
+    case.add_document("ban-an.pdf", lines_doc(&[&["Bị hại là ông Trần Văn Bình."]])).unwrap();
+    let mut review = Review::new(case);
+    // Vẽ tay trên Tài liệu đầu, Đề xuất con dấu trên Tài liệu sau.
+    review.change(|s| {
+        s.add_manual_region(drawn("vung-1", 10.0));
+        Ok(())
+    }).unwrap();
+    review.change(|s| {
+        s.add_manual_region(ManualRegion {
+            id: "vung-2".into(),
+            region: region(1, (150.0, 65.0, 40.0, 25.0)),
+            seal: false,
+        });
+        Ok(())
+    }).unwrap();
+    review.change(|s| {
+        s.suggest_seals(vec![region(1, (300.0, 65.0, 40.0, 25.0))]);
+        Ok(())
+    }).unwrap();
+    assert_eq!(review.state().manual_regions().len(), 3);
+
+    review.remove_document(first).unwrap();
+
+    let state = review.state();
+    // Chỉ còn Vùng che của Tài liệu sau, đánh số trang lại từ 0.
+    assert_eq!(state.manual_regions().len(), 2);
+    assert!(state.manual_regions().iter().all(|r| r.region.page == 0));
+    // Đề xuất lại không đặt Vùng che con dấu ở chỗ cũ.
+    let mut again = state.clone();
+    again.suggest_seals(vec![region(0, (150.0, 65.0, 40.0, 25.0))]);
+    assert_eq!(again.manual_regions().len(), 2, "chỗ đã Đề xuất con dấu không đặt lại");
+    // Gỡ Tài liệu xoá lịch sử Hoàn tác.
+    assert!(!review.can_undo(), "Gỡ Tài liệu không Hoàn tác được");
+}
+
+#[test]
+fn undoing_a_person_redaction_change_reports_its_document() {
+    // Hồ sơ chưa có Thực thể: đổi Cách che Người không đổi Vùng che nào, nhưng
+    // Tên nhãn tương lai đổi theo nên vẫn tính là đổi Tài liệu đó.
+    let mut review = opened();
+    let doc = review.state().case().documents()[0].id;
+    review
+        .change(|s| {
+            s.case_mut().set_person_redaction(engine::PersonRedaction::GivenName);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(review.undo().expect("Hoàn tác được"), [doc]);
+}

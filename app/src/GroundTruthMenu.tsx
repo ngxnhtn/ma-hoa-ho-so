@@ -9,14 +9,14 @@ import {
   saveGroundTruth,
   setMarkingGroundTruth,
   type CaseView,
-  type DocId,
+  type TabId,
 } from "./engine";
 
 /** Chế độ đánh dấu Dữ liệu chuẩn làm gì (chú thích trên thanh công cụ và menu). */
 export const MARKING_HINT = "Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt";
 
 interface Props {
-  doc: DocId;
+  doc: TabId;
   documentPath: string;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;

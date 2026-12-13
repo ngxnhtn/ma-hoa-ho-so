@@ -367,6 +367,28 @@ impl Store {
         Ok(())
     }
 
+    /// Tên Hồ sơ.
+    pub fn case_name(&self, id: CaseId) -> Result<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT name FROM cases WHERE id = ?1", [id.0 as i64], |row| row.get(0)).map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Error::Store("không có trong kho".into()),
+            other => Error::Store(other.to_string()),
+        })
+    }
+
+    /// Thư mục xuất lần trước của Hồ sơ (`None`: chưa xuất lần nào).
+    pub fn export_dir(&self, id: CaseId) -> Result<Option<PathBuf>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT export_dir FROM cases WHERE id = ?1", [id.0 as i64], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Error::Store("không có trong kho".into()),
+            other => Error::Store(other.to_string()),
+        })
+        .map(|dir| dir.map(PathBuf::from))
+    }
+
     /// Mở Hồ sơ: dựng lại đủ Tài liệu, OCR, trạng thái Duyệt, Cách che Người như
     /// lúc đóng app.
     pub fn open_case(&self, id: CaseId) -> Result<ReopenedCase> {

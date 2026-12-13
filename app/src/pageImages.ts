@@ -1,6 +1,6 @@
 // Ảnh các trang của một Tài liệu: giữ lại trang đã xem và dựng sẵn trang lân
 // cận, để lật trang không phải chờ dựng lại.
-import { renderPage, type DocId } from "./engine";
+import { renderPage, type TabId } from "./engine";
 
 export class PageImages {
   private pending = new Map<number, Promise<string>>();
@@ -9,7 +9,7 @@ export class PageImages {
   private epoch = 0;
 
   constructor(
-    private readonly doc: DocId,
+    private readonly doc: TabId,
     /** Độ phân giải các ảnh trong bộ nhớ này. */
     readonly dpi: number,
     /** Số trang giữ tối đa; bỏ trang xa trang đang xem nhất khi vượt. */

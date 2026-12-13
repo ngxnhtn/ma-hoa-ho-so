@@ -3,11 +3,11 @@
 // hệ điều hành (hộp lưu của macOS không có chỗ chọn loại file).
 import { save } from "@tauri-apps/plugin-dialog";
 import { FileSpreadsheet, FileText, Table } from "lucide-react";
-import { defaultReferenceTablePath, exportReferenceTable, type DocId, type TableFormat } from "./engine";
+import { defaultReferenceTablePath, exportReferenceTable, type TabId, type TableFormat } from "./engine";
 import { TABLE_FORMATS } from "./referenceTable";
 
 interface Props {
-  doc: DocId;
+  doc: TabId;
   documentPath: string;
   /** OCR đã xong (Hồ sơ đã có). */
   caseReady: boolean;
