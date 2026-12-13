@@ -321,6 +321,20 @@ input[type="radio"] {
   color: var(--text);
   box-shadow: var(--shadow-sm);
 }
+/* Thẻ Chưa chắc: chữ hổ phách đậm để dễ chú ý khi còn chỗ chưa duyệt. */
+.segmented button.seg-review {
+  color: var(--warn);
+  font-weight: 650;
+}
+.segmented button.seg-review:hover {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.segmented button.seg-review[aria-selected="true"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
 
 .badge {
   display: inline-flex;
@@ -1206,10 +1220,6 @@ input[type="radio"] {
 .review-ribbon .btn {
   flex: none;
   pointer-events: none;
-}
-/* Hộp duyệt chỗ chưa chắc: rộng hơn hộp thoại thường để vừa câu hỏi và các lựa chọn. */
-.review-dialog {
-  width: min(560px, calc(100vw - 32px));
 }
 /* Dòng Thực thể có chỗ Chưa chắc: vạch hổ phách bên trái. */
 .entity-row.uncertain {

@@ -1,6 +1,7 @@
-// Duyệt các chỗ Chưa chắc: dải cảnh báo dưới thanh công cụ mở hộp thoại duyệt,
-// câu hỏi "là ai?" cho từng chỗ (cũng dùng ở màn chi tiết Thực thể), và chế độ
-// hỏi lần lượt từng câu trong hộp thoại (phím 1–9 để chọn, chọn xong sang câu sau).
+// Duyệt các chỗ Chưa chắc: dải cảnh báo dưới thanh công cụ mở thẻ Chưa chắc
+// ở cột phải, câu hỏi "là ai?" cho từng chỗ (cũng dùng ở màn chi tiết Thực
+// thể), và chế độ hỏi lần lượt từng câu trong thẻ (phím 1–9 để chọn, chọn xong
+// sang câu sau).
 import { useEffect, useRef } from "react";
 import { CircleCheck, ChevronRight, TriangleAlert, X } from "lucide-react";
 import type { CaseView, EntityId, EntityView, MentionRef, MentionView } from "./engine";
@@ -154,9 +155,7 @@ export function NeedsReviewWizard({
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // Hộp duyệt của chính chế độ này không chặn phím; menu, hộp thoại khác hay
-      // popover đang mở thì nhường phím cho chúng.
-      if (document.querySelector(".menu, .popover, .dialog:not(.review-dialog)")) return;
+      if (document.querySelector(".menu, .dialog, .popover")) return;
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") return onExit();

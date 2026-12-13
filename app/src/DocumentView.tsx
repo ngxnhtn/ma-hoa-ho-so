@@ -1,6 +1,7 @@
 // Màn Duyệt của một Tài liệu (một tab). Thanh công cụ: lịch sử và công cụ bên
 // trái, điều hướng ở giữa, Xuất bên phải. Còn chỗ Chưa chắc thì dải cảnh báo
-// ngay dưới thanh công cụ, bấm để mở hộp duyệt từng chỗ. Giữa: trang đang xem. Cột phải (kéo
+// ngay dưới thanh công cụ, bấm để mở thẻ Chưa chắc ở cột phải và duyệt từng
+// chỗ (trang nhảy theo câu hỏi). Giữa: trang đang xem. Cột phải (kéo
 // mép trái để đổi bề rộng): Vùng che vẽ tay đang chọn, rồi hai thẻ Thực thể và
 // Tìm để che. Mọi tab của cùng một Hồ sơ dùng chung Thực thể, Lần nhắc và lịch
 // sử Hoàn tác; tab bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
@@ -35,7 +36,6 @@ import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { setSidebarWidth, SIDEBAR_MIN } from "./sidePrefs";
 import { NeedsReviewRibbon, NeedsReviewWizard, mentionKey, needsReviewItems, type Choice } from "./NeedsReview";
-import { Dialog } from "./Dialog";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, ocrFinished, type Ocr } from "./OcrBanner";
 import { SuggestDialog } from "./SuggestDialog";
@@ -164,7 +164,7 @@ function DocumentViewImpl(p: Props) {
   const areaRef = useRef<HTMLElement>(null);
   /** Công cụ "Vẽ Vùng che" (như giữ Shift); tắt: bôi đen chữ. */
   const [drawMode, setDrawMode] = useState(false);
-  const [sideTab, setSideTab] = useState<"entities" | "search">("entities");
+  const [sideTab, setSideTab] = useState<"entities" | "review" | "search">("entities");
   /** Tiền tố id riêng của tab này (nhiều tab cùng mở). */
   const sideId = `doc-${doc}-side`;
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -198,7 +198,7 @@ function DocumentViewImpl(p: Props) {
   const pageStart = caseState.documents.find((d) => d.id === p.engineDoc)?.start ?? 0;
   /** Trang Hồ sơ có thuộc Tài liệu đang xem không. */
   const inDoc = (casePage: number) => casePage >= pageStart && casePage < pageStart + pages.length;
-  /** Đang hỏi lần lượt các chỗ Chưa chắc: câu thứ mấy; `null`: không hỏi. */
+  /** Đang hỏi câu thứ mấy trong thẻ Chưa chắc (`null`: chưa mở thẻ). */
   const [askIndex, setAskIndex] = useState<number | null>(null);
   /** Vùng che vẽ tay chưa gắn Thực thể. */
   const regions = caseState.manual_regions;
@@ -303,7 +303,11 @@ function DocumentViewImpl(p: Props) {
     [caseState, pageStart, pages.length],
   );
   const needsReviewKeys = useMemo(() => new Set(needsReview.map((i) => mentionKey(i.at))), [needsReview]);
-  const askItem = askIndex === null ? null : (needsReview[askIndex] ?? null);
+  /** Câu đang hỏi trong thẻ Chưa chắc (kẹp trong danh sách, vì trả lời ở màn
+   * chi tiết cũng làm danh sách ngắn lại); chỉ nhảy trang khi đang ở thẻ đó. */
+  const reviewIndex =
+    sideTab === "review" ? Math.min(askIndex ?? 0, Math.max(needsReview.length - 1, 0)) : null;
+  const askItem = reviewIndex === null ? null : (needsReview[reviewIndex] ?? null);
 
   // Đang hỏi lần lượt: trang nhảy tới chỗ của câu đang hỏi và chọn nó (cả sau
   // mỗi lần trả lời, vì Hồ sơ đổi thì bỏ chọn).
@@ -323,13 +327,16 @@ function DocumentViewImpl(p: Props) {
     p.onJumpDone();
   }, [p.pendingJump, caseState.documents, pageStart]);
 
-  /** Hỏi lần lượt từ câu `index` (`null`: thôi hỏi, về danh sách). */
-  const askEach = useCallback((index: number | null) => {
-    if (index !== null) {
-      setFocused(null);
-      setSideTab("entities");
-    }
+  /** Mở thẻ Chưa chắc ở câu `index` (duyệt trong cột phải, trang nhảy theo). */
+  const openReview = useCallback((index: number) => {
+    setFocused(null);
     setAskIndex(index);
+    setSideTab("review");
+  }, []);
+  /** Rời thẻ Chưa chắc, về danh sách Thực thể. */
+  const closeReview = useCallback(() => {
+    setAskIndex(null);
+    setSideTab("entities");
   }, []);
 
   /**
@@ -340,7 +347,7 @@ function DocumentViewImpl(p: Props) {
     setSelectedMention(at);
     if (!at) return;
     const k = needsReview.findIndex((i) => i.at.entity === at.entity && i.at.index === at.index);
-    if (k >= 0) return askEach(k);
+    if (k >= 0) return openReview(k);
     setAskIndex(null);
     setSideTab("entities");
     setFocused(at.entity);
@@ -471,7 +478,7 @@ function DocumentViewImpl(p: Props) {
         `Còn ${needsReview.length} chỗ chưa chắc là của ai trong Tài liệu này. Các chỗ này vẫn được che, nhưng có thể sai Tên nhãn.`,
         { title: "Còn chỗ chưa chắc", kind: "warning", okLabel: "Vẫn xuất", cancelLabel: "Duyệt trước" },
       );
-      if (!go) return askEach(0);
+      if (!go) return openReview(0);
     }
     const message = await p.onExport(doc);
     if (message) setStatus(message);
@@ -760,7 +767,7 @@ function DocumentViewImpl(p: Props) {
           {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}` : "Xuất Bản đã che"}
         </button>
       </div>
-      {needsReview.length > 0 && <NeedsReviewRibbon count={needsReview.length} onStart={() => askEach(0)} />}
+      {needsReview.length > 0 && <NeedsReviewRibbon count={needsReview.length} onStart={() => openReview(0)} />}
       <OcrBanner ocr={p.ocr} pages={pages.length} startedAt={p.ocrStartedAt} />
       {choosingSuggest && (
         <SuggestDialog
@@ -769,21 +776,6 @@ function DocumentViewImpl(p: Props) {
           onStart={(types, seals) => void onSuggest(types, seals)}
           onClose={() => setChoosingSuggest(false)}
         />
-      )}
-      {askIndex !== null && (
-        <Dialog title="Duyệt chỗ chưa chắc" onClose={() => askEach(null)} className="review-dialog">
-          <NeedsReviewWizard
-            items={needsReview}
-            index={askIndex}
-            entities={caseState.entities}
-            active={p.active}
-            onChoose={choose}
-            onSkip={() => askEach(askIndex + 1)}
-            onRestart={() => askEach(0)}
-            onExit={() => askEach(null)}
-            docStart={pageStart}
-          />
-        </Dialog>
       )}
       <div className="workspace">
         <main className="canvas-area" ref={areaRef} style={{ cursor: drawing ? "crosshair" : undefined }}>
@@ -844,9 +836,19 @@ function DocumentViewImpl(p: Props) {
                 <Tags size={15} />
                 Thực thể
                 {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
+              </button>
+              <button
+                role="tab"
+                id={`${sideId}-review-tab`}
+                aria-controls={`${sideId}-review`}
+                aria-selected={sideTab === "review"}
+                onClick={() => openReview(askIndex ?? 0)}
+                className={needsReview.length > 0 ? "seg-review" : undefined}
+              >
+                <TriangleAlert size={15} />
+                Chưa chắc
                 {needsReview.length > 0 && (
                   <span className="badge badge-uncertain" title={`${needsReview.length} chỗ chưa chắc là của ai`}>
-                    <TriangleAlert size={11} />
                     {needsReview.length}
                   </span>
                 )}
@@ -913,6 +915,25 @@ function DocumentViewImpl(p: Props) {
             />
           </div>
           <div
+            className="sidebar-panel"
+            role="tabpanel"
+            id={`${sideId}-review`}
+            aria-labelledby={`${sideId}-review-tab`}
+            hidden={sideTab !== "review"}
+          >
+            <NeedsReviewWizard
+              items={needsReview}
+              index={reviewIndex ?? 0}
+              entities={caseState.entities}
+              active={p.active && sideTab === "review"}
+              onChoose={(at, c) => void choose(at, c)}
+              onSkip={() => setAskIndex((reviewIndex ?? 0) + 1)}
+              onRestart={() => setAskIndex(0)}
+              onExit={closeReview}
+              docStart={pageStart}
+            />
+          </div>
+          <div
             className="sidebar-body"
             role="tabpanel"
             id={`${sideId}-search`}
@@ -968,7 +989,7 @@ function DocumentViewImpl(p: Props) {
         {ocrDone && <span>{activeEntities} Thực thể bị che</span>}
         {regions.length > 0 && <span>{regions.length} Vùng che vẽ tay chưa gắn</span>}
         {needsReview.length > 0 && (
-          <button className="statusbar-warn" onClick={() => askEach(0)} title="Duyệt các chỗ chưa chắc">
+          <button className="statusbar-warn" onClick={() => openReview(0)} title="Duyệt các chỗ chưa chắc">
             <TriangleAlert size={12} />
             {needsReview.length} chỗ chưa chắc
           </button>
