@@ -8,8 +8,10 @@ interface Props {
   title: string;
   onClose(): void;
   children: ReactNode;
-  /** Các nút ở chân hộp thoại. */
-  footer: ReactNode;
+  /** Các nút ở chân hộp thoại; bỏ trống khi nội dung đã có nút riêng. */
+  footer?: ReactNode;
+  /** Lớp thêm cho hộp thoại (ví dụ hộp rộng hơn). */
+  className?: string;
 }
 
 export function Dialog(p: Props) {
@@ -46,7 +48,7 @@ export function Dialog(p: Props) {
   return (
     <div className="overlay" onClick={p.onClose}>
       <div
-        className="dialog"
+        className={`dialog${p.className ? ` ${p.className}` : ""}`}
         ref={ref}
         role="dialog"
         aria-modal="true"
@@ -61,7 +63,7 @@ export function Dialog(p: Props) {
           </button>
         </div>
         {p.children}
-        <div className="dialog-footer">{p.footer}</div>
+        {p.footer && <div className="dialog-footer">{p.footer}</div>}
       </div>
     </div>
   );

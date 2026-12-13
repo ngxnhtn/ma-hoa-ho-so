@@ -1162,23 +1162,35 @@ input[type="radio"] {
 
 /* ---------- Chỗ Chưa chắc ---------- */
 
-/* Thanh báo đầu thẻ Thực thể: lối vào hỏi lần lượt. */
-.uncertain-banner {
+/* Dải cảnh báo dưới thanh công cụ: cả dải là một nút mở hộp duyệt. */
+.review-ribbon {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 10px 12px 0;
-  padding: 10px 10px 10px 12px;
-  border: 1px solid var(--warn-border);
-  border-left: 4px solid var(--warn-strong);
-  border-radius: var(--radius-lg);
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--warn-border);
   background: var(--warn-soft);
+  color: var(--warn);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.uncertain-banner-icon {
+.review-ribbon:hover {
+  background: #fdefd6;
+}
+.review-ribbon:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  position: relative;
+  z-index: 1;
+}
+.review-ribbon-icon {
   flex: none;
   color: var(--warn-strong);
 }
-.uncertain-banner-text {
+.review-ribbon-text {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1187,12 +1199,17 @@ input[type="radio"] {
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
-.uncertain-banner-text b {
+.review-ribbon-text b {
   font-size: var(--text-md);
   color: var(--warn);
 }
-.uncertain-banner .btn {
+.review-ribbon .btn {
   flex: none;
+  pointer-events: none;
+}
+/* Hộp duyệt chỗ chưa chắc: rộng hơn hộp thoại thường để vừa câu hỏi và các lựa chọn. */
+.review-dialog {
+  width: min(560px, calc(100vw - 32px));
 }
 /* Dòng Thực thể có chỗ Chưa chắc: vạch hổ phách bên trái. */
 .entity-row.uncertain {

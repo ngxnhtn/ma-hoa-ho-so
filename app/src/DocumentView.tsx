@@ -1,5 +1,6 @@
 // Màn Duyệt của một Tài liệu (một tab). Thanh công cụ: lịch sử và công cụ bên
-// trái, điều hướng ở giữa, Xuất bên phải. Giữa: trang đang xem. Cột phải (kéo
+// trái, điều hướng ở giữa, Xuất bên phải. Còn chỗ Chưa chắc thì dải cảnh báo
+// ngay dưới thanh công cụ, bấm để mở hộp duyệt từng chỗ. Giữa: trang đang xem. Cột phải (kéo
 // mép trái để đổi bề rộng): Vùng che vẽ tay đang chọn, rồi hai thẻ Thực thể và
 // Tìm để che. Mọi tab của cùng một Hồ sơ dùng chung Thực thể, Lần nhắc và lịch
 // sử Hoàn tác; tab bị ẩn giữ nguyên trạng thái nhưng bỏ ảnh trang khỏi bộ nhớ.
@@ -33,7 +34,8 @@ import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
 import { PageImages } from "./pageImages";
 import { TextLayer, type TextSelection } from "./TextLayer";
 import { setSidebarWidth, SIDEBAR_MIN } from "./sidePrefs";
-import { mentionKey, needsReviewItems, type Choice } from "./NeedsReview";
+import { NeedsReviewRibbon, NeedsReviewWizard, mentionKey, needsReviewItems, type Choice } from "./NeedsReview";
+import { Dialog } from "./Dialog";
 import { SelectionMenu } from "./SelectionMenu";
 import { OcrBanner, ocrFinished, type Ocr } from "./OcrBanner";
 import { SuggestDialog } from "./SuggestDialog";
@@ -758,6 +760,7 @@ function DocumentViewImpl(p: Props) {
           {p.exportProgress ? `Đang xuất ${p.exportProgress.done}/${p.exportProgress.total}` : "Xuất Bản đã che"}
         </button>
       </div>
+      {needsReview.length > 0 && <NeedsReviewRibbon count={needsReview.length} onStart={() => askEach(0)} />}
       <OcrBanner ocr={p.ocr} pages={pages.length} startedAt={p.ocrStartedAt} />
       {choosingSuggest && (
         <SuggestDialog
@@ -766,6 +769,21 @@ function DocumentViewImpl(p: Props) {
           onStart={(types, seals) => void onSuggest(types, seals)}
           onClose={() => setChoosingSuggest(false)}
         />
+      )}
+      {askIndex !== null && (
+        <Dialog title="Duyệt chỗ chưa chắc" onClose={() => askEach(null)} className="review-dialog">
+          <NeedsReviewWizard
+            items={needsReview}
+            index={askIndex}
+            entities={caseState.entities}
+            active={p.active}
+            onChoose={choose}
+            onSkip={() => askEach(askIndex + 1)}
+            onRestart={() => askEach(0)}
+            onExit={() => askEach(null)}
+            docStart={pageStart}
+          />
+        </Dialog>
       )}
       <div className="workspace">
         <main className="canvas-area" ref={areaRef} style={{ cursor: drawing ? "crosshair" : undefined }}>
@@ -891,11 +909,7 @@ function DocumentViewImpl(p: Props) {
               }}
               onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
               onRemoveMention={async (at) => setCase(await removeMention(doc, at))}
-              needsReview={needsReview}
-              askIndex={askIndex}
-              onAskIndex={askEach}
               onChoose={(at, c) => void choose(at, c)}
-              active={p.active}
             />
           </div>
           <div

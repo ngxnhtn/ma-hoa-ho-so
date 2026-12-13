@@ -1,25 +1,30 @@
-// Duyệt các chỗ Chưa chắc: thanh báo ở đầu thẻ Thực thể, câu hỏi "là ai?" cho
-// từng chỗ (cũng dùng ở màn chi tiết Thực thể), và chế độ hỏi lần lượt từng câu
-// (phím 1–9 để chọn, chọn xong sang câu sau).
+// Duyệt các chỗ Chưa chắc: dải cảnh báo dưới thanh công cụ mở hộp thoại duyệt,
+// câu hỏi "là ai?" cho từng chỗ (cũng dùng ở màn chi tiết Thực thể), và chế độ
+// hỏi lần lượt từng câu trong hộp thoại (phím 1–9 để chọn, chọn xong sang câu sau).
 import { useEffect, useRef } from "react";
 import { CircleCheck, ChevronRight, TriangleAlert, X } from "lucide-react";
 import type { CaseView, EntityId, EntityView, MentionRef, MentionView } from "./engine";
 import { LabelChip } from "./LabelChip";
 
-/** Thanh báo khi còn chỗ Chưa chắc: lối vào chế độ hỏi lần lượt. */
-export function NeedsReviewBanner({ count, onStart }: { count: number; onStart(): void }) {
+/** Dải cảnh báo dưới thanh công cụ khi còn chỗ Chưa chắc: cả dải là một nút mở hộp duyệt. */
+export function NeedsReviewRibbon({ count, onStart }: { count: number; onStart(): void }) {
   return (
-    <div className="uncertain-banner" role="status">
-      <TriangleAlert size={18} className="uncertain-banner-icon" />
-      <div className="uncertain-banner-text">
+    <button
+      type="button"
+      className="review-ribbon"
+      onClick={onStart}
+      aria-label={`${count} chỗ chưa chắc là của ai. Bấm để bắt đầu duyệt`}
+    >
+      <TriangleAlert size={16} className="review-ribbon-icon" aria-hidden />
+      <span className="review-ribbon-text">
         <b>{count} chỗ chưa chắc là của ai</b>
-        <span>Phần mềm đang tạm đoán nên có thể sai Tên nhãn. Cần bạn chọn.</span>
-      </div>
-      <button className="btn btn-warn btn-sm" onClick={onStart}>
+        <span>Phần mềm đang tạm đoán nên có thể sai Tên nhãn. Bấm để duyệt từng chỗ.</span>
+      </span>
+      <span className="btn btn-warn btn-sm" aria-hidden>
         Duyệt {count} chỗ
         <ChevronRight size={14} />
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }
 
@@ -149,7 +154,9 @@ export function NeedsReviewWizard({
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector(".menu, .dialog, .popover")) return;
+      // Hộp duyệt của chính chế độ này không chặn phím; menu, hộp thoại khác hay
+      // popover đang mở thì nhường phím cho chúng.
+      if (document.querySelector(".menu, .popover, .dialog:not(.review-dialog)")) return;
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") return onExit();

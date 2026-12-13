@@ -1,13 +1,11 @@
-// Thẻ Thực thể của cột phải. Đầu thẻ: thanh báo chỗ Chưa chắc (nếu có), ô lọc,
-// chip lọc (Trang này, Giữ lại), cách xếp và Cách che Người. Dưới: danh sách
-// Thực thể (nhóm theo Nhãn che thu gọn được, hoặc phẳng), rồi nhóm Vùng che
-// không gắn Thực thể. Bấm một Thực thể thì màn chi tiết (EntityDetail) thay chỗ
-// danh sách; đang hỏi lần lượt các chỗ Chưa chắc (NeedsReviewWizard) thì màn đó.
+// Thẻ Thực thể của cột phải. Đầu thẻ: ô lọc, chip lọc (Trang này, Giữ lại),
+// cách xếp và Cách che Người. Dưới: danh sách Thực thể (nhóm theo Nhãn che
+// thu gọn được, hoặc phẳng), rồi nhóm Vùng che không gắn Thực thể. Bấm một
+// Thực thể thì màn chi tiết (EntityDetail) thay chỗ danh sách.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
 import { LabelChip } from "./LabelChip";
-import { NeedsReviewBanner, NeedsReviewWizard } from "./NeedsReview";
-import type { Choice, NeedsReviewItem } from "./NeedsReview";
+import type { Choice } from "./NeedsReview";
 import {
   SEAL_LABEL,
   type EntityEdit,
@@ -60,15 +58,8 @@ interface Props {
   onMerge(from: EntityId, into: EntityId): Promise<void>;
   onSplit(id: EntityId, indices: number[]): Promise<void>;
   onRemoveMention(at: MentionRef): Promise<void>;
-  /** Các chỗ Chưa chắc, theo thứ tự trên trang. */
-  needsReview: NeedsReviewItem[];
-  /** Đang hỏi lần lượt: câu thứ mấy trong `needsReview`; `null`: không hỏi. */
-  askIndex: number | null;
-  onAskIndex(index: number | null): void;
-  /** Trả lời "là ai?" cho một chỗ Chưa chắc. */
+  /** Trả lời "là ai?" cho một chỗ Chưa chắc (ở màn chi tiết). */
   onChoose(at: MentionRef, choice: Choice): void;
-  /** Tab đang xem: chỉ tab này nhận phím tắt. */
-  active: boolean;
 }
 
 /** Chip lọc: mỗi lúc một chip. Mặc định chỉ Tài liệu đang xem. */
@@ -154,22 +145,6 @@ export function EntityPanel(p: Props) {
     p.onOpen(id);
   }
 
-  if (p.askIndex !== null) {
-    return (
-      <NeedsReviewWizard
-        items={p.needsReview}
-        index={p.askIndex}
-        entities={p.entities}
-        active={p.active}
-        onChoose={p.onChoose}
-        onSkip={() => p.onAskIndex((p.askIndex ?? 0) + 1)}
-        onRestart={() => p.onAskIndex(0)}
-        onExit={() => p.onAskIndex(null)}
-        docStart={p.docStart}
-      />
-    );
-  }
-
   if (openEntity) {
     const at = shown.indexOf(openEntity.id);
     const go = (i: number) => p.onOpen(shown[i]);
@@ -227,7 +202,6 @@ export function EntityPanel(p: Props) {
 
   return (
     <>
-      {p.needsReview.length > 0 && <NeedsReviewBanner count={p.needsReview.length} onStart={() => p.onAskIndex(0)} />}
       <div className="list-tools">
         <div className="filter-field">
           <Search size={14} className="filter-icon" />
