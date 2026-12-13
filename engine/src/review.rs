@@ -34,7 +34,7 @@ impl ManualRegion {
 }
 
 /// Những gì một thao tác Duyệt đổi được. Vùng che tính theo trang của Hồ sơ.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ReviewState {
     /// Luôn có: Tài liệu chưa OCR xong (hay OCR thất bại) vẫn giữ chỗ trong Hồ
     /// sơ, trang không có chữ, vẫn vẽ Vùng che tay được.
@@ -139,6 +139,16 @@ impl ReviewState {
         self.suggested_seals.retain_mut(renumber);
     }
 
+    /// Gỡ Tài liệu `doc` khỏi trạng thái Duyệt (xem [`Case::remove_document`]),
+    /// cùng Vùng che vẽ tay và chỗ đã Đề xuất con dấu trên trang của nó. Không
+    /// Hoàn tác được.
+    pub(crate) fn remove_document(&mut self, doc: DocumentId) -> Result<()> {
+        let gone = self.case.document_pages(doc)?;
+        self.case.remove_document(doc)?;
+        self.forget_pages(gone);
+        Ok(())
+    }
+
     /// Lấy Vùng che vẽ tay ra (để gắn vào Thực thể).
     pub fn take_manual_region(&mut self, id: &str) -> Result<RedactionRegion> {
         let i = self.manual_regions.iter().position(|r| r.id == id).ok_or_else(|| Error::UnknownRegion(id.into()))?;
@@ -151,17 +161,26 @@ const UNDO_STEPS: usize = 200;
 
 /// Trạng thái Duyệt hiện tại của một Hồ sơ kèm lịch sử Hoàn tác chung cho mọi
 /// Tài liệu. Mỗi bước lưu nguyên trạng thái trước đó; bản sao Hồ sơ dùng chung
-/// văn bản OCR nên rẻ.
-#[derive(Debug, Default)]
+/// văn bản OCR nên rẻ. Lịch sử Hoàn tác không ghi ra JSON: kho không lưu lịch sử
+/// (ADR-0003), mở lại Hồ sơ là mở `state`.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Review {
     state: ReviewState,
+    #[serde(skip)]
     undo: Vec<ReviewState>,
+    #[serde(skip)]
     redo: Vec<ReviewState>,
 }
 
 impl Review {
     pub fn new(case: Case) -> Self {
         Self { state: ReviewState { case, ..ReviewState::default() }, undo: Vec::new(), redo: Vec::new() }
+    }
+
+    /// Dựng lại Duyệt từ trạng thái đã lưu trong kho (ticket 31): lịch sử Hoàn
+    /// tác trống, như vừa mở app.
+    pub fn from_state(state: ReviewState) -> Self {
+        Self { state, undo: Vec::new(), redo: Vec::new() }
     }
 
     pub fn state(&self) -> &ReviewState {

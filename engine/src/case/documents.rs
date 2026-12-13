@@ -12,6 +12,23 @@ use serde::{Deserialize, Serialize};
 use super::{Case, UNPLACED};
 use crate::{DocumentText, Error, Mention, PageInfo, PageText, Result};
 
+/// `Arc<T>` ghi ra JSON như `T` (serde không derive cho Arc mặc định).
+pub(crate) mod arc_text {
+    use std::sync::Arc;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::super::super::DocumentText;
+
+    pub(crate) fn serialize<S: Serializer>(text: &Arc<DocumentText>, s: S) -> Result<S::Ok, S::Error> {
+        (**text).serialize(s)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<DocumentText>, D::Error> {
+        Ok(Arc::new(DocumentText::deserialize(d)?))
+    }
+}
+
 /// Số trang mới của trang `page` sau khi các trang `gone` bị gỡ khỏi Hồ sơ;
 /// `None` khi chính nó bị gỡ.
 pub(crate) fn page_after_removal(page: usize, gone: &Range<usize>) -> Option<usize> {
@@ -40,7 +57,7 @@ pub struct CaseDocument {
     pub has_text: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct DocumentEntry {
     pub(super) id: DocumentId,
     pub(super) name: String,

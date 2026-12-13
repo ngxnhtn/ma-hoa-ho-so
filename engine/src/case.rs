@@ -148,7 +148,7 @@ pub struct MentionRef {
     pub index: usize,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Entity {
     id: EntityId,
     entity_type: EntityType,
@@ -182,7 +182,7 @@ fn automatic_label(e: &Entity, n: usize) -> String {
 }
 
 /// Thực thể do người dùng tạo hay sinh ra từ Đề xuất.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Origin {
     User,
     Suggestion,
@@ -198,10 +198,11 @@ const UNPLACED: Position = (usize::MAX, usize::MAX, 0);
 pub(crate) const MENTION_PADDING_PT: f32 = 1.0;
 
 /// Sao chép rẻ (văn bản OCR dùng chung giữa các bản sao), để lưu từng bước
-/// Hoàn tác.
-#[derive(Debug, Clone, PartialEq)]
+/// Hoàn tác. Ghi ra JSON được, để lưu Hồ sơ trong kho của app (ticket 31).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Case {
     /// Trang của mọi Tài liệu, nối theo thứ tự `documents`.
+    #[serde(with = "crate::case::documents::arc_text")]
     text: Arc<DocumentText>,
     documents: Vec<DocumentEntry>,
     next_document: u64,
@@ -584,6 +585,11 @@ impl Case {
             self.needs_review.remove(&at);
             self.confirmed.remove(&at);
         }
+    }
+
+    /// Số chỗ Chưa chắc còn lại trên mọi Tài liệu của Hồ sơ.
+    pub fn uncertain_count(&self) -> usize {
+        self.needs_review.len()
     }
 
     /// Cách che Người của Hồ sơ.

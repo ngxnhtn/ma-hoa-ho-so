@@ -21,6 +21,7 @@ mod reference_table;
 mod review;
 mod search;
 mod seal;
+pub mod store;
 mod suggest;
 mod text;
 mod truth;
@@ -40,6 +41,7 @@ pub use reference_table::{ReferenceRow, ReferenceTable, TableFormat, reference_t
 pub use review::{ManualRegion, Review, ReviewState, SEAL_LABEL};
 pub use search::{Mention, MentionContext, QueryKind, SearchOptions, WordSpan, search};
 pub use seal::find_seals;
+pub use store::{CaseId, CaseSummary, DocId, ExportInfo, NewCase, NewDocument, ReopenedCase, SCHEMA_VERSION, StoredDocument, Store};
 pub use suggest::{Suggestion, suggest};
 pub use text::{DocumentText, PageText, Rect, Word, fold};
 pub use truth::{GroundTruth, TruthEntity, ground_truth_path};
@@ -88,6 +90,8 @@ pub enum Error {
     PageCountMismatch { expected: usize, got: usize },
     #[error("Dữ liệu chuẩn chỉ dùng được trong Hồ sơ có đúng một Tài liệu")]
     GroundTruthNeedsOneDocument,
+    #[error("kho Hồ sơ: {0}")]
+    Store(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
