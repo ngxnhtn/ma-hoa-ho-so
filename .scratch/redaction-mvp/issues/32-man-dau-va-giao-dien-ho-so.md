@@ -44,3 +44,4 @@ Kiểm tra:
   4. Cột phải mặc định theo Tài liệu đang xem, chip "Cả Hồ sơ"; màn chi tiết nhóm Lần nhắc theo Tài liệu.
   5. × trên tab là Gỡ Tài liệu, có hỏi lại, không Hoàn tác được.
   6. Xuất tất cả nhớ thư mục lần trước của từng Hồ sơ.
+- 2026-12-14, sửa lỗi mở Hồ sơ cũ treo ở "Đang chờ OCR": backend `open_case` trả `needs_ocr: false` cho Tài liệu đã có OCR trong kho (không xếp hàng, không bắn `ocr-finished` — đúng), nhưng frontend không đọc cờ này nên `ocrOf` rơi xuống `queued` mãi, DocumentView không tải Hồ sơ. Fix ở `showCase` (App.tsx): tab nào `needs_ocr === false` mà chưa có trạng thái thì đánh dấu `done` ngay; giữ nguyên trạng thái đã biết để không đè tab đang OCR dở (nhánh `already_open`). Không liên quan thay đổi ribbon Chưa chắc (dải đó không đụng luồng OCR).

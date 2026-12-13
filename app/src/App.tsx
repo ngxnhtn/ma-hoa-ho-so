@@ -206,6 +206,12 @@ export function App() {
       active: active !== undefined ? active : (opened.tabs[0]?.doc ?? null),
     });
     for (const t of opened.tabs) refreshExport(t.doc);
+    for (const t of opened.tabs) {
+      // Tài liệu đã OCR xong từ trước (mở Hồ sơ cũ): backend không chạy OCR
+      // nên không có sự kiện ocr-finished — đánh dấu xong ngay. Giữ nguyên
+      // trạng thái đã biết (tab mở sẵn mà OCR còn đang chạy).
+      if (!t.needs_ocr) setOcrByDoc((m) => (m[t.doc] ? m : { ...m, [t.doc]: { state: "done" } }));
+    }
     if (opened.tabs[0]) refreshUncertain(opened.tabs[0].doc);
   }
 
