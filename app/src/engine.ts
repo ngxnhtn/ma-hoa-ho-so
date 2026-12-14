@@ -64,6 +64,8 @@ export interface EntityView {
   category: string | null;
   /** Tên nhãn tuỳ chỉnh (khi có, `label` chính là nó). */
   custom_label: string | null;
+  /** Vai trò tố tụng của Người; `null` khi chưa gán (Thực thể khác luôn `null`). */
+  role: string | null;
   value: string;
   mention_count: number;
   first_page: number;
@@ -325,6 +327,9 @@ export const addMentions = (
 ) => invoke<CaseView>("add_mentions", { doc, target, mentions, details: details ?? null, declined: declined ?? null });
 export const removeEntity = (doc: TabId, id: EntityId) => invoke<CaseView>("remove_entity", { doc, id });
 export const setKept = (doc: TabId, id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { doc, id, kept });
+/** Gán vai trò tố tụng cho Thực thể (giao diện chỉ cho Người); rỗng thì xoá. Một lần gán là một bước Hoàn tác. */
+export const setEntityRole = (doc: TabId, id: EntityId, role: string | null) =>
+  invoke<CaseView>("set_entity_role", { doc, id, role });
 /** Gắn Vùng che vẽ tay `id` vào Thực thể (Vùng che rời danh sách vẽ tay). */
 export const attachManualRegion = (doc: TabId, id: string, target: Target, details?: NewEntityDetails) =>
   invoke<CaseView>("attach_manual_region", { doc, id, target, details: details ?? null });

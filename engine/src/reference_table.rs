@@ -58,6 +58,8 @@ pub struct ReferenceRow {
     pub entity_type: EntityType,
     /// Nhãn che tự đặt của Thực thể Khác.
     pub category: Option<String>,
+    /// Vai trò tố tụng của Người; Thực thể khác luôn `None`.
+    pub role: Option<String>,
     /// Giá trị gốc.
     pub value: String,
     pub kept: bool,
@@ -76,6 +78,7 @@ impl ReferenceRow {
             category: e.category,
             value: e.value,
             kept: e.kept,
+            role: e.role,
             mentions: e.mentions.len(),
             documents,
         }
@@ -84,17 +87,18 @@ impl ReferenceRow {
 
 /// Các cột chữ, theo thứ tự; tiếp theo là [`MENTIONS_COLUMN`] (số), rồi
 /// [`DOCUMENTS_COLUMN`] khi Hồ sơ có từ hai Tài liệu.
-const TEXT_COLUMNS: [&str; 5] = ["Tên nhãn", "Nhãn che", "Nhãn che tự đặt", "Giá trị gốc", "Giữ lại"];
+const TEXT_COLUMNS: [&str; 6] = ["Tên nhãn", "Nhãn che", "Nhãn che tự đặt", "Vai trò", "Giá trị gốc", "Giữ lại"];
 const MENTIONS_COLUMN: &str = "Số Lần nhắc";
 const DOCUMENTS_COLUMN: &str = "Tài liệu";
 
 impl ReferenceRow {
     /// Các ô chữ của dòng, theo [`TEXT_COLUMNS`].
-    fn text_cells(&self) -> [String; 5] {
+    fn text_cells(&self) -> [String; 6] {
         [
             self.label.clone().unwrap_or_default(),
             self.entity_type.name().to_string(),
             self.category.clone().unwrap_or_default(),
+            self.role.clone().unwrap_or_default(),
             self.value.clone(),
             if self.kept { "Có".into() } else { String::new() },
         ]
@@ -119,7 +123,7 @@ impl ReferenceTable {
     /// CSV có BOM UTF-8 (Excel mới đọc đúng tiếng Việt), xuống dòng CRLF, ô có
     /// dấu phẩy, ngoặc kép hay xuống dòng thì nằm trong ngoặc kép.
     pub fn to_csv(&self) -> Vec<u8> {
-        let line = |text: [String; 5], mentions: String, documents: String| {
+        let line = |text: [String; 6], mentions: String, documents: String| {
             let documents = self.several_documents().then_some(documents);
             let cells = text.into_iter().chain([mentions]).chain(documents);
             cells.map(|c| csv_cell(&c)).collect::<Vec<_>>().join(",")
@@ -168,7 +172,7 @@ impl ReferenceTable {
     }
 
     /// Văn bản đọc được trong mọi trình soạn thảo: mỗi Thực thể một dòng
-    /// ("Người #1: Nguyễn Văn A (Tên người, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …";
+    /// ("Người #1: Nguyễn Văn An (Tên người, Bị can, 5 Lần nhắc)"; Giữ lại: "(Giữ lại) …";
     /// Hồ sơ nhiều Tài liệu: "(Tên người, 5 Lần nhắc; cao-trang.pdf, ban-an.pdf)"),
     /// xuống dòng CRLF.
     pub fn to_txt(&self) -> Vec<u8> {
@@ -178,6 +182,10 @@ impl ReferenceTable {
             let kind = match &r.category {
                 Some(c) => format!("{}: {c}", r.entity_type.name()),
                 None => r.entity_type.name().to_string(),
+            };
+            let kind = match &r.role {
+                Some(role) => format!("{kind}, {role}"),
+                None => kind,
             };
             let documents =
                 if self.several_documents() { format!("; {}", r.documents.join(", ")) } else { String::new() };

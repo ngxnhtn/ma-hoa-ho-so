@@ -92,6 +92,8 @@ pub enum Error {
     GroundTruthNeedsOneDocument,
     #[error("kho Hồ sơ: {0}")]
     Store(String),
+    #[error("Vai trò chỉ gán được cho Người")]
+    NotPerson,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

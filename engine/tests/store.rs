@@ -227,6 +227,25 @@ fn review_state_survives_reopening() {
 }
 
 #[test]
+fn role_survives_reopening() {
+    let s = store();
+    let (case, doc) = case_with_document(&s, "Vụ A");
+    s.set_ocr(case, doc, &ocr()).unwrap();
+    let mut review_case = engine::Case::empty();
+    review_case.add_document("cao-trang.pdf", ocr()).unwrap();
+    let an = common::add_entity(&mut review_case, "Nguyễn Văn An", EntityType::Person);
+    review_case.set_role(an, Some("Bị can")).unwrap();
+    let mut state = engine::ReviewState::default();
+    *state.case_mut() = review_case;
+    s.set_review(case, &state).unwrap();
+
+    let reopened = s.open_case(case).unwrap();
+    let back = reopened.review.expect("còn trạng thái Duyệt");
+    let role = back.case().entities().into_iter().find(|e| e.value == "Nguyễn Văn An").unwrap().role;
+    assert_eq!(role.as_deref(), Some("Bị can"));
+}
+
+#[test]
 fn person_redaction_survives_reopening() {
     let s = store();
     let case = s.create_case(NewCase { name: "Vụ A".into(), person_redaction: PersonRedaction::GivenName }).unwrap();

@@ -125,6 +125,8 @@ pub struct LabeledEntity {
     pub suggested: bool,
     /// Nhãn che tự đặt của Thực thể Nhãn che Khác ("Trường học").
     pub category: Option<String>,
+    /// Vai trò tố tụng của Người (xem `Entity::role`); Thực thể khác luôn `None`.
+    pub role: Option<String>,
     /// Tên nhãn tuỳ chỉnh người dùng đặt (khi có, `label` chính là nó).
     pub custom_label: Option<String>,
     /// `None` khi Giữ lại: Thực thể không bị che thì không có Tên nhãn.
@@ -157,6 +159,11 @@ struct Entity {
     origin: Origin,
     category: Option<String>,
     custom_label: Option<String>,
+    /// Vai trò tố tụng của Người (bị can, nhân chứng…), do người dùng gán; một
+    /// Người một vai cho cả Hồ sơ. Chỉ để tổ chức và tìm, không đổi cách che.
+    /// Kho lưu từ trước khi có trường này mở lên vẫn được (`default`).
+    #[serde(default)]
+    role: Option<String>,
     /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
 }
@@ -452,6 +459,18 @@ impl Case {
         Ok(())
     }
 
+    /// Gán vai trò tố tụng cho Người; chuỗi rỗng hoặc khoảng trắng thì xoá.
+    /// Thực thể khác không có vai trò.
+    pub fn set_role(&mut self, id: EntityId, role: Option<&str>) -> Result<()> {
+        let i = self.index_of(id)?;
+        if self.entities[i].entity_type != EntityType::Person {
+            return Err(Error::NotPerson);
+        }
+        let role = role.map(str::trim).filter(|r| !r.is_empty());
+        self.entity_mut(id)?.role = role.map(str::to_string);
+        Ok(())
+    }
+
     /// Mọi chỗ khớp `query` trong các Tài liệu, không vắt qua hai Tài liệu.
     fn find_text(&self, query: &str, opts: SearchOptions) -> Vec<Mention> {
         search_parts(&self.text, query, opts, &self.document_starts())
@@ -672,6 +691,7 @@ impl Case {
                 kept: e.kept,
                 suggested: e.origin == Origin::Suggestion,
                 category: e.category.clone(),
+                role: e.role.clone(),
                 custom_label: e.custom_label.clone(),
                 label,
                 value: e.value.clone(),
@@ -792,6 +812,7 @@ impl Case {
             origin,
             category: None,
             custom_label: None,
+            role: None,
             mentions,
         });
         self.entities.last_mut().expect("vừa thêm")

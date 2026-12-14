@@ -5,6 +5,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
 import { LabelChip } from "./LabelChip";
+import { RoleSelect } from "./RoleSelect";
 import type { Choice } from "./NeedsReview";
 import {
   SEAL_LABEL,
@@ -43,6 +44,10 @@ interface Props {
   typeFilter: EntityType | null;
   /** Chip lọc lúc mới mở thẻ; mặc định "Tài liệu này" (thẻ Người: "Cả Hồ sơ", khớp huy hiệu đếm cả Hồ sơ). */
   defaultChip?: Chip;
+  /** Hiện dropdown Vai trò trên mỗi dòng (thẻ Người); màn chi tiết Người luôn có. */
+  showRole: boolean;
+  /** Gán vai trò cho Người (một bước Hoàn tác). */
+  onRole(id: EntityId, role: string | null): Promise<void>;
   /** Thực thể đang mở ở màn chi tiết (tô sáng trên trang). */
   open: EntityId | null;
   onOpen(id: EntityId | null): void;
@@ -106,7 +111,10 @@ export function EntityPanel(p: Props) {
   const pool = p.typeFilter ? p.entities.filter((e) => e.entity_type === p.typeFilter) : p.entities;
   const poolRegions = p.typeFilter ? [] : p.manualRegions;
   const entityMatches = (e: EntityView) =>
-    (!needle || [e.value, e.label ?? "", e.category ?? "", ...e.mentions.map((m) => m.text)].some((s) => fold(s).includes(needle))) &&
+    (!needle ||
+      [e.value, e.label ?? "", e.category ?? "", e.role ?? "", ...e.mentions.map((m) => m.text)].some((s) =>
+        fold(s).includes(needle),
+      )) &&
     (chip === "all" ||
       (chip === "doc" && e.mentions.some((m) => inDoc(m.page))) ||
       (chip === "kept" && e.kept));
@@ -178,6 +186,7 @@ export function EntityPanel(p: Props) {
         onSplit={p.onSplit}
         onChoose={p.onChoose}
         onRemoveMention={p.onRemoveMention}
+        onRole={(id, role) => p.onRole(id, role)}
         documents={p.documents}
         currentDoc={p.currentDoc}
       />
@@ -318,6 +327,8 @@ export function EntityPanel(p: Props) {
                         onOpen={() => open(r.entity.id)}
                         onKeep={p.onKeep}
                         onRemove={p.onRemove}
+                        showRole={p.showRole}
+                        onRole={(id, role) => void p.onRole(id, role)}
                       />
                     ) : (
                       <RegionRow
@@ -404,6 +415,8 @@ function EntityRow({
   onOpen,
   onKeep,
   onRemove,
+  showRole,
+  onRole,
 }: {
   entity: EntityView;
   inDoc: number | null;
@@ -412,6 +425,9 @@ function EntityRow({
   onOpen(): void;
   onKeep(id: EntityId, kept: boolean): void;
   onRemove(id: EntityId): void;
+  /** Hiện dropdown Vai trò dưới dòng (thẻ Người). */
+  showRole: boolean;
+  onRole(id: EntityId, role: string | null): void;
 }) {
   const pages = [...new Set(e.mentions.map((m) => m.page))];
   const meta = [
@@ -458,6 +474,11 @@ function EntityRow({
           </button>
         </span>
       </div>
+      {showRole && e.entity_type === "Person" && (
+        <div className="entity-role">
+          <RoleSelect value={e.role} onChange={(r) => onRole(e.id, r)} />
+        </div>
+      )}
     </li>
   );
 }

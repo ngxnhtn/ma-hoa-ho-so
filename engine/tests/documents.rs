@@ -261,9 +261,9 @@ fn the_reference_table_covers_the_whole_case_and_names_the_documents_of_each_ent
     assert_eq!(
         csv[..3],
         [
-            "Tên nhãn,Nhãn che,Nhãn che tự đặt,Giá trị gốc,Giữ lại,Số Lần nhắc,Tài liệu",
-            "Người #1,Tên người,,Nguyễn Văn An,,3,\"cao-trang.pdf; ban-an.pdf\"",
-            "Người #2,Tên người,,Trần Văn Bình,,1,ban-an.pdf",
+            "Tên nhãn,Nhãn che,Nhãn che tự đặt,Vai trò,Giá trị gốc,Giữ lại,Số Lần nhắc,Tài liệu",
+            "Người #1,Tên người,,,Nguyễn Văn An,,3,\"cao-trang.pdf; ban-an.pdf\"",
+            "Người #2,Tên người,,,Trần Văn Bình,,1,ban-an.pdf",
         ]
     );
     let txt = String::from_utf8(table.to_txt()).unwrap();

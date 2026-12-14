@@ -941,6 +941,13 @@ input[type="radio"] {
 .entity-row.kept .entity-value {
   color: var(--text-muted);
 }
+/* Vai trò dưới dòng Thực thể (thẻ Người): luôn thấy, Tab tới được. */
+.entity-role {
+  padding: 2px 8px 6px 24px;
+}
+.role-select {
+  width: 100%;
+}
 /* Tên nhãn: ô tối như ô che trên trang. */
 .label-chip {
   flex: none;

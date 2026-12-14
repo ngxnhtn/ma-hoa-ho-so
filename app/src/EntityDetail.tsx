@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Scissors, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
 import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef, CaseDocumentInfo } from "./engine";
 import { TYPE_COLOR } from "./entityTypeColors";
+import { RoleSelect } from "./RoleSelect";
 import { NeedsReviewQuestion } from "./NeedsReview";
 import type { Choice } from "./NeedsReview";
 
@@ -30,6 +31,8 @@ interface Props {
   /** Trả lời "là ai?" cho một Lần nhắc Chưa chắc. */
   onChoose(at: MentionRef, choice: Choice): void;
   onRemoveMention(at: MentionRef): Promise<void>;
+  /** Gán vai trò cho Người (một bước Hoàn tác). */
+  onRole(id: EntityId, role: string | null): Promise<void>;
   /** Mở từ danh sách: đưa con trỏ phím vào màn chi tiết (Esc, Tab dùng được ngay). */
   takeFocus: boolean;
   /** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào: nhóm Lần nhắc theo Tài liệu. */
@@ -303,6 +306,12 @@ export function EntityDetail(p: Props) {
               Giữ lại
             </button>
           </div>
+          {e.entity_type === "Person" && (
+            <>
+              <label htmlFor={`${id}-role`}>Vai trò</label>
+              <RoleSelect id={`${id}-role`} value={e.role} onChange={(r) => void run(() => p.onRole(e.id, r))} />
+            </>
+          )}
         </div>
 
         <div className="actions detail-actions">

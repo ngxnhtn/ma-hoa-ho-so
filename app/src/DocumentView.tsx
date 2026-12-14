@@ -59,6 +59,7 @@ import {
   updateManualRegion,
   editEntity,
   setKept,
+  setEntityRole,
   setPersonRedaction,
   search,
   suggest,
@@ -370,6 +371,18 @@ function DocumentViewImpl(p: Props) {
     }
   }
 
+  /** Gán vai trò cho Người (một bước Hoàn tác). */
+  async function setRole(id: EntityId, role: string | null) {
+    try {
+      const before = caseState.entities.find((e) => e.id === id)?.role ?? null;
+      setCase(await setEntityRole(doc, id, role));
+      if (role && role !== before) setStatus(`Vai trò: ${role} (${MOD_KEY}Z để Hoàn tác)`);
+      else if (!role && before) setStatus(`Đã xoá vai trò (${before}) (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
   /** Trả lời "là ai?" cho chỗ Chưa chắc `at` (một bước Hoàn tác). */
   async function choose(at: MentionRef, choice: Choice) {
     const owner = caseState.entities.find((e) => e.id === at.entity);
@@ -606,6 +619,8 @@ function DocumentViewImpl(p: Props) {
         onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
         typeFilter={typeFilter}
         defaultChip={defaultChip}
+        showRole={typeFilter === "Person"}
+        onRole={setRole}
         open={focused}
         onOpen={openEntity}
         selectedMention={selectedMention}

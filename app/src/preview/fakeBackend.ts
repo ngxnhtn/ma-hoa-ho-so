@@ -225,6 +225,8 @@ interface CaseState {
   loneOwner: Map<string, number>;
   loneConfirmed: Set<string>;
   loneRemoved: Set<string>;
+  /** Vai trò tố tụng của Người; Thực thể khác luôn `null`. */
+  roles: Map<number, string>;
   /** Lần xuất gần nhất từng Tài liệu: vân tay kế hoạch xuất lúc đó. */
   exports: Map<number, string>;
 }
@@ -241,6 +243,7 @@ function freshState(personRedaction: PersonRedaction): CaseState {
     loneOwner: new Map(),
     loneConfirmed: new Set(),
     loneRemoved: new Set(),
+    roles: new Map(),
     exports: new Map(),
   };
 }
@@ -372,6 +375,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       label: kept ? null : e.label,
       category: null,
       custom_label: null,
+      role: cs.roles.get(e.id) ?? null,
       value: e.value,
       mention_count: mentions.length,
       first_page: mentions[0]?.page ?? 0,
@@ -693,12 +697,19 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       if (args.kept) cs!.kept.add(Number(args.id));
       else cs!.kept.delete(Number(args.id));
       return step();
+    case "set_entity_role": {
+      const r = typeof args.role === "string" ? args.role.trim() : "";
+      if (r) cs!.roles.set(Number(args.id), r);
+      else cs!.roles.delete(Number(args.id));
+      return step();
+    }
     case "remove_entity":
       cs!.removed.add(Number(args.id));
       return step();
     case "clear":
       for (const e of ENTITIES) cs!.removed.add(e.id);
       cs!.kept.clear();
+      cs!.roles.clear();
       doc!.manual = [];
       cs!.cleared = true;
       return step();

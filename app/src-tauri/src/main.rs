@@ -291,6 +291,8 @@ struct EntityView {
     label: Option<String>,
     category: Option<String>,
     custom_label: Option<String>,
+    /// Vai trò tố tụng của Người; `None` khi chưa gán (Thực thể khác luôn `None`).
+    role: Option<String>,
     value: String,
     mention_count: usize,
     first_page: usize,
@@ -396,6 +398,7 @@ fn entity_views(case: &Case) -> Vec<EntityView> {
             suggested: e.suggested,
             category: e.category,
             custom_label: e.custom_label,
+            role: e.role,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             needs_review: e.needs_review.iter().filter(|r| **r).count(),
@@ -731,6 +734,13 @@ fn edit_entity(
     session: State<Session>,
 ) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.edit_entity(id, entity_type, category.as_deref(), custom_label.as_deref()))
+}
+
+/// Gán vai trò tố tụng cho Thực thể (giao diện chỉ cho Người); rỗng thì xoá.
+/// Một lần gán là một bước Hoàn tác.
+#[tauri::command]
+fn set_entity_role(doc: TabId, id: EntityId, role: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.set_role(id, role.as_deref()))
 }
 
 /// Người dùng chọn Lần nhắc `at` là của Thực thể `to` (có thể chính Thực thể
@@ -1442,6 +1452,7 @@ fn main() {
             merge_entities,
             split_entity,
             edit_entity,
+            set_entity_role,
             move_mention,
             default_ground_truth_path,
             save_ground_truth,

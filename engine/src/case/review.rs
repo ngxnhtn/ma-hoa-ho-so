@@ -6,17 +6,23 @@ use crate::{EntityType, Error, Mention, Result};
 impl Case {
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
     /// biến mất. Cờ Chưa chắc giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
+    /// Vai trò giữ của `into`; `into` chưa có thì nhận vai trò của `from`.
     pub fn merge(&mut self, from: EntityId, into: EntityId) -> Result<()> {
         self.index_of(into)?;
         if from == into {
             return Ok(());
         }
         let source = self.entities.remove(self.index_of(from)?);
+        let into_index = self.index_of(into)?;
+        if self.entities[into_index].role.is_none() {
+            self.entities[into_index].role = source.role;
+        }
         self.receive(into, source.mentions)
     }
 
     /// Tách các Lần nhắc ở vị trí `indices` của `from` thành một Thực thể mới
     /// cùng Nhãn che, Nhãn che tự đặt và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
+    /// Vai trò không sao chép (Thực thể mới là người chưa xác định vai trò).
     /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Chưa chắc.
     pub fn split(&mut self, from: EntityId, indices: &[usize]) -> Result<EntityId> {
         let i = self.index_of(from)?;
@@ -46,11 +52,15 @@ impl Case {
     }
 
     /// Đổi Nhãn che. Nhãn che tự đặt chỉ có nghĩa với Nhãn che Khác nên bị bỏ khi đổi sang Nhãn che khác.
+    /// Vai trò chỉ có nghĩa với Người nên bị bỏ khi đổi sang Nhãn che khác.
     pub fn set_entity_type(&mut self, id: EntityId, entity_type: EntityType) -> Result<()> {
         let e = self.entity_mut(id)?;
         e.entity_type = entity_type;
         if entity_type != EntityType::Other {
             e.category = None;
+        }
+        if entity_type != EntityType::Person {
+            e.role = None;
         }
         Ok(())
     }
@@ -66,14 +76,14 @@ impl Case {
         custom_label: Option<&str>,
     ) -> Result<()> {
         let e = self.entity_mut(id)?;
-        let before = (e.entity_type, e.category.clone());
+        let before = (e.entity_type, e.category.clone(), e.role.clone());
         self.set_entity_type(id, entity_type)?;
         if entity_type == EntityType::Other {
             self.set_category(id, category.unwrap_or_default())?;
         }
         if let Err(clash) = self.set_custom_label(id, custom_label) {
             let e = self.entity_mut(id)?;
-            (e.entity_type, e.category) = before;
+            (e.entity_type, e.category, e.role) = before;
             return Err(clash);
         }
         Ok(())
