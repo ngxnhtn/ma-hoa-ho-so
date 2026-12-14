@@ -22,13 +22,14 @@ import {
   TriangleAlert,
   Redo2,
   Undo2,
+  Users,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { Menu } from "./Menu";
 import { PageCanvas } from "./PageCanvas";
 import { SearchPanel, type SearchRequest } from "./SearchPanel";
-import { EntityPanel } from "./EntityPanel";
+import { EntityPanel, type Chip } from "./EntityPanel";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
@@ -164,7 +165,7 @@ function DocumentViewImpl(p: Props) {
   const areaRef = useRef<HTMLElement>(null);
   /** Công cụ "Vẽ Vùng che" (như giữ Shift); tắt: bôi đen chữ. */
   const [drawMode, setDrawMode] = useState(false);
-  const [sideTab, setSideTab] = useState<"entities" | "review" | "search">("entities");
+  const [sideTab, setSideTab] = useState<"entities" | "person" | "review" | "search">("entities");
   /** Tiền tố id riêng của tab này (nhiều tab cùng mở). */
   const sideId = `doc-${doc}-side`;
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -303,6 +304,8 @@ function DocumentViewImpl(p: Props) {
     [caseState, pageStart, pages.length],
   );
   const needsReviewKeys = useMemo(() => new Set(needsReview.map((i) => mentionKey(i.at))), [needsReview]);
+  /** Số Người trong cả Hồ sơ (huy hiệu nút toolbar và thẻ Người). */
+  const personCount = caseState.entities.filter((e) => e.entity_type === "Person").length;
   /** Câu đang hỏi trong thẻ Chưa chắc (kẹp trong danh sách, vì trả lời ở màn
    * chi tiết cũng làm danh sách ngắn lại); chỉ nhảy trang khi đang ở thẻ đó. */
   const reviewIndex =
@@ -323,21 +326,28 @@ function DocumentViewImpl(p: Props) {
     if (!p.pendingJump || caseState.documents.length === 0) return;
     setPage(p.pendingJump.casePage - pageStart);
     setSelectedMention(p.pendingJump.mention);
-    setSideTab("entities");
+    // Đang xem thẻ Người mà chỗ nhảy tới cũng là Người thì ở lại.
+    const jumpType = p.pendingJump.mention
+      ? caseState.entities.find((e) => e.id === p.pendingJump!.mention!.entity)?.entity_type
+      : null;
+    if (!(sideTab === "person" && jumpType === "Person")) setSideTab("entities");
     p.onJumpDone();
-  }, [p.pendingJump, caseState.documents, pageStart]);
+  }, [p.pendingJump, caseState, pageStart, sideTab]);
 
+  /** Thẻ đã mở Chưa chắc (để "Về danh sách" quay lại đúng chỗ). */
+  const [reviewFrom, setReviewFrom] = useState<"entities" | "person">("entities");
   /** Mở thẻ Chưa chắc ở câu `index` (duyệt trong cột phải, trang nhảy theo). */
-  const openReview = useCallback((index: number) => {
+  function openReview(index: number) {
+    setReviewFrom(sideTab === "person" ? "person" : "entities");
     setFocused(null);
     setAskIndex(index);
     setSideTab("review");
-  }, []);
-  /** Rời thẻ Chưa chắc, về danh sách Thực thể. */
-  const closeReview = useCallback(() => {
+  }
+  /** Rời thẻ Chưa chắc, về lại thẻ đã mở nó. */
+  function closeReview() {
     setAskIndex(null);
-    setSideTab("entities");
-  }, []);
+    setSideTab(reviewFrom);
+  }
 
   /**
    * Chọn (hoặc bỏ chọn) một Lần nhắc trên trang. Chỗ Chưa chắc thì cột hỏi "là
@@ -349,8 +359,15 @@ function DocumentViewImpl(p: Props) {
     const k = needsReview.findIndex((i) => i.at.entity === at.entity && i.at.index === at.index);
     if (k >= 0) return openReview(k);
     setAskIndex(null);
-    setSideTab("entities");
-    setFocused(at.entity);
+    revealEntity(at.entity);
+  }
+
+  /** Mở màn chi tiết mà không đá khỏi thẻ Người khi nó hiện được Thực thể đó. */
+  function revealEntity(id: EntityId) {
+    setFocused(id);
+    if (sideTab === "person" && caseState.entities.find((e) => e.id === id)?.entity_type !== "Person") {
+      setSideTab("entities");
+    }
   }
 
   /** Trả lời "là ai?" cho chỗ Chưa chắc `at` (một bước Hoàn tác). */
@@ -572,9 +589,58 @@ function DocumentViewImpl(p: Props) {
     if (selectedRegion) void apply(updateManualRegion(doc, { ...selectedRegion, seal }));
   }
 
+  /** Khung danh sách Thực thể dùng chung: thẻ Thực thể hiện toàn bộ, thẻ Người
+   * lọc sẵn theo Nhãn Tên người (mặc định chip "Cả Hồ sơ", khớp huy hiệu đếm). */
+  function entityPanel(typeFilter: EntityType | null, defaultChip?: Chip) {
+    return (
+      <EntityPanel
+        entityTypes={p.types}
+        entities={caseState.entities}
+        manualRegions={regions}
+        caseReady={ocrDone}
+        docStart={pageStart}
+        docEnd={pageStart + pages.length}
+        documents={caseState.documents}
+        currentDoc={p.engineDoc}
+        personRedaction={caseState.person_redaction}
+        onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
+        typeFilter={typeFilter}
+        defaultChip={defaultChip}
+        open={focused}
+        onOpen={openEntity}
+        selectedMention={selectedMention}
+        selectedRegion={selectedId}
+        onSelectRegion={(r) => {
+          setPage(r.page - pageStart);
+          setSelectedMention(null);
+          setSelectedId(r.id);
+        }}
+        onGoToMention={(at, n) => {
+          if (inDoc(n)) {
+            setPage(n - pageStart);
+            setSelectedMention(at);
+            return;
+          }
+          const target = caseState.documents.find((d) => n >= d.start && n < d.end);
+          if (target) p.onGoToDoc(target.id, n, at);
+        }}
+        onSearchText={(text, ignoreDiacritics) => setSearchRequest({ text, nonce: Date.now(), ignoreDiacritics })}
+        onRemove={(id) => void apply(removeEntity(doc, id))}
+        onKeep={(id, kept) => void apply(setKept(doc, id, kept))}
+        onEdit={async (id, edit) => setCase(await editEntity(doc, id, edit))}
+        onMerge={async (from, into) => {
+          setCase(await mergeEntities(doc, from, into));
+          setFocused(into);
+        }}
+        onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
+        onRemoveMention={async (at) => setCase(await removeMention(doc, at))}
+        onChoose={(at, c) => void choose(at, c)}
+      />
+    );
+  }
+
   /** Mở màn chi tiết một Thực thể; trang đang xem không có Lần nhắc nào của nó thì sang trang đầu tiên có trong Tài liệu này. */
-  function openEntity(id: EntityId | null) {
-    setFocused(id);
+  function openEntity(id: EntityId | null) {    setFocused(id);
     const e = caseState.entities.find((x) => x.id === id);
     if (e && !e.mentions.some((m) => m.page === page + pageStart)) {
       const first = e.mentions.find((m) => inDoc(m.page));
@@ -656,6 +722,19 @@ function DocumentViewImpl(p: Props) {
         >
           {suggesting ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
           <span className="btn-label">{suggesting ? "Đang đề xuất…" : "Đề xuất che"}</span>
+        </button>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            setFocused(null);
+            setSideTab("person");
+          }}
+          aria-label="Người trong Hồ sơ"
+          title="Xem mọi Người trong Hồ sơ"
+        >
+          <Users size={16} />
+          <span className="btn-label">Người</span>
+          {personCount > 0 && <span className="badge">{personCount}</span>}
         </button>
         {marking && (
           <span className="badge badge-accent" title={MARKING_HINT}>
@@ -839,6 +918,21 @@ function DocumentViewImpl(p: Props) {
               </button>
               <button
                 role="tab"
+                id={`${sideId}-person-tab`}
+                aria-controls={`${sideId}-person`}
+                aria-selected={sideTab === "person"}
+                onClick={() => setSideTab("person")}
+              >
+                <Users size={15} />
+                Người
+                {personCount > 0 && (
+                  <span className="badge" title={`${personCount} người trong Hồ sơ`}>
+                    {personCount}
+                  </span>
+                )}
+              </button>
+              <button
+                role="tab"
                 id={`${sideId}-review-tab`}
                 aria-controls={`${sideId}-review`}
                 aria-selected={sideTab === "review"}
@@ -872,47 +966,16 @@ function DocumentViewImpl(p: Props) {
             aria-labelledby={`${sideId}-entities-tab`}
             hidden={sideTab !== "entities"}
           >
-            <EntityPanel
-              entityTypes={p.types}
-              entities={caseState.entities}
-              manualRegions={regions}
-              caseReady={ocrDone}
-              docStart={pageStart}
-              docEnd={pageStart + pages.length}
-              documents={caseState.documents}
-              currentDoc={p.engineDoc}
-              personRedaction={caseState.person_redaction}
-              onPersonRedaction={(style) => void apply(setPersonRedaction(doc, style))}
-              open={focused}
-              onOpen={openEntity}
-              selectedMention={selectedMention}
-              selectedRegion={selectedId}
-              onSelectRegion={(r) => {
-                setPage(r.page - pageStart);
-                setSelectedMention(null);
-                setSelectedId(r.id);
-              }}
-              onGoToMention={(at, n) => {
-                if (inDoc(n)) {
-                  setPage(n - pageStart);
-                  setSelectedMention(at);
-                  return;
-                }
-                const target = caseState.documents.find((d) => n >= d.start && n < d.end);
-                if (target) p.onGoToDoc(target.id, n, at);
-              }}
-              onSearchText={(text, ignoreDiacritics) => setSearchRequest({ text, nonce: Date.now(), ignoreDiacritics })}
-              onRemove={(id) => void apply(removeEntity(doc, id))}
-              onKeep={(id, kept) => void apply(setKept(doc, id, kept))}
-              onEdit={async (id, edit) => setCase(await editEntity(doc, id, edit))}
-              onMerge={async (from, into) => {
-                setCase(await mergeEntities(doc, from, into));
-                setFocused(into);
-              }}
-              onSplit={async (id, indices) => setCase(await splitEntity(doc, id, indices))}
-              onRemoveMention={async (at) => setCase(await removeMention(doc, at))}
-              onChoose={(at, c) => void choose(at, c)}
-            />
+            {entityPanel(null)}
+          </div>
+          <div
+            className="sidebar-panel"
+            role="tabpanel"
+            id={`${sideId}-person`}
+            aria-labelledby={`${sideId}-person-tab`}
+            hidden={sideTab !== "person"}
+          >
+            {entityPanel("Person", "all")}
           </div>
           <div
             className="sidebar-panel"

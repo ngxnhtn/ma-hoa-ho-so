@@ -39,6 +39,10 @@ interface Props {
   /** `null` khi chưa có Hồ sơ. */
   personRedaction: PersonRedaction | null;
   onPersonRedaction(style: PersonRedaction): void;
+  /** Chỉ hiện Thực thể mang Nhãn che này (thẻ Người lọc sẵn); `null`: hiện toàn bộ. */
+  typeFilter: EntityType | null;
+  /** Chip lọc lúc mới mở thẻ; mặc định "Tài liệu này" (thẻ Người: "Cả Hồ sơ", khớp huy hiệu đếm cả Hồ sơ). */
+  defaultChip?: Chip;
   /** Thực thể đang mở ở màn chi tiết (tô sáng trên trang). */
   open: EntityId | null;
   onOpen(id: EntityId | null): void;
@@ -63,7 +67,7 @@ interface Props {
 }
 
 /** Chip lọc: mỗi lúc một chip. Mặc định chỉ Tài liệu đang xem. */
-type Chip = "doc" | "all" | "kept";
+export type Chip = "doc" | "all" | "kept";
 
 type Row = { kind: "entity"; entity: EntityView } | { kind: "region"; region: ManualRegion };
 
@@ -80,7 +84,7 @@ const PLAIN_REGION = "Ô đen không chữ";
 
 export function EntityPanel(p: Props) {
   const [query, setQuery] = useState("");
-  const [chip, setChip] = useState<Chip>("doc");
+  const [chip, setChip] = useState<Chip>(p.defaultChip ?? "doc");
   const [sort, setSort] = useEntitySort();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
@@ -97,6 +101,10 @@ export function EntityPanel(p: Props) {
   const searching = needle !== "";
 
   const inDoc = (casePage: number) => casePage >= p.docStart && casePage < p.docEnd;
+  /** Vùng làm việc của thẻ: lọc sẵn theo Nhãn che (thẻ Người) thì Vùng che vẽ
+   * tay không gắn Thực thể cũng ẩn theo, vì nó không mang Nhãn che nào. */
+  const pool = p.typeFilter ? p.entities.filter((e) => e.entity_type === p.typeFilter) : p.entities;
+  const poolRegions = p.typeFilter ? [] : p.manualRegions;
   const entityMatches = (e: EntityView) =>
     (!needle || [e.value, e.label ?? "", e.category ?? "", ...e.mentions.map((m) => m.text)].some((s) => fold(s).includes(needle))) &&
     (chip === "all" ||
@@ -106,9 +114,9 @@ export function EntityPanel(p: Props) {
     (!needle || fold(regionName(r)).includes(needle)) && (chip === "all" || (chip === "doc" && inDoc(r.page)));
 
   const sections = useMemo(
-    () => buildSections(p.entities.filter(entityMatches), p.manualRegions.filter(regionMatches), sort, p.entityTypes),
+    () => buildSections(pool.filter(entityMatches), poolRegions.filter(regionMatches), sort, p.entityTypes),
     // entityMatches, regionMatches chỉ đổi theo các giá trị dưới đây.
-    [p.entities, p.manualRegions, sort, p.entityTypes, needle, chip, p.docStart, p.docEnd],
+    [pool, poolRegions, sort, p.entityTypes, needle, chip, p.docStart, p.docEnd],
   );
   const isOpen = (s: Section) => searching || !s.title || !collapsed.has(s.key);
   /** Các Thực thể đang hiện, theo thứ tự trên màn: ‹ › ở màn chi tiết đi theo thứ tự này. */
@@ -119,13 +127,13 @@ export function EntityPanel(p: Props) {
 
   const counts: Record<Chip, number> = {
     doc:
-      p.entities.filter((e) => e.mentions.some((m) => inDoc(m.page))).length +
-      p.manualRegions.filter((r) => inDoc(r.page)).length,
-    all: p.entities.length + p.manualRegions.length,
-    kept: p.entities.filter((e) => e.kept).length,
+      pool.filter((e) => e.mentions.some((m) => inDoc(m.page))).length +
+      poolRegions.filter((r) => inDoc(r.page)).length,
+    all: pool.length + poolRegions.length,
+    kept: pool.filter((e) => e.kept).length,
   };
 
-  const openEntity = p.entities.find((e) => e.id === p.open) ?? null;
+  const openEntity = pool.find((e) => e.id === p.open) ?? null;
 
   // Quay lại từ màn chi tiết: về đúng chỗ đang cuộn, con trỏ phím ở dòng vừa xem.
   useLayoutEffect(() => {
@@ -153,7 +161,7 @@ export function EntityPanel(p: Props) {
         entity={openEntity}
         takeFocus={openedFromList.current}
         entityTypes={p.entityTypes}
-        entities={p.entities}
+        entities={pool}
         position={at >= 0 ? { index: at, total: shown.length } : null}
         onPrev={at > 0 ? () => go(at - 1) : null}
         onNext={at >= 0 && at < shown.length - 1 ? () => go(at + 1) : null}
@@ -176,11 +184,17 @@ export function EntityPanel(p: Props) {
     );
   }
 
-  if (p.entities.length === 0 && p.manualRegions.length === 0) {
+  /** Tên Nhãn che đang lọc sẵn (thẻ Người: "Tên người"); `null`: không lọc. */
+  const filterName = p.typeFilter ? (p.entityTypes.find((t) => t.id === p.typeFilter)?.name ?? p.typeFilter) : null;
+
+  // Thẻ lọc sẵn mà chưa có gì vẫn hiện đủ ô lọc, chip, cách xếp (để đổi chip,
+  // tìm, hoặc sang Đề xuất che) thay vì một khung trống; chỉ thẻ Thực thể mới
+  // cần khung trống riêng khi Hồ sơ chưa có gì.
+  if (!p.typeFilter && pool.length === 0 && poolRegions.length === 0) {
     return (
       <div className="empty">
         <Tags size={28} strokeWidth={1.5} className="empty-icon" />
-        <p>{p.caseReady ? "Chưa có Thực thể nào." : "Chờ OCR xong để duyệt Thực thể."}</p>
+        <p>{p.caseReady ? (filterName ? `Chưa có ${filterName} nào.` : "Chưa có Thực thể nào.") : "Chờ OCR xong để duyệt Thực thể."}</p>
         {p.caseReady && (
           <p className="hint" style={{ marginTop: 4 }}>
             Bôi đen chữ trên trang, dùng Tìm để che, hoặc bấm Đề xuất che để nhận diện tự động.
@@ -273,7 +287,7 @@ export function EntityPanel(p: Props) {
         onKeyDown={moveFocus}
         onScroll={(e) => (savedScroll.current = e.currentTarget.scrollTop)}
       >
-        {nothing && <p className="hint list-empty">{emptyText(chip, searching)}</p>}
+        {nothing && <p className="hint list-empty">{emptyText(chip, searching, filterName)}</p>}
         {sections.map((s) =>
           s.rows.length === 0 ? null : (
             <section key={s.key} aria-label={s.title || "Thực thể"}>
@@ -338,8 +352,9 @@ const CHIPS: { id: Chip; name: string; title: string }[] = [
   { id: "kept", name: "Giữ lại", title: "Thực thể Giữ lại (không che)" },
 ];
 
-function emptyText(chip: Chip, searching: boolean): string {
+function emptyText(chip: Chip, searching: boolean, filterName: string | null): string {
   if (searching) return "Không có Thực thể nào khớp.";
+  if (filterName) return chip === "doc" ? `Tài liệu này chưa có ${filterName} nào.` : `Chưa có ${filterName} nào.`;
   if (chip === "doc") return "Tài liệu này chưa che gì.";
   if (chip === "kept") return "Không có Thực thể nào Giữ lại.";
   return "Không có gì.";
