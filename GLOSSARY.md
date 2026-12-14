@@ -76,6 +76,18 @@ _Avoid_: Cần duyệt (dễ lẫn với bước Duyệt), phân vân
 Trạng thái của một Thực thể được người duyệt chọn không che (ví dụ tên thẩm phán). Mặc định mọi Thực thể đều bị che.
 _Avoid_: whitelist, bỏ qua
 
+**Vai trò** (`Role`):
+Vai trò tố tụng của một Người trong Hồ sơ (bị can, bị hại, nhân chứng…), do người dùng gán; một Người một vai cho cả Hồ sơ. Chỉ để tổ chức và tìm, không đổi cách che hay Tên nhãn, không in lên Bản đã che (có vào Bảng đối chiếu).
+_Avoid_: chức danh, thân phận
+
+**Người chờ**:
+Họ tên kèm Vai trò do người dùng ghi trước khi Hồ sơ có Tài liệu chứa nó; mỗi lần thêm Tài liệu, phần mềm tìm theo luật Che đồng loạt, trúng thì nở thành Thực thể, chưa trúng thì vẫn nằm chờ. Không phải Thực thể nên luật Thực thể rỗng tự bỏ không áp dụng.
+_Avoid_: người định trước, predefined
+
+**Màu che**:
+Màu tô của Vùng che thuộc một Thực thể, chọn trong 5 preset, chung cho màn hình và Bản đã che. Mặc định Người vàng chữ đen, các Nhãn che khác đen chữ trắng; chữ Tên nhãn trên nền ô luôn đủ tương phản đọc.
+_Avoid_: highlight, màu nhãn
+
 **Duyệt** (`Review`):
 Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Tên nhãn, và chọn Thực thể cho các Lần nhắc Chưa chắc, trước khi xuất.
 
