@@ -57,7 +57,7 @@ export function WantedList({
             }}
           />
           <RoleSelect value={role} onChange={setRole} />
-          <button className="btn btn-primary btn-sm" onClick={add} title="Ghi tên để chờ (thêm Tài liệu nhắc tới thì tự che)">
+          <button className="btn btn-primary" onClick={add} title="Ghi tên để chờ (thêm Tài liệu nhắc tới thì tự che)">
             <Plus size={14} />
             Ghi chờ
           </button>

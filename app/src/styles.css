@@ -586,6 +586,7 @@ input[type="radio"] {
   min-height: 0;
   background: var(--surface);
   border-left: 1px solid var(--border);
+  container-type: inline-size;
 }
 /* Mép trái của cột: kéo để đổi bề rộng. */
 .sidebar-resizer {
@@ -616,7 +617,7 @@ input[type="radio"] {
   outline: none;
 }
 .sidebar-tabs {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
 }
 .sidebar-body {
@@ -635,6 +636,83 @@ input[type="radio"] {
 }
 .sidebar-panel[hidden] {
   display: none;
+}
+
+/* Bốn thẻ cột phải: biểu tượng trên, nhãn dưới, số đếm ở góc — vừa cột 300px. */
+.sidebar-tablist {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-hover);
+}
+.sidebar-tablist button {
+  position: relative;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  height: 46px;
+  padding: 5px 2px 4px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+}
+.sidebar-tablist button svg {
+  flex: none;
+}
+.sidebar-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-tablist button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.04);
+}
+.sidebar-tablist .sidebar-tab-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  height: 15px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 650;
+  line-height: 15px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.sidebar-tablist button[aria-selected="true"] .sidebar-tab-count {
+  background: var(--surface-hover);
+  color: var(--text);
+  box-shadow: none;
+}
+.sidebar-tablist button.seg-review {
+  color: var(--warn);
+  font-weight: 650;
+}
+.sidebar-tablist button.seg-review:hover {
+  background: transparent;
+}
+.sidebar-tablist button.seg-review[aria-selected="true"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+.sidebar-tablist .sidebar-tab-count.badge-uncertain {
+  background: var(--warn-strong);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.sidebar-tablist button[aria-selected="true"] .sidebar-tab-count.badge-uncertain {
+  background: var(--warn-strong);
+  color: var(--on-accent);
+  box-shadow: none;
 }
 
 .statusbar {
@@ -760,17 +838,10 @@ input[type="radio"] {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 10px;
   border-bottom: 1px solid var(--border);
 }
-/* Chọn nhiều Thực thể: ô chọn trên dòng + thanh thao tác hàng loạt. */
-.entity-check {
-  flex: none;
-  align-self: center;
-  margin: 0 0 0 6px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
+/* Chọn nhiều Thực thể: thanh thao tác hàng loạt. */
 .bulk-bar {
   display: flex;
   flex-direction: column;
@@ -802,12 +873,24 @@ input[type="radio"] {
 }
 .filter-field .field {
   width: 100%;
-  padding-left: 28px;
+  height: 32px;
+  padding-left: 30px;
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.filter-field .field:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.filter-field .field:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface);
 }
 .filter-icon {
   position: absolute;
   top: 50%;
-  left: 9px;
+  left: 10px;
   transform: translateY(-50%);
   color: var(--text-faint);
   pointer-events: none;
@@ -815,19 +898,19 @@ input[type="radio"] {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface);
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--surface-muted);
   color: var(--text-muted);
-  font: 500 var(--text-sm) var(--font);
+  font: 550 11.5px var(--font);
   cursor: pointer;
   transition: background 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
 }
@@ -837,10 +920,11 @@ input[type="radio"] {
 }
 .chip-count {
   color: var(--text-faint);
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .chip[aria-pressed="true"] {
-  border-color: var(--accent);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -850,26 +934,54 @@ input[type="radio"] {
 .list-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  align-items: center;
+  gap: 6px 8px;
 }
 .inline-select {
   display: inline-flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  font-size: var(--text-sm);
+  font-size: 11.5px;
   color: var(--text-muted);
   white-space: nowrap;
 }
 .inline-select .field {
   flex: 1;
+  height: 26px;
+  min-width: 0;
+  padding: 0 4px 0 7px;
+  border-color: var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.inline-select .field:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 /* Cách che Người chỉ có hai lựa chọn ngắn: nhường chỗ cho ô Xếp. */
 .inline-select + .inline-select {
   flex: none;
 }
 
+/* Cột hẹp (≤ 330px): xếp hai ô chọn xuống hai dòng để không cắt chữ. */
+@container (max-width: 330px) {
+  .list-options {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .inline-select,
+  .inline-select + .inline-select {
+    flex: none;
+    width: 100%;
+  }
+  .inline-select .field {
+    flex: 1;
+  }
+}
 .list-scroll {
   flex: 1;
   min-height: 0;
@@ -887,20 +999,25 @@ input[type="radio"] {
   top: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
-  height: 34px;
+  height: 36px;
   margin: 0;
-  padding: 2px 6px 0;
+  padding: 0 8px 0 2px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 0;
   background: var(--surface);
-  color: var(--text-faint);
-  font: 600 var(--text-xs) var(--font);
-  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  font: 700 10.5px var(--font);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   text-align: left;
   cursor: pointer;
+  box-shadow: 0 1px 0 var(--border);
+}
+.group-title .type-dot {
+  width: 7px;
+  height: 7px;
 }
 .group-title:hover:not(:disabled) {
   color: var(--text);
@@ -912,6 +1029,13 @@ input[type="radio"] {
   flex: 1;
 }
 .group-count {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -924,8 +1048,9 @@ input[type="radio"] {
   position: relative;
   display: flex;
   align-items: stretch;
-  border-radius: var(--radius);
-  transition: background 0.1s var(--ease);
+  margin: 2px 0;
+  border-radius: 8px;
+  transition: background 0.12s var(--ease);
 }
 .entity-row:hover {
   background: var(--surface-hover);
@@ -933,17 +1058,49 @@ input[type="radio"] {
 .entity-row.selected {
   background: var(--accent-soft);
 }
-/* Phần bấm để mở Thực thể: Giá trị gốc, chỗ Chưa chắc, dòng phụ, Tên nhãn. */
+/* Ô chọn nhiều dòng: nét mảnh, đậm màu khi chọn. */
+input.entity-check {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 0 0 10px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s var(--ease), background 0.12s var(--ease);
+}
+input.entity-check:hover {
+  border-color: var(--accent);
+}
+input.entity-check:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input.entity-check:checked::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 1.8px solid var(--on-accent);
+  border-bottom: 1.8px solid var(--on-accent);
+  transform: translateY(-1px) rotate(-45deg);
+}
+/* Phần bấm để mở Thực thể: Giá trị gốc, dòng phụ, Tên nhãn. */
 .entity-main {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 44px;
-  padding: 5px 8px;
+  min-height: 48px;
+  padding: 7px 8px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -960,15 +1117,22 @@ input[type="radio"] {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 .entity-value {
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 .entity-meta {
-  font-size: var(--text-xs);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 5px;
+  row-gap: 1px;
+  font-size: 11px;
+  line-height: 1.35;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -977,7 +1141,28 @@ input[type="radio"] {
 }
 /* Vai trò dưới dòng Thực thể (thẻ Người): luôn thấy, Tab tới được. */
 .entity-role {
-  padding: 2px 8px 6px 24px;
+  padding: 0 8px 7px 34px;
+}
+.entity-role .role-select {
+  width: 190px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 4px 0 7px;
+  border-color: transparent;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.entity-role .role-select:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.entity-role .role-select:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--text);
 }
 .role-select {
   width: 100%;
@@ -1028,28 +1213,36 @@ input[type="radio"] {
 .wanted-form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 7px;
+  padding: 10px;
 }
 .wanted-label {
-  font-size: var(--text-sm);
+  font-size: 11.5px;
+  font-weight: 550;
   color: var(--text-muted);
 }
 .wanted-inputs {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 6px;
 }
 .wanted-inputs .field:first-child {
-  flex: 1;
+  grid-column: 1 / -1;
   min-width: 0;
 }
 .wanted-inputs .role-select {
-  width: auto;
-  max-width: 45%;
+  width: 100%;
+  max-width: none;
+  height: var(--control-h);
+  font-size: var(--text-md);
+}
+.wanted-inputs .btn {
+  height: var(--control-h);
 }
 .wanted-list {
   margin: 0;
-  padding: 0 12px 10px;
+  padding: 0 10px 10px;
   list-style: none;
 }
 .wanted-item {
@@ -1081,11 +1274,14 @@ input[type="radio"] {
 .label-chip {
   flex: none;
   max-width: 45%;
+  min-width: 26px;
   overflow: hidden;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1093,22 +1289,24 @@ input[type="radio"] {
   font-style: italic;
 }
 .label-chip.kept {
-  padding: 1px 6px;
+  padding: 2px 6px;
   border: 1px dashed var(--border-strong);
   background: transparent;
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 550;
 }
 /* Giữ lại, Xoá: hiện khi rê chuột, đè lên Tên nhãn. */
 .row-actions {
   position: absolute;
   top: 50%;
-  right: 4px;
+  right: 6px;
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius);
-  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
   opacity: 0;
   pointer-events: none;
   transform: translateY(-50%);
@@ -1364,7 +1562,7 @@ input[type="radio"] {
   background: #fdefd6;
 }
 .entity-row.uncertain .row-actions {
-  background: #fdefd6;
+  background: var(--surface);
 }
 /* Dòng Chưa chắc đang chọn để làm hàng loạt: giữ nền chọn (và vạch hổ phách). */
 .entity-row.selected.uncertain,
@@ -1372,15 +1570,17 @@ input[type="radio"] {
   background: var(--accent-soft);
 }
 .entity-row.selected.uncertain .row-actions {
-  background: var(--accent-soft);
+  background: var(--surface);
 }
 .entity-uncertain {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.35;
   color: var(--warn);
+  white-space: nowrap;
 }
 
 /* Câu hỏi "là ai?". */

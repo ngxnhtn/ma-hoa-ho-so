@@ -36,7 +36,11 @@ export function RoleSelect({
           onChange(v || null);
         }}
         aria-label="Vai trò"
-        title="Vai trò tố tụng của người này (chỉ để tổ chức và tìm)"
+        title={
+          value
+            ? `Vai trò: ${value} (chỉ để tổ chức và tìm)`
+            : "Chưa có vai trò — chọn vai trò tố tụng của người này (chỉ để tổ chức và tìm)"
+        }
       >
         <option value="">Chưa có vai trò</option>
         {[...ROLE_PRESETS, ...known].map((r) => (

@@ -639,13 +639,15 @@ function EntityRow({
           {typeName && <span className="type-dot" style={{ background: redactionColor(e.color).fill }} />}
           <span className="entity-text">
             <span className="entity-value">{e.value}</span>
-            {needsReview && (
-              <span className="entity-uncertain">
-                <TriangleAlert size={11} />
-                {e.needs_review} chỗ chưa chắc
-              </span>
-            )}
-            <span className="entity-meta">{meta.join(" · ")}</span>
+            <span className="entity-meta">
+              {needsReview && (
+                <span className="entity-uncertain">
+                  <TriangleAlert size={10} />
+                  {e.needs_review} chỗ chưa chắc
+                </span>
+              )}
+              {meta.join(" · ")}
+            </span>
           </span>
           <LabelChip entity={e} />
         </button>

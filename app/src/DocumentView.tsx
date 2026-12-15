@@ -1009,7 +1009,7 @@ function DocumentViewImpl(p: Props) {
             onSealChange={setSelectedSeal}
           />
           <div className="sidebar-tabs">
-            <div className="segmented" role="tablist" aria-label="Cột Duyệt">
+            <div className="segmented sidebar-tablist" role="tablist" aria-label="Cột Duyệt">
               <button
                 role="tab"
                 id={`${sideId}-entities-tab`}
@@ -1017,9 +1017,13 @@ function DocumentViewImpl(p: Props) {
                 aria-selected={sideTab === "entities"}
                 onClick={() => setSideTab("entities")}
               >
-                <Tags size={15} />
-                Thực thể
-                {caseState.entities.length > 0 && <span className="badge">{caseState.entities.length}</span>}
+                <Tags size={16} />
+                <span className="sidebar-tab-label">Thực thể</span>
+                {caseState.entities.length > 0 && (
+                  <span className="badge sidebar-tab-count" title={`${caseState.entities.length} Thực thể`}>
+                    {caseState.entities.length}
+                  </span>
+                )}
               </button>
               <button
                 role="tab"
@@ -1028,10 +1032,10 @@ function DocumentViewImpl(p: Props) {
                 aria-selected={sideTab === "person"}
                 onClick={() => setSideTab("person")}
               >
-                <Users size={15} />
-                Người
+                <Users size={16} />
+                <span className="sidebar-tab-label">Người</span>
                 {personCount > 0 && (
-                  <span className="badge" title={`${personCount} người trong Hồ sơ`}>
+                  <span className="badge sidebar-tab-count" title={`${personCount} người trong Hồ sơ`}>
                     {personCount}
                   </span>
                 )}
@@ -1044,10 +1048,13 @@ function DocumentViewImpl(p: Props) {
                 onClick={() => openReview(askIndex ?? 0)}
                 className={needsReview.length > 0 ? "seg-review" : undefined}
               >
-                <TriangleAlert size={15} />
-                Chưa chắc
+                <TriangleAlert size={16} />
+                <span className="sidebar-tab-label">Chưa chắc</span>
                 {needsReview.length > 0 && (
-                  <span className="badge badge-uncertain" title={`${needsReview.length} chỗ chưa chắc là của ai`}>
+                  <span
+                    className="badge badge-uncertain sidebar-tab-count"
+                    title={`${needsReview.length} chỗ chưa chắc là của ai`}
+                  >
                     {needsReview.length}
                   </span>
                 )}
@@ -1059,8 +1066,8 @@ function DocumentViewImpl(p: Props) {
                 aria-selected={sideTab === "search"}
                 onClick={() => setSideTab("search")}
               >
-                <Search size={15} />
-                Tìm để che
+                <Search size={16} />
+                <span className="sidebar-tab-label">Tìm để che</span>
               </button>
             </div>
           </div>
