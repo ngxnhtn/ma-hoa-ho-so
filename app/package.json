@@ -1,7 +1,7 @@
 {
   "name": "hoso-app",
   "private": true,
-  "version": "2026.12.16",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
