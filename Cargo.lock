@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "2026.12.16"
 dependencies = [
  "ab_glyph",
  "calamine",
@@ -1836,7 +1836,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hoso"
-version = "0.1.0"
+version = "2026.12.16"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "hoso-app"
-version = "0.1.0"
+version = "2026.12.16"
 dependencies = [
  "block2",
  "engine",

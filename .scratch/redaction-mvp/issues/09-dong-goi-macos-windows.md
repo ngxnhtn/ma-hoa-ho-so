@@ -50,3 +50,4 @@
   - Theo dõi mạng suốt lúc dùng (nettop, Little Snitch trên macOS; Resource Monitor trên Windows): script chỉ xem tiến trình chính của app lúc để yên, không xem tiến trình mạng riêng của WebKit hay lúc OCR, xuất.
   - Tài liệu 200 trang trên giao diện app (đã chạy được bằng CLI với cùng thứ đi kèm).
 - Cố ý giữ: Tài liệu giả 200 trang dùng ảnh JPEG thường, không phải MRC như bản scan thật (đường MRC đã có test riêng ở ticket 01).
+- 2026-12-16: phiên bản app đánh dấu theo ngày, dạng SemVer ba phần `YYYY.MM.DD` (Tauri/Cargo bắt buộc SemVer; bản 20261216 ghi `2026.12.16`), khai ở `app/src-tauri/tauri.conf.json` và đồng bộ `app/package.json` cùng các crate `engine`, `cli`, `hoso-app`.
