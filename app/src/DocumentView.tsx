@@ -31,6 +31,7 @@ import { PageCanvas } from "./PageCanvas";
 import { SearchPanel, type SearchRequest } from "./SearchPanel";
 import { EntityPanel, type Chip } from "./EntityPanel";
 import { WantedList } from "./WantedList";
+import { redactionColor } from "./redactionColors";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
@@ -63,6 +64,7 @@ import {
   addWantedPerson,
   removeWantedPerson,
   setEntityRole,
+  setEntityColor,
   setPersonRedaction,
   search,
   suggest,
@@ -71,6 +73,7 @@ import {
   type EntityTypeInfo,
   type EntityId,
   type EntityType,
+  type RedactionColor,
   type Mention,
   type MentionRef,
   type WordView,
@@ -387,6 +390,17 @@ function DocumentViewImpl(p: Props) {
     }
   }
 
+  /** Đặt màu che cho Thực thể (một bước Hoàn tác). */
+  async function setColor(id: EntityId, color: RedactionColor) {
+    try {
+      const before = caseState.entities.find((e) => e.id === id)?.color ?? null;
+      setCase(await setEntityColor(doc, id, color));
+      if (before !== color) setStatus(`Màu che: ${redactionColor(color).name} (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
   /** Ghi tên một Người để chờ (dùng được khi Hồ sơ chưa có Tài liệu nào). */
   async function addWanted(name: string, role: string | null) {
     try {
@@ -646,6 +660,7 @@ function DocumentViewImpl(p: Props) {
         defaultChip={defaultChip}
         showRole={typeFilter === "Person"}
         onRole={setRole}
+        onColor={setColor}
         open={focused}
         onOpen={openEntity}
         selectedMention={selectedMention}

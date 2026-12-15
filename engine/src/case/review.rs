@@ -6,7 +6,7 @@ use crate::{EntityType, Error, Mention, Result, fold};
 impl Case {
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
     /// biến mất. Cờ Chưa chắc giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
-    /// Vai trò giữ của `into`; `into` chưa có thì nhận vai trò của `from`.
+    /// Vai trò và màu che giữ của `into`; `into` chưa có thì nhận của `from`.
     pub fn merge(&mut self, from: EntityId, into: EntityId) -> Result<()> {
         self.index_of(into)?;
         if from == into {
@@ -17,12 +17,15 @@ impl Case {
         if self.entities[into_index].role.is_none() {
             self.entities[into_index].role = source.role;
         }
+        if self.entities[into_index].color.is_none() {
+            self.entities[into_index].color = source.color;
+        }
         self.receive(into, source.mentions)
     }
 
     /// Tách các Lần nhắc ở vị trí `indices` của `from` thành một Thực thể mới
-    /// cùng Nhãn che, Nhãn che tự đặt và trạng thái Giữ lại; giá trị là chữ của Lần nhắc đầu.
-    /// Vai trò không sao chép (Thực thể mới là người chưa xác định vai trò).
+    /// cùng Nhãn che, Nhãn che tự đặt, trạng thái Giữ lại và màu che; giá trị là chữ của Lần nhắc đầu.
+    /// Vai trò riêng không sao chép (Thực thể mới là người chưa xác định vai trò).
     /// Người dùng đã chọn từng Lần nhắc, nên chúng hết Chưa chắc.
     pub fn split(&mut self, from: EntityId, indices: &[usize]) -> Result<EntityId> {
         let i = self.index_of(from)?;
@@ -37,7 +40,7 @@ impl Case {
         for (k, m) in std::mem::take(&mut source.mentions).into_iter().enumerate() {
             if indices.contains(&k) { moved.push(m) } else { source.mentions.push(m) }
         }
-        let (entity_type, category, kept) = (source.entity_type, source.category.clone(), source.kept);
+        let (entity_type, category, kept, color) = (source.entity_type, source.category.clone(), source.kept, source.color);
         if source.mentions.is_empty() {
             self.entities.remove(i);
         }
@@ -45,6 +48,7 @@ impl Case {
         let entity = self.insert(entity_type, value, Vec::new(), Origin::User);
         entity.category = category;
         entity.kept = kept;
+        entity.color = color;
         let id = entity.id;
         self.confirm(&moved);
         self.receive(id, moved)?;

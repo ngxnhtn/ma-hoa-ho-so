@@ -474,6 +474,7 @@ fn the_output_fingerprint_does_not_depend_on_the_order_of_regions() {
         region: engine::RedactionRegion { page: 0, rect: engine::Rect { x, y: 10.0, width: 40.0, height: 12.0 } },
         label: Some(label.into()),
         mention: None,
+        color: engine::RedactionColor::Black,
     };
     let plan = |regions| engine::RedactionPlan { regions, text: None };
 

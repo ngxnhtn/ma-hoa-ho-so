@@ -22,8 +22,8 @@ use crate::reference_table::{ReferenceRow, ReferenceTable};
 use crate::search::{mention_from_spans, search_parts, similarity_rank};
 use crate::{jurisdiction, organization};
 use crate::{
-    DocumentText, Error, GroundTruth, Mention, QueryKind, RedactionRegion, Result, SearchOptions, Suggestion, TruthEntity,
-    fold, label,
+    DocumentText, Error, GroundTruth, Mention, QueryKind, RedactionColor, RedactionRegion, Result, SearchOptions,
+    Suggestion, TruthEntity, fold, label,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -127,6 +127,8 @@ pub struct LabeledEntity {
     pub category: Option<String>,
     /// Vai trò tố tụng của Người (xem `Entity::role`); Thực thể khác luôn `None`.
     pub role: Option<String>,
+    /// Màu che đã áp dụng (đã tính mặc định theo Nhãn che nếu chưa chọn riêng).
+    pub color: RedactionColor,
     /// Tên nhãn tuỳ chỉnh người dùng đặt (khi có, `label` chính là nó).
     pub custom_label: Option<String>,
     /// `None` khi Giữ lại: Thực thể không bị che thì không có Tên nhãn.
@@ -172,6 +174,10 @@ struct Entity {
     /// Kho lưu từ trước khi có trường này mở lên vẫn được (`default`).
     #[serde(default)]
     role: Option<String>,
+    /// Màu che người dùng chọn; `None`: mặc định theo Nhãn che (Người vàng, còn
+    /// lại đen). Kho cũ không có trường này mở lên là `None`.
+    #[serde(default)]
+    color: Option<RedactionColor>,
     /// Luôn theo thứ tự đọc.
     mentions: Vec<Mention>,
 }
@@ -441,7 +447,7 @@ impl Case {
             .flat_map(|e| {
                 e.mentions.iter().enumerate().flat_map(move |(index, m)| {
                     let mention = Some(MentionRef { entity: e.id, index });
-                    m.regions.iter().map(move |r| LabeledRegion { region: *r, label: None, mention })
+                    m.regions.iter().map(move |r| LabeledRegion::new(*r, None, mention))
                 })
             })
             .collect()
@@ -482,6 +488,12 @@ impl Case {
         }
         let role = role.map(str::trim).filter(|r| !r.is_empty());
         self.entity_mut(id)?.role = role.map(str::to_string);
+        Ok(())
+    }
+
+    /// Đặt màu che cho Thực thể (5 preset). Một lần đổi là một bước Hoàn tác.
+    pub fn set_color(&mut self, id: EntityId, color: RedactionColor) -> Result<()> {
+        self.entity_mut(id)?.color = Some(color);
         Ok(())
     }
 
@@ -706,6 +718,7 @@ impl Case {
                 suggested: e.origin == Origin::Suggestion,
                 category: e.category.clone(),
                 role: e.role.clone(),
+                color: e.color.unwrap_or_else(|| RedactionColor::default_for(e.entity_type)),
                 custom_label: e.custom_label.clone(),
                 label,
                 value: e.value.clone(),
@@ -720,7 +733,7 @@ impl Case {
     /// Kế hoạch xuất: mỗi Vùng che của mỗi Lần nhắc kèm Tên nhãn (nới cho vừa
     /// Tên nhãn), cộng các Vùng che vẽ tay không Tên nhãn, cùng lớp chữ đã làm sạch.
     pub fn redaction_plan(&self, manual: &[RedactionRegion]) -> RedactionPlan {
-        self.redaction_plan_with(manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }).collect())
+        self.redaction_plan_with(manual.iter().map(|r| LabeledRegion::new(*r, None, None)).collect())
     }
 
     /// Kế hoạch xuất Bản đã che của riêng Tài liệu `doc`, với Tên nhãn của cả Hồ
@@ -728,7 +741,7 @@ impl Case {
     /// của nó. `manual`: Vùng che vẽ tay, theo trang của Hồ sơ. Tài liệu chưa có
     /// văn bản OCR thì không có lớp chữ.
     pub fn redaction_plan_for(&self, doc: DocumentId, manual: &[RedactionRegion]) -> Result<RedactionPlan> {
-        let manual = manual.iter().map(|r| LabeledRegion { region: *r, label: None, mention: None }).collect();
+        let manual = manual.iter().map(|r| LabeledRegion::new(*r, None, None)).collect();
         self.document_plan(doc, manual)
     }
 
@@ -768,11 +781,14 @@ impl Case {
                     let Some(page) = self.text.pages.get(r.page) else { continue };
                     let padded = r.rect.inflated(MENTION_PADDING_PT, page.width_pt, page.height_pt);
                     let rect = label::fit(&padded, text, page.width_pt);
-                    regions.push(LabeledRegion {
-                        region: RedactionRegion { page: r.page, rect },
-                        label: Some(text.clone()),
-                        mention: Some(MentionRef { entity: e.id, index }),
-                    });
+                    regions.push(
+                        LabeledRegion::new(
+                            RedactionRegion { page: r.page, rect },
+                            Some(text.clone()),
+                            Some(MentionRef { entity: e.id, index }),
+                        )
+                        .with_color(e.color),
+                    );
                 }
             }
         }
@@ -827,6 +843,7 @@ impl Case {
             category: None,
             custom_label: None,
             role: None,
+            color: None,
             mentions,
         });
         self.entities.last_mut().expect("vừa thêm")

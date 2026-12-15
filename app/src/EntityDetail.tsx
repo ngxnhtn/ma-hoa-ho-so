@@ -2,10 +2,19 @@
 // Nhãn che, Tên nhãn tuỳ chỉnh, Che / Giữ lại sửa ngay tại chỗ; gộp, xoá; các Lần
 // nhắc (Chưa chắc lên đầu, kèm câu hỏi "là ai?") với chữ quanh nó, để bỏ, tách.
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Scissors, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
-import type { EntityEdit, EntityId, EntityType, EntityTypeInfo, EntityView, MentionRef, CaseDocumentInfo } from "./engine";
-import { TYPE_COLOR } from "./entityTypeColors";
+import { Check, ChevronLeft, ChevronRight, Scissors, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
+import type {
+  EntityEdit,
+  EntityId,
+  EntityType,
+  EntityTypeInfo,
+  EntityView,
+  MentionRef,
+  CaseDocumentInfo,
+  RedactionColor,
+} from "./engine";
 import { RoleSelect } from "./RoleSelect";
+import { REDACTION_COLORS, redactionColor } from "./redactionColors";
 import { NeedsReviewQuestion } from "./NeedsReview";
 import type { Choice } from "./NeedsReview";
 
@@ -33,6 +42,8 @@ interface Props {
   onRemoveMention(at: MentionRef): Promise<void>;
   /** Gán vai trò cho Người (một bước Hoàn tác). */
   onRole(id: EntityId, role: string | null): Promise<void>;
+  /** Đặt màu che (một bước Hoàn tác). */
+  onColor(id: EntityId, color: RedactionColor): Promise<void>;
   /** Mở từ danh sách: đưa con trỏ phím vào màn chi tiết (Esc, Tab dùng được ngay). */
   takeFocus: boolean;
   /** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào: nhóm Lần nhắc theo Tài liệu. */
@@ -236,7 +247,7 @@ export function EntityDetail(p: Props) {
       <div className="detail-scroll">
         <header className="detail-head">
           <h2 className="detail-value">
-            <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
+            <span className="type-dot" style={{ background: redactionColor(e.color).fill }} />
             {e.value}
           </h2>
           {e.suggested && (
@@ -312,6 +323,28 @@ export function EntityDetail(p: Props) {
               <RoleSelect id={`${id}-role`} value={e.role} onChange={(r) => void run(() => p.onRole(e.id, r))} />
             </>
           )}
+          <span className="form-label">Màu che</span>
+          <div className="color-picker" role="radiogroup" aria-label="Màu che">
+            {REDACTION_COLORS.map((c) => {
+              const on = e.color === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className={`color-option${on ? " on" : ""}`}
+                  title={`Ô che màu ${c.name} (chữ ${c.textName})`}
+                  onClick={() => !on && void run(() => p.onColor(e.id, c.id))}
+                >
+                  <span className="color-swatch" style={{ background: c.fill, color: c.text }}>
+                    {on && <Check size={12} strokeWidth={3} aria-hidden />}
+                  </span>
+                  {c.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="actions detail-actions">

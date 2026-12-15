@@ -4,7 +4,13 @@
 
 **Blocked by:** 02 (Vai trò của Người).
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- 2026-12-15, xong ticket 04: engine `RedactionColor` 5 preset Okabe–Ito (Đen, Vàng, Xanh dương, Đỏ son, Xanh lá) kèm màu chữ chốt sẵn (tương phản ≥ 4.5:1), `Entity.color` (serde default → hồ sơ cũ về Người vàng/còn lại đen), `set_color` một bước Hoàn tác, `LabeledRegion.color`, xuất PDF tô màu preset + chữ đen/trắng, fingerprint gồm màu + `matches_export`/`legacy_fingerprint` để hồ sơ đã xuất bản cũ không báo "đã sửa" oan và tự nâng cấp vân tay khi mở; Tauri `EntityView.color` + lệnh `set_entity_color`; frontend palette `redactionColors.ts` (Record đủ 5 màu, có `textName`), bảng chọn 5 màu trong màn chi tiết, `LabelChip`/chấm/ô trang tô cùng màu, ô Chưa chắc giữ màu preset + viền đứt hổ phách + "?" (không đổi nền, chữ luôn tương phản), SelectionMenu dùng màu Thực thể; preview giả lập.
+- Review 2 trục: Standards 0 lỗi cứng; đã sửa chữ trắng trên nền hổ phách Chưa chắc (giờ dùng màu chữ tương phản của preset, viền đứt giữ cả khi chọn), thêm test split/mọi loại, derive `Ord`, constructor `LabeledRegion::new`, truyền thẳng `onColor`, `setColor` so trước khi báo, fakeBackend helper mặc định, bỏ fallback CSS `.label-chip`. Spec: sửa ô Chưa chắc đồng nhất màu preset + luôn viền đứt; SelectionMenu đồng màu; vân tay xuất tương thích bản cũ + migration khi mở; thêm test CVD (mô phỏng Machado + ΔE Lab), test palette TS khớp engine, test nhãn/xuất mọi preset, test Gray/BlackWhite mọi preset (vùng che đều một màu), test kho cũ đầy đủ; tách giữ màu đã chọn (sửa ý "tách làm mất màu"). Giữ: gộp giữ màu đích/nhận màu nguồn khi đích chưa chọn, `set_color` chỉ nhận preset (không có nút về mặc định), vùng con dấu/vẽ tay vẫn tối trong mờ + nhãn Con dấu, chữ ký (không thuộc 5 preset; nhận ra bằng trong mờ + nhãn + chấm `SEAL_COLOR` ở danh sách), fake undo vẫn là stub sẵn có của preview.
+- Kiểm tra: `cargo test -p engine` xanh toàn bộ (33 suites, `color` 13 test); `cargo check -p hoso-app`, `tsc`, `vite build` đạt; render tĩnh xác nhận đủ 5 nút màu, Vàng đang chọn, chip và ô đúng màu.
 
 - [ ] Đổi màu trong màn chi tiết qua 5 preset: Đen, Vàng, Xanh dương, Đỏ son, Xanh lá; một lần đổi là một bước Hoàn tác
 - [ ] Ô trên trang, Tên nhãn trong cột, và ô trong PDF xuất ra cùng một màu; chữ trên nền ô đủ tương phản đọc ở mọi preset (có kiểm tra tự động)

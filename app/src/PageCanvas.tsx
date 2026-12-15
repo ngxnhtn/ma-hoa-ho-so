@@ -13,6 +13,7 @@ import {
   type Rect as PtRect,
   type RedactionRegion,
 } from "./engine";
+import { redactionColor } from "./redactionColors";
 
 interface Props {
   /** Trang để gán cho Vùng che mới vẽ (tính theo Hồ sơ dùng chung). */
@@ -203,12 +204,12 @@ export function PageCanvas(p: Props) {
 
 /** Màu chỗ Chưa chắc (hổ phách), như `--warn` trong styles.css. */
 const UNCERTAIN_STROKE = "#b45309";
-const UNCERTAIN_FILL = "rgba(217,119,6,0.62)";
 
 /**
- * Vùng che của Thực thể: bán trong suốt để người Duyệt còn thấy chữ bên dưới,
- * kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất. Chỗ Chưa
- * chắc: nền hổ phách, viền đứt và dấu "?" ở góc, để nhận ra ngay trên trang.
+ * Vùng che của Thực thể: tô màu preset như Bản đã che (chữ Tên nhãn màu tương
+ * phản) kèm Nhãn. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác khi xuất. Chỗ
+ * Chưa chắc: giữ màu preset nhưng viền đứt hổ phách và dấu "?" ở góc, để nhận
+ * ra ngay trên trang mà không lẫn ô đặc đã duyệt.
  */
 function EntityRegion({
   region,
@@ -227,20 +228,21 @@ function EntityRegion({
 }) {
   const r = region.region;
   const badge = Math.max(5, Math.min(r.height * 0.45, 7)) * s;
+  const c = redactionColor(region.color);
   return (
     <>
       <Rect
         {...toScreen(r, s)}
-        fill={needsReview ? UNCERTAIN_FILL : focused ? "rgba(180,83,9,0.6)" : "rgba(0,0,0,0.55)"}
+        fill={c.fill}
         stroke={selected ? "#e11d48" : needsReview ? UNCERTAIN_STROKE : focused ? "#f59e0b" : "black"}
         strokeWidth={selected ? 2 : needsReview ? 2 : focused ? 2.5 : 1}
-        dash={needsReview && !selected ? [5, 3] : undefined}
+        dash={needsReview ? [5, 3] : undefined}
         onMouseDown={(e) => {
           e.cancelBubble = true;
           onSelect();
         }}
       />
-      <LabelText rect={r} label={region.label ?? ""} scale={s} />
+      <LabelText rect={r} label={region.label ?? ""} scale={s} color={c.text} />
       {needsReview && (
         <>
           <Circle
@@ -272,10 +274,20 @@ function EntityRegion({
 }
 
 /**
- * Tên nhãn trắng căn giữa ô. Cỡ chữ ở đây chỉ ước lượng; engine vẽ chính xác
- * khi xuất (và nới ô cho vừa chữ).
+ * Tên nhãn căn giữa ô, màu chữ tương phản với nền ô. Cỡ chữ ở đây chỉ ước
+ * lượng; engine vẽ chính xác khi xuất (và nới ô cho vừa chữ).
  */
-function LabelText({ rect: r, label, scale: s }: { rect: PtRect; label: string; scale: number }) {
+function LabelText({
+  rect: r,
+  label,
+  scale: s,
+  color = "#ffffff",
+}: {
+  rect: PtRect;
+  label: string;
+  scale: number;
+  color?: string;
+}) {
   const preferred = Math.min(Math.max(r.height * 0.7, 5), 11);
   const fits = r.width / (label.length * 0.6 + 0.5);
   const size = Math.max(Math.min(preferred, fits), 4) * s;
@@ -285,7 +297,7 @@ function LabelText({ rect: r, label, scale: s }: { rect: PtRect; label: string; 
       text={label}
       fontSize={size}
       fontStyle="bold"
-      fill="white"
+      fill={color}
       align="center"
       verticalAlign="middle"
       wrap="none"

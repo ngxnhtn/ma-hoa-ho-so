@@ -15,7 +15,7 @@ use queue::OcrQueue;
 use engine::{
     AppleVision, Bundled, Case, Document, EntityId, EntityMatch, EntityType, Engine, ExportOptions, GroundTruth, LabeledRegion, ManualRegion,
     Mention, MentionRef,
-    OcrEngine, PageInfo, PersonRedaction, QueryKind, Review, ReviewState, SearchOptions, SearchResult, TableFormat,
+    OcrEngine, PageInfo, PersonRedaction, QueryKind, RedactionColor, Review, ReviewState, SearchOptions, SearchResult, TableFormat,
     Target, Tesseract,
 };
 use engine::store::{CaseId as StoredCaseId, CaseSummary, DocId as StoredDocId, NewCase, NewDocument, Store};
@@ -293,6 +293,8 @@ struct EntityView {
     custom_label: Option<String>,
     /// Vai trò tố tụng của Người; `None` khi chưa gán (Thực thể khác luôn `None`).
     role: Option<String>,
+    /// Màu che đã áp dụng (đã tính mặc định: Người vàng, còn lại đen).
+    color: RedactionColor,
     value: String,
     mention_count: usize,
     first_page: usize,
@@ -409,6 +411,7 @@ fn entity_views(case: &Case) -> Vec<EntityView> {
             category: e.category,
             custom_label: e.custom_label,
             role: e.role,
+            color: e.color,
             first_page: e.mentions.first().map_or(0, Mention::first_page),
             mention_count: e.mentions.len(),
             needs_review: e.needs_review.iter().filter(|r| **r).count(),
@@ -751,6 +754,12 @@ fn edit_entity(
 #[tauri::command]
 fn set_entity_role(doc: TabId, id: EntityId, role: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.set_role(id, role.as_deref()))
+}
+
+/// Đặt màu che cho Thực thể (5 preset). Một lần đổi là một bước Hoàn tác.
+#[tauri::command]
+fn set_entity_color(doc: TabId, id: EntityId, color: RedactionColor, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.set_color(id, color))
 }
 
 /// Ghi tên một Người để chờ: thêm Tài liệu (hay OCR xong) nhắc tới thì tự nở
@@ -1179,6 +1188,21 @@ async fn open_case(id: StoredCaseId, ocr_engine: OcrChoice, app: AppHandle) -> C
                 }
             }
         }
+        // Hồ sơ đã xuất từ bản trước khi có Màu che: vân tay xuất cũ khớp cách
+        // tính cũ (không màu) — ghi lại theo cách mới ngay khi mở, để sau này đổi
+        // Màu che vẫn báo "Đã sửa sau lần xuất" chứ không dính vân tay cũ mãi.
+        {
+            let review = review.lock().unwrap();
+            let state = review.state();
+            for (stored, engine) in reopened.documents.iter().zip(state.case().documents()) {
+                let engine::store::ExportInfo::Exported { fingerprint } = &stored.export else { continue };
+                let Ok(plan) = state.redaction_plan_for(engine.id) else { continue };
+                let current = plan.fingerprint();
+                if fingerprint != &current && fingerprint == &plan.legacy_fingerprint() {
+                    session.1.set_exported(stored.id, &current).map_err(to_message)?;
+                }
+            }
+        }
         let mut s = session.0.lock().unwrap();
         let mut tabs = Vec::with_capacity(loaded.len());
         let mut next = None;
@@ -1366,9 +1390,9 @@ fn case_export_status(id: StoredCaseId, session: State<Session>) -> CmdResult<Ca
     let mut modified = 0;
     for (stored, engine) in reopened.documents.iter().zip(&engine_docs) {
         let engine::store::ExportInfo::Exported { fingerprint } = &stored.export else { continue };
-        let current = state.redaction_plan_for(engine.id).map_err(to_message)?.fingerprint();
+        let plan = state.redaction_plan_for(engine.id).map_err(to_message)?;
         exported += 1;
-        modified += usize::from(*fingerprint != current);
+        modified += usize::from(!plan.matches_export(fingerprint));
     }
     Ok(CaseExportSummary { total: reopened.documents.len(), exported, modified })
 }
@@ -1420,7 +1444,7 @@ fn export_status(doc: TabId, session: State<Session>) -> CmdResult<ExportStatusV
     Ok(match stored {
         None => ExportStatusView { exported: false, modified_since_export: false },
         Some(fingerprint) => {
-            ExportStatusView { exported: true, modified_since_export: fingerprint != plan.fingerprint() }
+            ExportStatusView { exported: true, modified_since_export: !plan.matches_export(&fingerprint) }
         }
     })
 }
@@ -1523,6 +1547,7 @@ fn main() {
             split_entity,
             edit_entity,
             set_entity_role,
+            set_entity_color,
             add_wanted_person,
             remove_wanted_person,
             case_wanted,

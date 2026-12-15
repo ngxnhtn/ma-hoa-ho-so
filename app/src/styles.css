@@ -948,6 +948,45 @@ input[type="radio"] {
 .role-select {
   width: 100%;
 }
+/* Chọn màu che: 5 preset (không color wheel), mỗi nút là viên màu + tên. */
+.color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: 500 var(--text-sm) var(--font);
+  cursor: pointer;
+  transition: border-color 0.12s var(--ease), background 0.12s var(--ease);
+}
+.color-option:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.color-option.on {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.color-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
 /* Người chờ: form ghi tên trên, danh sách chờ dưới (thẻ Người). */
 .wanted {
   border-bottom: 1px solid var(--border);
@@ -1004,15 +1043,13 @@ input[type="radio"] {
   flex: 1;
   text-align: right;
 }
-/* Tên nhãn: ô tối như ô che trên trang. */
+/* Tên nhãn: màu nền/chữ đặt theo Màu che của Thực thể (LabelChip). */
 .label-chip {
   flex: none;
   max-width: 45%;
   overflow: hidden;
   padding: 2px 7px;
   border-radius: var(--radius-sm);
-  background: var(--redact);
-  color: var(--on-redact);
   font-size: var(--text-sm);
   font-weight: 600;
   text-overflow: ellipsis;

@@ -29,7 +29,7 @@ pub const SEAL_LABEL: &str = "Con dấu, chữ ký";
 impl ManualRegion {
     /// Vùng che trong Bản đã che, kèm Tên nhãn nếu có.
     fn labeled(&self) -> LabeledRegion {
-        LabeledRegion { region: self.region, label: self.seal.then(|| SEAL_LABEL.to_string()), mention: None }
+        LabeledRegion::new(self.region, self.seal.then(|| SEAL_LABEL.to_string()), None)
     }
 }
 

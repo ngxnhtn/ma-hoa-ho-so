@@ -100,8 +100,19 @@ fn a_box_too_short_for_its_label_is_widened_and_the_label_is_drawn_inside() {
     let img = engine.render_page(&load(&engine, &out), 0, 300.0).unwrap();
     let r = b.region.rect;
     let area = (r.x, r.y, r.width, r.height);
-    assert!(mean_luma(&img, 300.0, area) < 128.0, "ô phải chủ yếu là đen");
-    assert!(max_luma(&img, 300.0, area) > 200.0, "phải có chữ Nhãn màu trắng");
+    // Người mặc định ô vàng chữ đen.
+    assert!(mean_luma(&img, 300.0, area) > 140.0, "ô Người phải chủ yếu là vàng");
+    let s = 300.0 / 72.0;
+    let (x0, y0) = ((r.x * s) as u32, (r.y * s) as u32);
+    let (x1, y1) = ((r.right() * s) as u32, (r.bottom() * s) as u32);
+    let darkest = (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let p = img.get_pixel(x, y).0;
+            (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0
+        })
+        .fold(f32::MAX, f32::min);
+    assert!(darkest < 60.0, "phải có chữ Nhãn màu đen: {darkest}");
 }
 
 #[test]

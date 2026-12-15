@@ -24,6 +24,9 @@ export interface RedactionRegion extends Rect {
 /** Nhãn che của Thực thể, theo thứ tự hiện trong mọi danh sách. */
 export type EntityType = "Person" | "Address" | "DocumentNumber" | "IdNumber" | "Jurisdiction" | "Organization" | "Other";
 
+/** 5 preset màu che (xem `redactionColors.ts`). */
+export type RedactionColor = "Black" | "Yellow" | "Blue" | "Vermilion" | "Green";
+
 export type EntityId = number;
 
 /** Nhãn che kèm tên hiện trong danh sách ("Tên người"). */
@@ -66,6 +69,8 @@ export interface EntityView {
   custom_label: string | null;
   /** Vai trò tố tụng của Người; `null` khi chưa gán (Thực thể khác luôn `null`). */
   role: string | null;
+  /** Màu che đã áp dụng (đã tính mặc định: Người vàng, còn lại đen). */
+  color: RedactionColor;
   value: string;
   mention_count: number;
   first_page: number;
@@ -100,6 +105,8 @@ export interface LabeledRegion {
   region: RedactionRegion;
   label: string | null;
   mention: MentionRef | null;
+  /** Màu tô ô (vùng vẽ tay không gắn Thực thể: đen). */
+  color: RedactionColor;
 }
 
 /**
@@ -332,6 +339,9 @@ export const setKept = (doc: TabId, id: EntityId, kept: boolean) => invoke<CaseV
 /** Gán vai trò tố tụng cho Thực thể (giao diện chỉ cho Người); rỗng thì xoá. Một lần gán là một bước Hoàn tác. */
 export const setEntityRole = (doc: TabId, id: EntityId, role: string | null) =>
   invoke<CaseView>("set_entity_role", { doc, id, role });
+/** Đặt màu che cho Thực thể (5 preset). Một lần đổi là một bước Hoàn tác. */
+export const setEntityColor = (doc: TabId, id: EntityId, color: RedactionColor) =>
+  invoke<CaseView>("set_entity_color", { doc, id, color });
 /** Người chờ Tài liệu nhắc tới: tên + vai trò do người dùng ghi trước. */
 export interface WantedPersonView {
   name: string;

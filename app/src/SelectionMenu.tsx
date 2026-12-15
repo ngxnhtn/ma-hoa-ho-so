@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { TargetPicker } from "./TargetPicker";
 import { TYPE_COLOR } from "./entityTypeColors";
+import { redactionColor } from "./redactionColors";
 import type {
   EntityId,
   EntityMatch,
@@ -122,7 +123,7 @@ export function SelectionMenu(p: Props) {
           {typed && found.key === key && listed.length === 0 && <p className="hint" style={{ padding: "4px" }}>Không có Thực thể nào khớp</p>}
           {listed.map((e) => (
             <button key={e.id} className="menu-item" onClick={() => void add({ Existing: e.id })}>
-              <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />
+              <span className="type-dot" style={{ background: redactionColor(e.color).fill }} />
               <b style={{ flex: "none" }}>{e.label ?? "Giữ lại"}</b>
               <span className="entity-value">{e.value}</span>
             </button>

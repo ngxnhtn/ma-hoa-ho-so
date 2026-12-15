@@ -6,11 +6,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
 import { LabelChip } from "./LabelChip";
 import { RoleSelect } from "./RoleSelect";
+import { redactionColor } from "./redactionColors";
 import type { Choice } from "./NeedsReview";
 import {
   SEAL_LABEL,
   type EntityEdit,
   type EntityId,
+  type RedactionColor,
   type EntityType,
   type EntityTypeInfo,
   type EntityView,
@@ -48,6 +50,8 @@ interface Props {
   showRole: boolean;
   /** Gán vai trò cho Người (một bước Hoàn tác). */
   onRole(id: EntityId, role: string | null): Promise<void>;
+  /** Đặt màu che (một bước Hoàn tác). */
+  onColor(id: EntityId, color: RedactionColor): Promise<void>;
   /** Thực thể đang mở ở màn chi tiết (tô sáng trên trang). */
   open: EntityId | null;
   onOpen(id: EntityId | null): void;
@@ -187,6 +191,7 @@ export function EntityPanel(p: Props) {
         onChoose={p.onChoose}
         onRemoveMention={p.onRemoveMention}
         onRole={(id, role) => p.onRole(id, role)}
+        onColor={p.onColor}
         documents={p.documents}
         currentDoc={p.currentDoc}
       />
@@ -441,7 +446,7 @@ function EntityRow({
     <li>
       <div className={`entity-row${e.kept ? " kept" : ""}${needsReview ? " uncertain" : ""}`}>
         <button className="entity-main" data-row data-entity={e.id} onClick={onOpen} title="Xem chi tiết và các Lần nhắc">
-          {typeName && <span className="type-dot" style={{ background: TYPE_COLOR[e.entity_type] }} />}
+          {typeName && <span className="type-dot" style={{ background: redactionColor(e.color).fill }} />}
           <span className="entity-text">
             <span className="entity-value">{e.value}</span>
             {needsReview && (

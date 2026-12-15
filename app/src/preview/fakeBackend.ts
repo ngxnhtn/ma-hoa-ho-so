@@ -4,6 +4,7 @@
 import { emit } from "@tauri-apps/api/event";
 import type {
   CaseView,
+  EntityType,
   EntityTypeInfo,
   EntityView,
   LabeledRegion,
@@ -11,6 +12,7 @@ import type {
   PageInfo,
   PersonRedaction,
   Rect,
+  RedactionColor,
   WordView,
 } from "../engine";
 import { DEFAULT_PERSON_REDACTION } from "../personRedaction";
@@ -227,11 +229,15 @@ interface CaseState {
   loneRemoved: Set<string>;
   /** Vai trò tố tụng của Người; Thực thể khác luôn `null`. */
   roles: Map<number, string>;
+  /** Màu che đã chọn riêng; thiếu thì mặc định theo Nhãn che (Người vàng, còn lại đen). */
+  colors: Map<number, RedactionColor>;
   /** Người chờ Tài liệu nhắc tới (ghi tên trước, thêm Tài liệu sau). */
   wanted: { name: string; role: string | null }[];
   /** Lần xuất gần nhất từng Tài liệu: vân tay kế hoạch xuất lúc đó. */
   exports: Map<number, string>;
 }
+
+const defaultColor = (type: EntityType): RedactionColor => (type === "Person" ? "Yellow" : "Black");
 
 function freshState(personRedaction: PersonRedaction): CaseState {
   return {
@@ -246,6 +252,7 @@ function freshState(personRedaction: PersonRedaction): CaseState {
     loneConfirmed: new Set(),
     loneRemoved: new Set(),
     roles: new Map(),
+    colors: new Map(),
     wanted: [],
     exports: new Map(),
   };
@@ -371,6 +378,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       };
     });
     const kept = e.kept || cs.kept.has(e.id);
+    const color: RedactionColor = cs.colors.get(e.id) ?? defaultColor(e.type);
     entities.push({
       id: e.id,
       entity_type: e.type,
@@ -380,6 +388,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       category: null,
       custom_label: null,
       role: cs.roles.get(e.id) ?? null,
+      color,
       value: e.value,
       mention_count: mentions.length,
       first_page: mentions[0]?.page ?? 0,
@@ -392,6 +401,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
         region: { page: f.page, ...f.rect },
         label: kept ? null : e.label,
         mention: { entity: e.id, index },
+        color,
       }),
     );
   }
@@ -708,6 +718,10 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       else cs!.roles.delete(Number(args.id));
       return step();
     }
+    case "set_entity_color": {
+      cs!.colors.set(Number(args.id), args.color as RedactionColor);
+      return step();
+    }
     case "add_wanted_person": {
       const name = typeof args.name === "string" ? args.name.trim() : "";
       if (!name) throw new Error("tên người chờ không được để trống");
@@ -751,6 +765,7 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       for (const e of ENTITIES) cs!.removed.add(e.id);
       cs!.kept.clear();
       cs!.roles.clear();
+      cs!.colors.clear();
       doc!.manual = [];
       cs!.cleared = true;
       return step();

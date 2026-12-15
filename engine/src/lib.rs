@@ -9,6 +9,7 @@ use pdfium_render::prelude::*;
 
 mod bundled;
 mod case;
+mod color;
 mod eval;
 mod font;
 mod jurisdiction;
@@ -29,6 +30,7 @@ mod verify;
 mod vision;
 
 pub use bundled::{Bundled, locate, locate_from};
+pub use color::RedactionColor;
 pub use case::{
     Case, CaseDocument, DocumentId, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, PersonRedaction,
     SearchResult, Target, WantedPerson,
@@ -294,11 +296,11 @@ impl Engine {
             let px_per_pt = img.width() as f32 / info.width_pt;
             let on_page = plan.regions.iter().filter(|r| r.region.page == index);
             for r in on_page.clone() {
-                fill(&mut img, &r.region.rect, px_per_pt);
+                fill(&mut img, &r.region.rect, px_per_pt, r.color.fill());
             }
             for r in on_page {
                 if let Some(text) = &r.label {
-                    label::draw(&mut img, &r.region.rect.scaled(px_per_pt), text, px_per_pt);
+                    label::draw(&mut img, &r.region.rect.scaled(px_per_pt), text, px_per_pt, r.color.text());
                 }
             }
             let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
@@ -325,17 +327,16 @@ const OCR_DPI: f32 = 300.0;
 /// Giới hạn để một trang scan bất thường không làm tràn bộ nhớ.
 const MAX_EXPORT_DPI: f32 = 600.0;
 
-const REDACTION_FILL: image::Rgb<u8> = image::Rgb([0, 0, 0]);
-
-/// Tô đặc Vùng che; làm tròn ra ngoài để không sót mép chữ.
-fn fill(img: &mut RgbImage, r: &Rect, px_per_pt: f32) {
+/// Tô đặc Vùng che bằng màu `color`; làm tròn ra ngoài để không sót mép chữ.
+fn fill(img: &mut RgbImage, r: &Rect, px_per_pt: f32, color: [u8; 3]) {
     let x0 = (r.x * px_per_pt).floor().max(0.0) as u32;
     let y0 = (r.y * px_per_pt).floor().max(0.0) as u32;
     let x1 = ((r.right() * px_per_pt).ceil() as u32).min(img.width());
     let y1 = ((r.bottom() * px_per_pt).ceil() as u32).min(img.height());
+    let fill = image::Rgb(color);
     for y in y0..y1 {
         for x in x0..x1 {
-            img.put_pixel(x, y, REDACTION_FILL);
+            img.put_pixel(x, y, fill);
         }
     }
 }
