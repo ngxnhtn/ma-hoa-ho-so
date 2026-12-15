@@ -695,7 +695,8 @@ function DocumentViewImpl(p: Props) {
   }
 
   /** Mở màn chi tiết một Thực thể; trang đang xem không có Lần nhắc nào của nó thì sang trang đầu tiên có trong Tài liệu này. */
-  function openEntity(id: EntityId | null) {    setFocused(id);
+  function openEntity(id: EntityId | null) {
+    setFocused(id);
     const e = caseState.entities.find((x) => x.id === id);
     if (e && !e.mentions.some((m) => m.page === page + pageStart)) {
       const first = e.mentions.find((m) => inDoc(m.page));

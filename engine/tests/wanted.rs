@@ -94,6 +94,12 @@ fn wanted_spawns_from_given_name_only_and_unaccented_text() {
     case.add_wanted("Nguyễn Văn An", None).unwrap();
     assert!(case.wanted().is_empty(), "không dấu vẫn trúng");
     assert_eq!(case.entities().len(), 1);
+
+    // OCR đọc lệch một chữ (dấu): vẫn khớp theo luật Che đồng loạt.
+    let mut case = Case::new(lines_doc(&[&["Khuât Văn Thanh khai."]]));
+    case.add_wanted("Khuất Văn Thanh", Some("Nhân chứng")).unwrap();
+    assert!(case.wanted().is_empty(), "OCR lệch dấu vẫn trúng");
+    assert_eq!(case.entities()[0].role.as_deref(), Some("Nhân chứng"));
 }
 
 #[test]
