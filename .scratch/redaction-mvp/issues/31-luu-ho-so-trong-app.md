@@ -4,7 +4,7 @@
 
 **Blocked by:** 30
 
-**Status:** in-progress (còn kiểm tra tay mở app thật với kho đã có Hồ sơ)
+**Status:** done
 
 Kho:
 - [x] Một file SQLite trong thư mục dữ liệu của app (`rusqlite`, MIT; SQLite là public domain, hợp ADR-0002). Có số phiên bản lược đồ, để bản app sau đọc được kho cũ (`engine::store::Store`, `SCHEMA_VERSION`)
@@ -29,7 +29,7 @@ Mở lại:
 
 Kiểm tra:
 - [x] Test engine: lưu rồi mở lại ra đúng Hồ sơ (so từng phần); xoá Hồ sơ thì kho không còn dữ liệu nào của nó; thêm trùng PDF trong một Hồ sơ và ở hai Hồ sơ; Tài liệu OCR dở được OCR lại; Gỡ Tài liệu xoá bản sao; kho cũ hơn đọc được (theo số phiên bản lược đồ) (`engine/tests/store.rs`, `case_json.rs`, `review_json.rs`)
-- [ ] Test backend: mở app thật với kho đã có Hồ sơ
+- [x] Test backend: mở app thật với kho đã có Hồ sơ
 
 ## Comments
 

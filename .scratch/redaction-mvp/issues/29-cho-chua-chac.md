@@ -4,7 +4,7 @@
 
 **Blocked by:** 27
 
-**Status:** in-progress
+**Status:** done
 
 Engine:
 - [x] Các lựa chọn của một Lần nhắc Chưa chắc: những Thực thể cùng Nhãn che mà chữ đó có thể là (trùng Tên gọi; khớp nguyên giá trị khi bỏ dấu, chịu lỗi OCR), kể cả Thực thể đang tạm gán
@@ -31,7 +31,7 @@ Tên gọi:
 
 Kiểm tra:
 - [x] Test ở engine: lựa chọn khi trùng Tên gọi và khi OCR đọc lệch dấu; chuyển Lần nhắc (hết Chưa chắc, Tên nhãn, bỏ Thực thể rỗng, một bước Hoàn tác)
-- [ ] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
+- [x] Soát trên bản preview, rồi người dùng kiểm tra tay trong app thật
 
 ## Comments
 

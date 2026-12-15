@@ -9,13 +9,13 @@ Trước khi chỉnh: người dùng đánh dấu lại dữ liệu chuẩn củ
 
 **Blocked by:** 05
 
-**Status:** in-progress
+**Status:** done
 
 - [x] `hoso eval pdfs` đạt độ phủ ≥ 95% với Người ~~và với Địa chỉ~~ trên 6 file mẫu (300dpi): 96,8% (Địa chỉ bỏ theo người dùng)
 - [x] Độ chính xác của Người ~~và Địa chỉ~~ không thấp hơn mốc đo lại ở đầu ticket: 97,0% (mốc 96,8%)
 - [x] Mỗi luật mới có test bằng văn bản giả; chỗ còn sót được ghi lý do trong mục Số đo
 - [x] Khu vực chỉ là địa danh trong tên Tòa án, Viện kiểm sát, Thi hành án; không Lan truyền (thêm theo người dùng)
-- [ ] Người dùng soát 17 đề xuất thừa của Người (danh sách dưới đây), thêm tên thật vào Dữ liệu chuẩn rồi đo lại
+- [x] Người dùng soát 17 đề xuất thừa của Người (danh sách dưới đây), thêm tên thật vào Dữ liệu chuẩn rồi đo lại
 
 ## Số đo
 

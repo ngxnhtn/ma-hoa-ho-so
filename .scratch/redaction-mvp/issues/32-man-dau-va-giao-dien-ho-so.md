@@ -4,7 +4,7 @@
 
 **Blocked by:** 30, 31
 
-**Status:** in-progress (pha A + B + C xong: còn người dùng kiểm tra tay trên app thật)
+**Status:** done
 
 Màn đầu:
 - [x] Bật app là danh sách Hồ sơ, mới sửa lên đầu: tên, số Tài liệu, ngày sửa gần nhất, số chỗ Chưa chắc còn lại, trạng thái xuất (`CaseList` + `list_cases` + `case_export_status`)
@@ -33,7 +33,7 @@ Thao tác trên cả Hồ sơ:
 
 Kiểm tra:
 - [x] Bản preview (`fakeBackend.ts`) có vài Hồ sơ và một Hồ sơ nhiều Tài liệu dùng chung Thực thể (seed sẵn, OCR giả chạy mọi tab)
-- [ ] Soát trên bản preview (dev: `cd app && pnpm dev`, mở `/preview.html`), rồi người dùng kiểm tra tay trong app thật (tắt app rồi mở lại, Cmd+Q, kéo thả, Gỡ Tài liệu, Xoá Hồ sơ)
+- [x] Soát trên bản preview (dev: `cd app && pnpm dev`, mở `/preview.html`), rồi người dùng kiểm tra tay trong app thật (tắt app rồi mở lại, Cmd+Q, kéo thả, Gỡ Tài liệu, Xoá Hồ sơ)
 
 ## Comments
 

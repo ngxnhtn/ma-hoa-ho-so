@@ -4,7 +4,7 @@
 
 **Blocked by:** (không)
 
-**Status:** in-progress (còn kiểm tra tay app một Tài liệu)
+**Status:** done
 
 Hồ sơ và Tài liệu:
 - [x] Hồ sơ giữ danh sách Tài liệu theo thứ tự thêm vào. Mỗi Lần nhắc, Vùng che vẽ tay, Vùng che con dấu, chỗ đã xoá và chỗ Chưa chắc biết mình thuộc Tài liệu nào
@@ -35,7 +35,7 @@ Dữ liệu chuẩn:
 Kiểm tra:
 - [x] Test ở engine: thêm Tài liệu thì Che đồng loạt vào nó mà không đổi Tên nhãn cũ; Thực thể mới ở Tài liệu 2 che cả Tài liệu 1; Tên gọi ưu tiên cùng Tài liệu (Nguyễn Văn Hùng ở cáo trạng, Trần Mạnh Hùng ở bản án, "bị cáo Hùng" ở bản án không Chưa chắc) và rơi về cả Hồ sơ; đánh số theo thứ tự Tài liệu; Gỡ Tài liệu bỏ Thực thể rỗng và đánh số lại; Xoá hết chỗ che cả Hồ sơ; Bảng đối chiếu có cột Tài liệu; Hoàn tác chung báo đúng Tài liệu; Bản đã che mỗi Tài liệu chỉ có Vùng che của nó; Dữ liệu chuẩn từ chối Hồ sơ nhiều Tài liệu
 - [x] Mọi test hiện có (Hồ sơ một Tài liệu) vẫn qua
-- [ ] Người dùng mở app thật: một Tài liệu vẫn OCR, Đề xuất, Duyệt, Hoàn tác, xuất, Dữ liệu chuẩn như trước (app nay giữ chỗ Tài liệu trong Hồ sơ từ lúc mở)
+- [x] Người dùng mở app thật: một Tài liệu vẫn OCR, Đề xuất, Duyệt, Hoàn tác, xuất, Dữ liệu chuẩn như trước (app nay giữ chỗ Tài liệu trong Hồ sơ từ lúc mở)
 
 ## Comments
 
