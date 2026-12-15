@@ -231,6 +231,12 @@ interface CaseState {
   roles: Map<number, string>;
   /** Màu che đã chọn riêng; thiếu thì mặc định theo Nhãn che (Người vàng, còn lại đen). */
   colors: Map<number, RedactionColor>;
+  /** Nhãn che đã đổi riêng (thao tác hàng loạt trong bản xem thử); thiếu: theo fixture. */
+  types: Map<number, EntityType>;
+  /** Tên nhãn đã đổi riêng khi đổi Nhãn che hàng loạt trong bản xem thử. */
+  labels: Map<number, string>;
+  /** Thực thể đã gộp vào Thực thể khác (`nguồn → đích`) trong bản xem thử. */
+  merged: Map<number, number>;
   /** Người chờ Tài liệu nhắc tới (ghi tên trước, thêm Tài liệu sau). */
   wanted: { name: string; role: string | null }[];
   /** Lần xuất gần nhất từng Tài liệu: vân tay kế hoạch xuất lúc đó. */
@@ -238,6 +244,17 @@ interface CaseState {
 }
 
 const defaultColor = (type: EntityType): RedactionColor => (type === "Person" ? "Yellow" : "Black");
+
+/** Chữ đầu Tên nhãn tự động theo Nhãn che (bản xem thử đổi Nhãn che hàng loạt). */
+const LABEL_PREFIX: Record<EntityType, string> = {
+  Person: "Người",
+  Address: "Địa chỉ",
+  DocumentNumber: "Số văn bản",
+  IdNumber: "Giấy tờ",
+  Jurisdiction: "khu vực",
+  Organization: "Tổ chức",
+  Other: "Khác",
+};
 
 function freshState(personRedaction: PersonRedaction): CaseState {
   return {
@@ -253,6 +270,9 @@ function freshState(personRedaction: PersonRedaction): CaseState {
     loneRemoved: new Set(),
     roles: new Map(),
     colors: new Map(),
+    types: new Map(),
+    labels: new Map(),
+    merged: new Map(),
     wanted: [],
     exports: new Map(),
   };
@@ -362,6 +382,14 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
   const regions: LabeledRegion[] = [];
   const kept_regions: LabeledRegion[] = [];
   const placed = layout(cs, pageBase);
+  // Bản xem thử: Thực thể đã gộp vào đích thì Lần nhắc của nó tính cho đích.
+  for (const [from, into] of cs.merged) {
+    const source = placed.get(from);
+    const target = placed.get(into);
+    if (!source || !target) continue;
+    placed.set(into, [...target, ...source].sort((a, b) => a.pos - b.pos));
+    placed.delete(from);
+  }
   const present = ENTITIES.filter((e) => placed.has(e.id)).map((e) => ({ e, found: placed.get(e.id)! }));
   const firsts = present.map(({ found }) => found[0]?.pos ?? Infinity).sort((a, b) => a - b);
   const loneOwners = LONE.owners.filter((id) => placed.has(id));
@@ -378,16 +406,18 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       };
     });
     const kept = e.kept || cs.kept.has(e.id);
-    const color: RedactionColor = cs.colors.get(e.id) ?? defaultColor(e.type);
+    const type = cs.types.get(e.id) ?? e.type;
+    const color: RedactionColor = cs.colors.get(e.id) ?? defaultColor(type);
+    const label = kept ? null : (cs.labels.get(e.id) ?? e.label);
     entities.push({
       id: e.id,
-      entity_type: e.type,
+      entity_type: type,
       kept,
       suggested: !!e.suggested,
-      label: kept ? null : e.label,
+      label,
       category: null,
       custom_label: null,
-      role: cs.roles.get(e.id) ?? null,
+      role: type === "Person" ? (cs.roles.get(e.id) ?? null) : null,
       color,
       value: e.value,
       mention_count: mentions.length,
@@ -399,7 +429,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
     found.forEach((f, index) =>
       (kept ? kept_regions : regions).push({
         region: { page: f.page, ...f.rect },
-        label: kept ? null : e.label,
+        label,
         mention: { entity: e.id, index },
         color,
       }),
@@ -712,6 +742,58 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       if (args.kept) cs!.kept.add(Number(args.id));
       else cs!.kept.delete(Number(args.id));
       return step();
+    case "set_kept_many": {
+      const ids = (args.ids as number[] | undefined) ?? [];
+      for (const id of ids) {
+        if (args.kept) cs!.kept.add(Number(id));
+        else cs!.kept.delete(Number(id));
+      }
+      return step();
+    }
+    case "remove_entities": {
+      for (const id of (args.ids as number[] | undefined) ?? []) cs!.removed.add(Number(id));
+      return step();
+    }
+    case "merge_entities_many": {
+      const into = Number(args.into);
+      for (const id of (args.ids as number[] | undefined) ?? []) {
+        const from = Number(id);
+        if (from === into) continue;
+        // Nguồn đã gộp vào Thực thể khác thì chuyển tiếp sang đích mới.
+        for (const [src, dst] of cs!.merged) if (dst === from) cs!.merged.set(src, into);
+        cs!.merged.set(from, into);
+        cs!.removed.delete(from);
+      }
+      return step();
+    }
+    case "set_entity_type_many": {
+      const type = args.entityType as EntityType;
+      const usedLabels = () =>
+        new Set(ENTITIES.map((x) => cs!.labels.get(x.id) ?? x.label).filter((l): l is string => !!l));
+      const nextLabel = () => {
+        const used = usedLabels();
+        if (type === "Jurisdiction") {
+          for (let i = 1; ; i++) {
+            const l = `khu vực ${String.fromCharCode(64 + i)}`;
+            if (!used.has(l)) return l;
+          }
+        }
+        const prefix = LABEL_PREFIX[type];
+        for (let i = 1; ; i++) {
+          const l = `${prefix} #${i}`;
+          if (!used.has(l)) return l;
+        }
+      };
+      for (const id of (args.ids as number[] | undefined) ?? []) {
+        const n = Number(id);
+        const e = ENTITIES.find((x) => x.id === n);
+        const curType = cs!.types.get(n) ?? e?.type ?? type;
+        cs!.types.set(n, type);
+        if (type !== "Person") cs!.roles.delete(n);
+        if (curType !== type && e?.label) cs!.labels.set(n, nextLabel());
+      }
+      return step();
+    }
     case "set_entity_role": {
       const r = typeof args.role === "string" ? args.role.trim() : "";
       if (r) cs!.roles.set(Number(args.id), r);
@@ -766,6 +848,9 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       cs!.kept.clear();
       cs!.roles.clear();
       cs!.colors.clear();
+      cs!.types.clear();
+      cs!.labels.clear();
+      cs!.merged.clear();
       doc!.manual = [];
       cs!.cleared = true;
       return step();

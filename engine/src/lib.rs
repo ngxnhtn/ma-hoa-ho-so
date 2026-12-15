@@ -96,6 +96,8 @@ pub enum Error {
     Store(String),
     #[error("Vai trò chỉ gán được cho Người")]
     NotPerson,
+    #[error("không gộp được Thực thể Giữ lại với Thực thể đang che")]
+    MixedKept,
     #[error("tên người chờ không được để trống")]
     EmptyWanted,
     #[error("đã có người chờ {0}")]

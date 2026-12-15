@@ -336,6 +336,14 @@ export const addMentions = (
 ) => invoke<CaseView>("add_mentions", { doc, target, mentions, details: details ?? null, declined: declined ?? null });
 export const removeEntity = (doc: TabId, id: EntityId) => invoke<CaseView>("remove_entity", { doc, id });
 export const setKept = (doc: TabId, id: EntityId, kept: boolean) => invoke<CaseView>("set_kept", { doc, id, kept });
+/** Giữ lại hay Che lại nhiều Thực thể cùng lúc (một bước Hoàn tác). */
+export const setKeptMany = (doc: TabId, ids: EntityId[], kept: boolean) =>
+  invoke<CaseView>("set_kept_many", { doc, ids, kept });
+/** Xoá nhiều Thực thể cùng lúc (một bước Hoàn tác). */
+export const removeEntities = (doc: TabId, ids: EntityId[]) => invoke<CaseView>("remove_entities", { doc, ids });
+/** Đổi Nhãn che cho nhiều Thực thể cùng lúc (một bước Hoàn tác). */
+export const setEntityTypeMany = (doc: TabId, ids: EntityId[], entityType: EntityType) =>
+  invoke<CaseView>("set_entity_type_many", { doc, ids, entityType });
 /** Gán vai trò tố tụng cho Thực thể (giao diện chỉ cho Người); rỗng thì xoá. Một lần gán là một bước Hoàn tác. */
 export const setEntityRole = (doc: TabId, id: EntityId, role: string | null) =>
   invoke<CaseView>("set_entity_role", { doc, id, role });
@@ -376,6 +384,9 @@ export const redo = (doc: TabId) => invoke<ReviewChanged>("redo", { doc });
 export const removeMention = (doc: TabId, at: MentionRef) => invoke<CaseView>("remove_mention", { doc, at });
 export const mergeEntities = (doc: TabId, from: EntityId, into: EntityId) =>
   invoke<CaseView>("merge_entities", { doc, from, into });
+/** Gộp nhiều Thực thể `ids` vào `into` cùng lúc (một bước Hoàn tác). */
+export const mergeEntitiesMany = (doc: TabId, ids: EntityId[], into: EntityId) =>
+  invoke<CaseView>("merge_entities_many", { doc, ids, into });
 export const splitEntity = (doc: TabId, id: EntityId, indices: number[]) =>
   invoke<CaseView>("split_entity", { doc, id, indices });
 /** Sửa Thực thể: Nhãn che, Nhãn che tự đặt (chỉ Khác), Tên nhãn tuỳ chỉnh (`null`: Tên nhãn tự động). */

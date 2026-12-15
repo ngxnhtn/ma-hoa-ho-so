@@ -151,7 +151,7 @@ export function EntityDetail(p: Props) {
       }),
     }))
     .filter((g) => g.indices.length > 0);
-  const others = p.entities.filter((o) => o.id !== e.id && o.entity_type === e.entity_type);
+  const others = p.entities.filter((o) => o.id !== e.id && o.entity_type === e.entity_type && o.kept === e.kept);
   const toggle = (i: number) => setChosen((c) => (c.includes(i) ? c.filter((x) => x !== i) : [...c, i]));
 
   /** Một Lần nhắc; `base` là trang đầu của Tài liệu chứa nó (hiển thị số trang theo Tài liệu đó). */
@@ -354,9 +354,9 @@ export function EntityDetail(p: Props) {
             value=""
             disabled={others.length === 0}
             onChange={(ev) => void run(() => p.onMerge(e.id, Number(ev.target.value)))}
-            title="Gộp Thực thể này vào một Thực thể khác cùng Nhãn che"
+            title="Gộp Thực thể này vào một Thực thể khác cùng Nhãn che và cùng trạng thái Giữ lại/Che"
           >
-            <option value="">{others.length ? "Gộp vào…" : "Không có Thực thể cùng Nhãn che để gộp"}</option>
+            <option value="">{others.length ? "Gộp vào…" : "Không có Thực thể cùng Nhãn che, cùng trạng thái để gộp"}</option>
             {others.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label ?? "Giữ lại"} — {o.value}

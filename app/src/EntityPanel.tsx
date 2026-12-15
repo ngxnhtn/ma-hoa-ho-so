@@ -2,11 +2,12 @@
 // cách xếp và Cách che Người. Dưới: danh sách Thực thể (nhóm theo Nhãn che
 // thu gọn được, hoặc phẳng), rồi nhóm Vùng che không gắn Thực thể. Bấm một
 // Thực thể thì màn chi tiết (EntityDetail) thay chỗ danh sách.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Search, Tags, Trash2, TriangleAlert } from "lucide-react";
 import { LabelChip } from "./LabelChip";
 import { RoleSelect } from "./RoleSelect";
 import { redactionColor } from "./redactionColors";
+import { MOD_NAME, SHIFT_KEY } from "./platform";
 import type { Choice } from "./NeedsReview";
 import {
   SEAL_LABEL,
@@ -52,6 +53,11 @@ interface Props {
   onRole(id: EntityId, role: string | null): Promise<void>;
   /** Đặt màu che (một bước Hoàn tác). */
   onColor(id: EntityId, color: RedactionColor): Promise<void>;
+  /** Thao tác hàng loạt trên các Thực thể đã chọn (mỗi thao tác một bước Hoàn tác); trả `false` khi lỗi để giữ lựa chọn. */
+  onKeepMany(ids: EntityId[], kept: boolean): Promise<boolean>;
+  onTypeMany(ids: EntityId[], type: EntityType): Promise<boolean>;
+  onRemoveMany(ids: EntityId[]): Promise<boolean>;
+  onMergeMany(ids: EntityId[], into: EntityId): Promise<boolean>;
   /** Thực thể đang mở ở màn chi tiết (tô sáng trên trang). */
   open: EntityId | null;
   onOpen(id: EntityId | null): void;
@@ -96,6 +102,10 @@ export function EntityPanel(p: Props) {
   const [chip, setChip] = useState<Chip>(p.defaultChip ?? "doc");
   const [sort, setSort] = useEntitySort();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  /** Các Thực thể đang chọn để làm hàng loạt (⇧/⌘ bấm hoặc ô chọn). */
+  const [selected, setSelected] = useState<Set<EntityId>>(new Set());
+  /** Thực thể vừa bấm chọn: mốc cho ⇧ bấm chọn dải. */
+  const lastClicked = useRef<EntityId | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /** Chỗ đang cuộn của danh sách (cả khi màn chi tiết mở từ trang), để quay lại đúng chỗ. */
   const savedScroll = useRef(0);
@@ -112,8 +122,11 @@ export function EntityPanel(p: Props) {
   const inDoc = (casePage: number) => casePage >= p.docStart && casePage < p.docEnd;
   /** Vùng làm việc của thẻ: lọc sẵn theo Nhãn che (thẻ Người) thì Vùng che vẽ
    * tay không gắn Thực thể cũng ẩn theo, vì nó không mang Nhãn che nào. */
-  const pool = p.typeFilter ? p.entities.filter((e) => e.entity_type === p.typeFilter) : p.entities;
-  const poolRegions = p.typeFilter ? [] : p.manualRegions;
+  const pool = useMemo(
+    () => (p.typeFilter ? p.entities.filter((e) => e.entity_type === p.typeFilter) : p.entities),
+    [p.entities, p.typeFilter],
+  );
+  const poolRegions = useMemo(() => (p.typeFilter ? [] : p.manualRegions), [p.manualRegions, p.typeFilter]);
   const entityMatches = (e: EntityView) =>
     (!needle ||
       [e.value, e.label ?? "", e.category ?? "", e.role ?? "", ...e.mentions.map((m) => m.text)].some((s) =>
@@ -147,6 +160,16 @@ export function EntityPanel(p: Props) {
 
   const openEntity = pool.find((e) => e.id === p.open) ?? null;
 
+  // Chỉ giữ lựa chọn cho các dòng đang hiện (bỏ dòng bị ẩn, xoá, gộp hay Hoàn tác).
+  const shownKey = shown.join(",");
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const valid = new Set(shown.filter((id) => prev.has(id)));
+      return valid.size === prev.size ? prev : valid;
+    });
+  }, [shownKey]);
+
   // Quay lại từ màn chi tiết: về đúng chỗ đang cuộn, con trỏ phím ở dòng vừa xem.
   useLayoutEffect(() => {
     if (openEntity) return;
@@ -163,6 +186,38 @@ export function EntityPanel(p: Props) {
   function open(id: EntityId) {
     openedFromList.current = true;
     p.onOpen(id);
+  }
+
+  /** Chọn/bỏ chọn một dòng; `range` (⇧ bấm) chọn cả dải từ dòng vừa bấm mốc. */
+  function toggleSelected(id: EntityId, range: boolean) {
+    setSelected((prev) => {
+      if (range) {
+        const anchor = lastClicked.current;
+        const a = anchor === null ? -1 : shown.indexOf(anchor);
+        const b = shown.indexOf(id);
+        if (a >= 0 && b >= 0) {
+          const [lo, hi] = a < b ? [a, b] : [b, a];
+          return new Set(shown.slice(lo, hi + 1));
+        }
+        return new Set([id]);
+      }
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    // ⇧ bấm giữ mốc cũ để bấm tiếp vẫn nới từ mốc đó; chưa có mốc thì lấy dòng này.
+    if (!range || lastClicked.current === null || !shown.includes(lastClicked.current)) lastClicked.current = id;
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+    lastClicked.current = null;
+  }
+
+  /** Chạy thao tác hàng loạt; xong mới bỏ chọn, lỗi thì giữ lựa chọn để làm lại. */
+  async function runBulk(action: () => Promise<boolean>) {
+    if (await action()) clearSelection();
   }
 
   if (openEntity) {
@@ -227,6 +282,30 @@ export function EntityPanel(p: Props) {
     });
   const flat = sort !== "type";
   const nothing = sections.every((s) => s.rows.length === 0);
+  /** Các Thực thể đang chọn còn trong thẻ này, theo thứ tự danh sách. */
+  const selectedEntities = pool.filter((e) => selected.has(e.id));
+  const selectedIds = selectedEntities.map((e) => e.id);
+  const allKept = selectedEntities.length > 0 && selectedEntities.every((e) => e.kept);
+  const anyKept = selectedEntities.some((e) => e.kept);
+  const sameKindForMerge =
+    selectedEntities.length >= 2 &&
+    selectedEntities.every((e) => e.entity_type === selectedEntities[0].entity_type && e.kept === selectedEntities[0].kept);
+  /** Các Thực thể cùng Nhãn che, cùng trạng thái Giữ lại/Che có thể nhận gộp (trong nhóm chọn hoặc ngoài). */
+  const mergeCandidates = sameKindForMerge
+    ? pool.filter((e) => e.entity_type === selectedEntities[0].entity_type && e.kept === selectedEntities[0].kept)
+    : [];
+  const otherMergeTargets = mergeCandidates.filter((e) => !selected.has(e.id));
+  const mergeOption = (o: EntityView) => (
+    <option key={o.id} value={o.id}>
+      {o.label ?? "Giữ lại"} — {o.value}
+    </option>
+  );
+  const mergeTitle =
+    selectedEntities.length < 2
+      ? "Chọn từ 2 Thực thể trở lên để gộp"
+      : sameKindForMerge
+        ? "Gộp các Thực thể đã chọn vào một Thực thể (trong nhóm chọn hoặc Thực thể khác)"
+        : "Chỉ gộp được các Thực thể cùng Nhãn che và cùng trạng thái Giữ lại/Che";
 
   return (
     <>
@@ -295,6 +374,81 @@ export function EntityPanel(p: Props) {
           )}
         </div>
       </div>
+      {selectedEntities.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Thao tác với Thực thể đã chọn">
+          <div className="bulk-head">
+            <span>
+              Đã chọn <b>{selectedEntities.length}</b>
+            </span>
+            <button className="btn btn-ghost btn-sm" onClick={clearSelection}>
+              Bỏ chọn
+            </button>
+          </div>
+          <div className="bulk-actions">
+            <button
+              className="btn btn-sm"
+              disabled={allKept}
+              onClick={() => void runBulk(() => p.onKeepMany(selectedIds, true))}
+              title="Giữ lại: không che các Thực thể đã chọn"
+            >
+              Giữ lại
+            </button>
+            <button
+              className="btn btn-sm"
+              disabled={!anyKept}
+              onClick={() => void runBulk(() => p.onKeepMany(selectedIds, false))}
+              title="Che lại các Thực thể đã chọn"
+            >
+              Che lại
+            </button>
+            <select
+              className="field field-sm"
+              value=""
+              aria-label="Đổi Nhãn che cho Thực thể đã chọn"
+              title="Đổi Nhãn che cho mọi Thực thể đã chọn"
+              onChange={(ev) => {
+                const t = ev.target.value as EntityType;
+                if (t) void runBulk(() => p.onTypeMany(selectedIds, t));
+              }}
+            >
+              <option value="">Đổi Nhãn che…</option>
+              {p.entityTypes.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className="field field-sm"
+              value=""
+              disabled={!sameKindForMerge}
+              aria-label="Gộp Thực thể đã chọn vào…"
+              title={mergeTitle}
+              onChange={(ev) => {
+                const into = Number(ev.target.value);
+                if (into) void runBulk(() => p.onMergeMany(selectedIds, into));
+              }}
+            >
+              <option value="">{sameKindForMerge ? "Gộp vào…" : "Gộp…"}</option>
+              {sameKindForMerge && (
+                <>
+                  <optgroup label="Trong nhóm đã chọn">{selectedEntities.map(mergeOption)}</optgroup>
+                  {otherMergeTargets.length > 0 && (
+                    <optgroup label="Thực thể khác">{otherMergeTargets.map(mergeOption)}</optgroup>
+                  )}
+                </>
+              )}
+            </select>
+            <button
+              className="btn btn-danger btn-sm"
+              onClick={() => void runBulk(() => p.onRemoveMany(selectedIds))}
+              title="Xoá các Thực thể đã chọn (Hoàn tác được)"
+            >
+              Xoá
+            </button>
+          </div>
+        </div>
+      )}
       <div
         className="list-scroll"
         ref={listRef}
@@ -329,6 +483,8 @@ export function EntityPanel(p: Props) {
                         entity={r.entity}
                         inDoc={chip === "doc" ? inDocCount(r.entity) : null}
                         typeName={flat ? typeName(r.entity.entity_type) : null}
+                        selected={selected.has(r.entity.id)}
+                        onToggleSelect={(range) => toggleSelected(r.entity.id, range)}
                         onOpen={() => open(r.entity.id)}
                         onKeep={p.onKeep}
                         onRemove={p.onRemove}
@@ -417,6 +573,8 @@ function EntityRow({
   /** Số Lần nhắc trong Tài liệu đang xem; `null`: hiện tổng số. */
   inDoc,
   typeName,
+  selected,
+  onToggleSelect,
   onOpen,
   onKeep,
   onRemove,
@@ -427,6 +585,8 @@ function EntityRow({
   inDoc: number | null;
   /** Tên Nhãn che, khi danh sách không chia nhóm theo Nhãn che. */
   typeName: string | null;
+  selected: boolean;
+  onToggleSelect(range: boolean): void;
   onOpen(): void;
   onKeep(id: EntityId, kept: boolean): void;
   onRemove(id: EntityId): void;
@@ -444,8 +604,38 @@ function EntityRow({
   const needsReview = e.needs_review > 0;
   return (
     <li>
-      <div className={`entity-row${e.kept ? " kept" : ""}${needsReview ? " uncertain" : ""}`}>
-        <button className="entity-main" data-row data-entity={e.id} onClick={onOpen} title="Xem chi tiết và các Lần nhắc">
+      <div className={`entity-row${selected ? " selected" : ""}${e.kept ? " kept" : ""}${needsReview ? " uncertain" : ""}`}>
+        <input
+          type="checkbox"
+          className="entity-check"
+          checked={selected}
+          onClick={(ev) => {
+            if (ev.shiftKey) {
+              ev.preventDefault();
+              onToggleSelect(true);
+            }
+          }}
+          onChange={() => onToggleSelect(false)}
+          aria-label={`Chọn ${e.value}`}
+          title={`Chọn để làm hàng loạt (${SHIFT_KEY} bấm vào dòng để chọn dải, ${MOD_NAME} bấm để chọn thêm)`}
+        />
+        <button
+          className="entity-main"
+          data-row
+          data-entity={e.id}
+          onClick={(ev) => {
+            if (ev.shiftKey) {
+              ev.preventDefault();
+              onToggleSelect(true);
+            } else if (ev.metaKey || ev.ctrlKey) {
+              ev.preventDefault();
+              onToggleSelect(false);
+            } else {
+              onOpen();
+            }
+          }}
+          title={`Xem chi tiết và các Lần nhắc (${SHIFT_KEY}/${MOD_NAME} bấm để chọn nhiều)`}
+        >
           {typeName && <span className="type-dot" style={{ background: redactionColor(e.color).fill }} />}
           <span className="entity-text">
             <span className="entity-value">{e.value}</span>

@@ -32,6 +32,7 @@ import { SearchPanel, type SearchRequest } from "./SearchPanel";
 import { EntityPanel, type Chip } from "./EntityPanel";
 import { WantedList } from "./WantedList";
 import { redactionColor } from "./redactionColors";
+import { MOD_KEY, SHIFT_KEY } from "./platform";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
@@ -61,6 +62,10 @@ import {
   updateManualRegion,
   editEntity,
   setKept,
+  setKeptMany,
+  setEntityTypeMany,
+  removeEntities,
+  mergeEntitiesMany,
   addWantedPerson,
   removeWantedPerson,
   setEntityRole,
@@ -96,11 +101,6 @@ function viewDpi(scale: number): number {
   const pxPerPt = Math.ceil(scale * window.devicePixelRatio - 0.05);
   return Math.min(Math.max(pxPerPt, 2), 4) * 72;
 }
-
-const IS_MAC = /Mac/.test(navigator.userAgent);
-/** Phím bổ trợ trong gợi ý phím tắt, theo hệ điều hành. */
-const MOD_KEY = IS_MAC ? "⌘" : "Ctrl+";
-const SHIFT_KEY = IS_MAC ? "⇧" : "Shift";
 
 const EMPTY_CASE: CaseView = {
   entities: [],
@@ -401,6 +401,51 @@ function DocumentViewImpl(p: Props) {
     }
   }
 
+  /** Chạy một thao tác hàng loạt và báo trạng thái; trả `false` khi lỗi để giữ lựa chọn. */
+  async function applyBulk(run: () => Promise<CaseView>, message: string): Promise<boolean> {
+    try {
+      setCase(await run());
+      setStatus(message);
+      return true;
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+      return false;
+    }
+  }
+
+  /** Các thao tác hàng loạt trên Thực thể đã chọn (mỗi thao tác một bước Hoàn tác). */
+  function keepMany(ids: EntityId[], kept: boolean): Promise<boolean> {
+    return applyBulk(
+      () => setKeptMany(doc, ids, kept),
+      `${kept ? "Đã giữ lại" : "Đã che lại"} ${ids.length} Thực thể (${MOD_KEY}Z để Hoàn tác)`,
+    );
+  }
+
+  function typeMany(ids: EntityId[], type: EntityType): Promise<boolean> {
+    // Chọn đúng Nhãn che đang có thì không gọi engine (tránh báo "Hoàn tác" cho bước rỗng).
+    if (!ids.some((id) => caseState.entities.find((e) => e.id === id)?.entity_type !== type)) return Promise.resolve(true);
+    const name = p.types.find((t) => t.id === type)?.name ?? type;
+    return applyBulk(
+      () => setEntityTypeMany(doc, ids, type),
+      `Đã đổi Nhãn che ${ids.length} Thực thể thành ${name} (${MOD_KEY}Z để Hoàn tác)`,
+    );
+  }
+
+  function removeMany(ids: EntityId[]): Promise<boolean> {
+    return applyBulk(() => removeEntities(doc, ids), `Đã xoá ${ids.length} Thực thể (${MOD_KEY}Z để Hoàn tác)`);
+  }
+
+  async function mergeMany(ids: EntityId[], into: EntityId): Promise<boolean> {
+    const target = caseState.entities.find((e) => e.id === into);
+    const sources = ids.filter((id) => id !== into).length;
+    const ok = await applyBulk(
+      () => mergeEntitiesMany(doc, ids, into),
+      `Đã gộp ${sources} Thực thể vào “${target?.value ?? ""}” (${MOD_KEY}Z để Hoàn tác)`,
+    );
+    if (ok) setFocused(into);
+    return ok;
+  }
+
   /** Ghi tên một Người để chờ (dùng được khi Hồ sơ chưa có Tài liệu nào). */
   async function addWanted(name: string, role: string | null) {
     try {
@@ -661,6 +706,10 @@ function DocumentViewImpl(p: Props) {
         showRole={typeFilter === "Person"}
         onRole={setRole}
         onColor={setColor}
+        onKeepMany={keepMany}
+        onTypeMany={typeMany}
+        onRemoveMany={removeMany}
+        onMergeMany={mergeMany}
         open={focused}
         onOpen={openEntity}
         selectedMention={selectedMention}

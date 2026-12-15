@@ -763,6 +763,40 @@ input[type="radio"] {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
+/* Chọn nhiều Thực thể: ô chọn trên dòng + thanh thao tác hàng loạt. */
+.entity-check {
+  flex: none;
+  align-self: center;
+  margin: 0 0 0 6px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.bulk-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+.bulk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.bulk-actions .field {
+  width: auto;
+  max-width: 100%;
+}
 .filter-field {
   position: relative;
 }
@@ -1331,6 +1365,14 @@ input[type="radio"] {
 }
 .entity-row.uncertain .row-actions {
   background: #fdefd6;
+}
+/* Dòng Chưa chắc đang chọn để làm hàng loạt: giữ nền chọn (và vạch hổ phách). */
+.entity-row.selected.uncertain,
+.entity-row.selected.uncertain:hover {
+  background: var(--accent-soft);
+}
+.entity-row.selected.uncertain .row-actions {
+  background: var(--accent-soft);
 }
 .entity-uncertain {
   display: inline-flex;

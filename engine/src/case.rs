@@ -506,6 +506,18 @@ impl Case {
         self.entities.iter().position(|e| e.id == id).ok_or(Error::UnknownEntity(id))
     }
 
+    /// Các id hợp lệ, bỏ trùng, giữ thứ tự; có id lạ thì lỗi (để kiểm trước khi đổi gì).
+    fn unique_valid_ids(&self, ids: &[EntityId]) -> Result<Vec<EntityId>> {
+        let mut unique: Vec<EntityId> = Vec::new();
+        for id in ids {
+            self.index_of(*id)?;
+            if !unique.contains(id) {
+                unique.push(*id);
+            }
+        }
+        Ok(unique)
+    }
+
     fn entity_mut(&mut self, id: EntityId) -> Result<&mut Entity> {
         self.entities.iter_mut().find(|e| e.id == id).ok_or(Error::UnknownEntity(id))
     }
@@ -513,6 +525,14 @@ impl Case {
     /// Bật/tắt Giữ lại cho một Thực thể.
     pub fn set_kept(&mut self, id: EntityId, kept: bool) -> Result<()> {
         self.entity_mut(id)?.kept = kept;
+        Ok(())
+    }
+
+    /// Giữ lại hay Che lại nhiều Thực thể cùng lúc. Id lạ thì không đổi gì.
+    pub fn set_kept_many(&mut self, ids: &[EntityId], kept: bool) -> Result<()> {
+        for id in self.unique_valid_ids(ids)? {
+            self.set_kept(id, kept)?;
+        }
         Ok(())
     }
 
@@ -609,6 +629,15 @@ impl Case {
             self.entities.iter().filter(|e| e.id == id).flat_map(|e| e.mentions.iter().cloned()).collect();
         self.entities.retain(|e| e.id != id);
         self.reject(removed);
+    }
+
+    /// Xoá nhiều Thực thể cùng lúc (mọi Lần nhắc của chúng bị bỏ, không Che
+    /// đồng loạt lại). Id lạ thì không đổi gì.
+    pub fn remove_entities(&mut self, ids: &[EntityId]) -> Result<()> {
+        for id in self.unique_valid_ids(ids)? {
+            self.remove_entity(id);
+        }
+        Ok(())
     }
 
     /// Các chỗ người dùng không muốn gắn (kết quả tìm kiếm đã bỏ chọn): Lan

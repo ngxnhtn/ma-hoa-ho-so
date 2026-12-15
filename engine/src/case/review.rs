@@ -4,15 +4,50 @@ use super::{Case, EntityId, MentionRef, Origin};
 use crate::{EntityType, Error, Mention, Result, fold};
 
 impl Case {
+    /// Gộp nhiều Thực thể `ids` vào Thực thể `into`: mọi Lần nhắc chuyển sang
+    /// `into`, các Thực thể nguồn biến mất. `into` có trong `ids` thì bỏ qua
+    /// chính nó; id trùng trong `ids` chỉ tính một lần. Id lạ, hoặc có Thực thể
+    /// khác trạng thái Giữ lại với `into`, thì không đổi gì.
+    pub fn merge_many(&mut self, ids: &[EntityId], into: EntityId) -> Result<()> {
+        let into_index = self.index_of(into)?;
+        let unique = self.unique_valid_ids(ids)?;
+        let kept = self.entities[into_index].kept;
+        for &id in &unique {
+            let i = self.index_of(id)?;
+            if self.entities[i].kept != kept {
+                return Err(Error::MixedKept);
+            }
+        }
+        for id in unique {
+            if id != into {
+                self.merge(id, into)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Đổi Nhãn che cho nhiều Thực thể cùng lúc. Id lạ thì không đổi gì.
+    pub fn set_entity_type_many(&mut self, ids: &[EntityId], entity_type: EntityType) -> Result<()> {
+        for id in self.unique_valid_ids(ids)? {
+            self.set_entity_type(id, entity_type)?;
+        }
+        Ok(())
+    }
+
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
     /// biến mất. Cờ Chưa chắc giữ nguyên: gộp không trả lời Lần nhắc mơ hồ là của ai.
     /// Vai trò và màu che giữ của `into`; `into` chưa có thì nhận của `from`.
+    /// Không gộp Thực thể Giữ lại với Thực thể đang che (Lần nhắc nguồn sẽ hết che).
     pub fn merge(&mut self, from: EntityId, into: EntityId) -> Result<()> {
-        self.index_of(into)?;
+        let from_index = self.index_of(from)?;
+        let into_index = self.index_of(into)?;
         if from == into {
             return Ok(());
         }
-        let source = self.entities.remove(self.index_of(from)?);
+        if self.entities[from_index].kept != self.entities[into_index].kept {
+            return Err(Error::MixedKept);
+        }
+        let source = self.entities.remove(from_index);
         let into_index = self.index_of(into)?;
         if self.entities[into_index].role.is_none() {
             self.entities[into_index].role = source.role;

@@ -730,6 +730,23 @@ fn merge_entities(doc: TabId, from: EntityId, into: EntityId, session: State<Ses
     change_case(&session, doc, |c| c.merge(from, into))
 }
 
+/// Gộp nhiều Thực thể `ids` vào `into` cùng lúc (một bước Hoàn tác).
+#[tauri::command]
+fn merge_entities_many(doc: TabId, ids: Vec<EntityId>, into: EntityId, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.merge_many(&ids, into))
+}
+
+/// Đổi Nhãn che cho nhiều Thực thể cùng lúc (một bước Hoàn tác).
+#[tauri::command]
+fn set_entity_type_many(
+    doc: TabId,
+    ids: Vec<EntityId>,
+    entity_type: EntityType,
+    session: State<Session>,
+) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.set_entity_type_many(&ids, entity_type))
+}
+
 /// Tách các Lần nhắc ở vị trí `indices` của Thực thể `id` thành Thực thể mới.
 #[tauri::command]
 fn split_entity(doc: TabId, id: EntityId, indices: Vec<usize>, session: State<Session>) -> CmdResult<CaseView> {
@@ -892,12 +909,24 @@ fn set_kept(doc: TabId, id: EntityId, kept: bool, session: State<Session>) -> Cm
     change_case(&session, doc, |c| c.set_kept(id, kept))
 }
 
+/// Giữ lại hay Che lại nhiều Thực thể cùng lúc (một bước Hoàn tác).
+#[tauri::command]
+fn set_kept_many(doc: TabId, ids: Vec<EntityId>, kept: bool, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.set_kept_many(&ids, kept))
+}
+
 #[tauri::command]
 fn remove_entity(doc: TabId, id: EntityId, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| {
         c.remove_entity(id);
         Ok(())
     })
+}
+
+/// Xoá nhiều Thực thể cùng lúc (một bước Hoàn tác).
+#[tauri::command]
+fn remove_entities(doc: TabId, ids: Vec<EntityId>, session: State<Session>) -> CmdResult<CaseView> {
+    change_case(&session, doc, |c| c.remove_entities(&ids))
 }
 
 #[tauri::command]
@@ -1541,11 +1570,15 @@ fn main() {
             redo,
             remove_mention,
             remove_entity,
+            remove_entities,
             set_kept,
+            set_kept_many,
             set_person_redaction,
             merge_entities,
+            merge_entities_many,
             split_entity,
             edit_entity,
+            set_entity_type_many,
             set_entity_role,
             set_entity_color,
             add_wanted_person,
