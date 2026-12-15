@@ -27,6 +27,9 @@ import {
   openCase,
   openDocuments,
   pickPdfs,
+  fetchCaseWanted,
+  addCaseWanted,
+  removeCaseWanted,
   removeCaseDocument,
   renameCase,
   type TabId,
@@ -41,6 +44,7 @@ import {
   type PersonRedaction,
   type StoredCaseId,
   type TableFormat,
+  type WantedPersonView,
 } from "./engine";
 import { baseName, safeStem } from "./paths";
 import type { MentionRef } from "./engine";
@@ -48,6 +52,7 @@ import { type ExportChoice, exportChoiceLabel, exportOptions, loadExportChoice, 
 import { loadPersonRedaction, savePersonRedaction } from "./personRedaction";
 import { loadExportAllTableFormat, saveExportAllTableFormat, TABLE_FORMATS } from "./referenceTable";
 import { needsReviewCount } from "./NeedsReview";
+import { WantedList } from "./WantedList";
 
 const PDF_FILTER = [{ name: "PDF", extensions: ["pdf"] }];
 
@@ -94,6 +99,10 @@ export function App() {
   const [exportingAll, setExportingAll] = useState(false);
   /** Thông báo chung (mở lỗi, kết quả "Xuất tất cả"). */
   const [notice, setNotice] = useState("");
+  /** Người chờ của Hồ sơ đang mở mà chưa có Tài liệu nào (không có tab). */
+  const [caseWanted, setCaseWanted] = useState<WantedPersonView[]>([]);
+  /** Hồ sơ đã tải danh sách chờ: không tải lại khi vẽ lại. */
+  const wantedCaseRef = useRef<StoredCaseId | null>(null);
   const [dropping, setDropping] = useState(false);
   const [types, setTypes] = useState<EntityTypeInfo[]>([]);
   const [ocrEngineList, setOcrEngineList] = useState<OcrEngineInfo[]>([]);
@@ -213,6 +222,38 @@ export function App() {
       if (!t.needs_ocr) setOcrByDoc((m) => (m[t.doc] ? m : { ...m, [t.doc]: { state: "done" } }));
     }
     if (opened.tabs[0]) refreshUncertain(opened.tabs[0].doc);
+  }
+
+  // Hồ sơ chưa có Tài liệu nào (không có tab): tải danh sách chờ để ghi tên
+  // trước; quay lại trạng thái này thì tải lại (danh sách tab kia có thể đổi).
+  useEffect(() => {
+    if (screen.kind !== "case" || screen.tabs.length > 0) {
+      wantedCaseRef.current = null;
+      return;
+    }
+    if (wantedCaseRef.current === screen.caseId) return;
+    wantedCaseRef.current = screen.caseId;
+    void fetchCaseWanted(screen.caseId).then(setCaseWanted).catch((e) => setNotice(`Không tải được danh sách chờ: ${e}`));
+  }, [screen]);
+
+  /** Ghi/bỏ người chờ khi Hồ sơ chưa có Tài liệu nào. */
+  async function addWantedToCase(name: string, role: string | null) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return;
+    try {
+      setCaseWanted(await addCaseWanted(sc.caseId, name, role));
+    } catch (e) {
+      setNotice(`Không ghi được: ${e}`);
+    }
+  }
+  async function removeWantedFromCase(name: string) {
+    const sc = screenRef.current;
+    if (sc.kind !== "case") return;
+    try {
+      setCaseWanted(await removeCaseWanted(sc.caseId, name));
+    } catch (e) {
+      setNotice(`Không bỏ được: ${e}`);
+    }
   }
 
   /**
@@ -573,6 +614,16 @@ export function App() {
                   </button>
                 </div>
                 <p className="hint">Hoặc kéo thả PDF vào cửa sổ.</p>
+              </div>
+              <div className="welcome-card" style={{ marginTop: 16, textAlign: "left" }}>
+                <p className="muted" style={{ textAlign: "center", marginBottom: 4 }}>
+                  Biết trước ai liên quan? Ghi tên để chờ — thêm Tài liệu nhắc tới thì tự che.
+                </p>
+                <WantedList
+                  wanted={caseWanted}
+                  onAdd={(name, role) => void addWantedToCase(name, role)}
+                  onRemove={(name) => void removeWantedFromCase(name)}
+                />
               </div>
             </main>
           ) : (

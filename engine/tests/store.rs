@@ -246,6 +246,31 @@ fn role_survives_reopening() {
 }
 
 #[test]
+fn role_and_wanted_survive_reopening_together() {
+    let s = store();
+    let (case, doc) = case_with_document(&s, "Vụ A");
+    s.set_ocr(case, doc, &ocr()).unwrap();
+    let mut review_case = engine::Case::empty();
+    review_case.add_document("cao-trang.pdf", ocr()).unwrap();
+    let an = common::add_entity(&mut review_case, "Nguyễn Văn An", EntityType::Person);
+    review_case.set_role(an, Some("Bị can")).unwrap();
+    review_case.add_wanted("Người Không Có", Some("Nhân chứng")).unwrap();
+    let mut state = engine::ReviewState::default();
+    *state.case_mut() = review_case;
+    s.set_review(case, &state).unwrap();
+
+    let reopened = s.open_case(case).unwrap();
+    let back = reopened.review.expect("còn trạng thái Duyệt");
+    let found = back.case().entities().into_iter().find(|e| e.value == "Nguyễn Văn An").unwrap();
+    assert_eq!(found.role.as_deref(), Some("Bị can"), "vai trò còn nguyên");
+    assert_eq!(
+        back.case().wanted().iter().map(|w| (w.name.as_str(), w.role.as_deref())).collect::<Vec<_>>(),
+        [("Người Không Có", Some("Nhân chứng"))],
+        "người chờ còn nguyên"
+    );
+}
+
+#[test]
 fn person_redaction_survives_reopening() {
     let s = store();
     let case = s.create_case(NewCase { name: "Vụ A".into(), person_redaction: PersonRedaction::GivenName }).unwrap();

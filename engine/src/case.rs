@@ -143,6 +143,14 @@ pub struct LabeledEntity {
     pub needs_review: Vec<bool>,
 }
 
+/// Người chờ Tài liệu nhắc tới: tên + vai trò do người dùng ghi trước, thêm
+/// Tài liệu (hay OCR xong) nhắc tới thì tự nở thành Thực thể mang vai trò đó.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WantedPerson {
+    pub name: String,
+    pub role: Option<String>,
+}
+
 /// Chỉ tới một Lần nhắc: Thực thể và vị trí trong danh sách Lần nhắc (theo thứ tự đọc).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MentionRef {
@@ -227,6 +235,10 @@ pub struct Case {
     marking_ground_truth: bool,
     /// Che cả họ tên hay Che Tên gọi cho mọi Người của Hồ sơ.
     person_redaction: PersonRedaction,
+    /// Người chờ: tên + vai trò do người dùng ghi trước; thêm Tài liệu (hay OCR
+    /// xong) nhắc tới thì tự nở thành Thực thể. Kho cũ không có trường này.
+    #[serde(default)]
+    wanted: Vec<WantedPerson>,
 }
 
 impl Case {
@@ -250,6 +262,7 @@ impl Case {
             rejected: Vec::new(),
             marking_ground_truth: false,
             person_redaction: PersonRedaction::default(),
+            wanted: Vec::new(),
         }
     }
 
@@ -276,6 +289,7 @@ impl Case {
         self.needs_review.clear();
         self.confirmed.clear();
         self.rejected.clear();
+        self.wanted.clear();
     }
 
 

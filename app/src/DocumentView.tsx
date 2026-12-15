@@ -30,6 +30,7 @@ import { Menu } from "./Menu";
 import { PageCanvas } from "./PageCanvas";
 import { SearchPanel, type SearchRequest } from "./SearchPanel";
 import { EntityPanel, type Chip } from "./EntityPanel";
+import { WantedList } from "./WantedList";
 import { SelectionPanel } from "./SelectionPanel";
 import { GroundTruthMenuItems, MARKING_HINT } from "./GroundTruthMenu";
 import { ReferenceTableMenuItems } from "./ReferenceTableMenu";
@@ -59,6 +60,8 @@ import {
   updateManualRegion,
   editEntity,
   setKept,
+  addWantedPerson,
+  removeWantedPerson,
   setEntityRole,
   setPersonRedaction,
   search,
@@ -101,6 +104,7 @@ const EMPTY_CASE: CaseView = {
   regions: [],
   kept_regions: [],
   manual_regions: [],
+  wanted: [],
   documents: [],
   person_redaction: null,
   marking_ground_truth: false,
@@ -383,6 +387,26 @@ function DocumentViewImpl(p: Props) {
     }
   }
 
+  /** Ghi tên một Người để chờ (dùng được khi Hồ sơ chưa có Tài liệu nào). */
+  async function addWanted(name: string, role: string | null) {
+    try {
+      setCase(await addWantedPerson(doc, name, role));
+      setStatus(`Đã ghi chờ "${name}"${role ? ` (${role})` : ""}: thêm Tài liệu nhắc tới thì tự che (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
+  /** Bỏ một người chờ. */
+  async function removeWanted(name: string) {
+    try {
+      setCase(await removeWantedPerson(doc, name));
+      setStatus(`Đã bỏ chờ "${name}" (${MOD_KEY}Z để Hoàn tác)`);
+    } catch (e) {
+      setStatus(`Lỗi: ${e}`);
+    }
+  }
+
   /** Trả lời "là ai?" cho chỗ Chưa chắc `at` (một bước Hoàn tác). */
   async function choose(at: MentionRef, choice: Choice) {
     const owner = caseState.entities.find((e) => e.id === at.entity);
@@ -519,6 +543,7 @@ function DocumentViewImpl(p: Props) {
     const counts = [
       caseState.entities.length > 0 && `${caseState.entities.length} Thực thể`,
       regions.length > 0 && `${regions.length} Vùng che`,
+      caseState.wanted.length > 0 && `${caseState.wanted.length} người chờ`,
     ].filter(Boolean);
     const docs = caseState.documents.length;
     // Trang trống, chỉ còn nhớ các chỗ đã xoá: hỏi về việc quên chúng.
@@ -990,6 +1015,11 @@ function DocumentViewImpl(p: Props) {
             aria-labelledby={`${sideId}-person-tab`}
             hidden={sideTab !== "person"}
           >
+            <WantedList
+              wanted={caseState.wanted}
+              onAdd={(name, role) => void addWanted(name, role)}
+              onRemove={(name) => void removeWanted(name)}
+            />
             {entityPanel("Person", "all")}
           </div>
           <div

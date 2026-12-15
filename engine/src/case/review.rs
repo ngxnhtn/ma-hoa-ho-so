@@ -1,7 +1,7 @@
 //! Duyệt: gộp, tách, đổi Nhãn che, bỏ cờ Chưa chắc.
 
 use super::{Case, EntityId, MentionRef, Origin};
-use crate::{EntityType, Error, Mention, Result};
+use crate::{EntityType, Error, Mention, Result, fold};
 
 impl Case {
     /// Gộp Thực thể `from` vào `into`: mọi Lần nhắc chuyển sang `into`, `from`
@@ -110,6 +110,93 @@ impl Case {
             self.entities.remove(i);
         }
         self.receive(to, vec![m])
+    }
+
+    /// Ghi tên một Người để chờ: thêm Tài liệu (hay OCR xong) nhắc tới tên đó
+    /// thì tự nở thành Thực thể mang vai trò đã ghi, đúng luật Che đồng loạt.
+    /// Tên trống thì từ chối; trùng tên chờ (kể cả khác hoa thường, dấu) thì từ
+    /// chối; đã có Thực thể Người cùng tên thì gán vai trò cho nó, không chờ.
+    pub fn add_wanted(&mut self, name: &str, role: Option<&str>) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::EmptyWanted);
+        }
+        if self.wanted.iter().any(|w| fold(&w.name) == fold(name)) {
+            return Err(Error::DuplicateWanted(name.to_string()));
+        }
+        if let Some(id) =
+            self.entities.iter().find(|e| e.entity_type == EntityType::Person && fold(&e.value) == fold(name)).map(|e| e.id)
+        {
+            let role = role.map(str::trim).filter(|r| !r.is_empty());
+            if let Some(role) = role {
+                self.set_role(id, Some(role))?;
+            }
+            return Ok(());
+        }
+        let role = role.map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+        self.wanted.push(crate::WantedPerson { name: name.to_string(), role });
+        self.check_wanted();
+        Ok(())
+    }
+
+    /// Bỏ một người chờ (gõ sai tên, không cần nữa): khớp tên đã ghi, kể cả
+    /// khác hoa thường, dấu (giống luật chặn trùng khi ghi).
+    pub fn remove_wanted(&mut self, name: &str) -> Result<()> {
+        let trimmed = name.trim();
+        let i = self
+            .wanted
+            .iter()
+            .position(|w| fold(&w.name) == fold(trimmed))
+            .ok_or_else(|| Error::UnknownWanted(trimmed.to_string()))?;
+        self.wanted.remove(i);
+        Ok(())
+    }
+
+    /// Những người đang chờ Tài liệu nhắc tới.
+    pub fn wanted(&self) -> &[crate::WantedPerson] {
+        &self.wanted
+    }
+
+    /// Soát người chờ sau khi Hồ sơ có thêm chữ (Tài liệu mới, OCR xong, hay vừa
+    /// ghi tên): trúng thì nở thành Thực thể. Không làm gì khi đang đánh dấu
+    /// Dữ liệu chuẩn (mọi Lần nhắc đều do người đánh dấu chọn).
+    pub(crate) fn check_wanted(&mut self) {
+        if self.marking_ground_truth {
+            return;
+        }
+        let mut i = 0;
+        while i < self.wanted.len() {
+            if self.spawn_wanted(&self.wanted[i].clone()) {
+                self.wanted.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    /// Nở một người chờ thành Thực thể khi văn bản nhắc tới tên đó: chèn Thực
+    /// thể tạm rồi chạy Che đồng loạt; không trúng thì trả mọi thứ về như cũ
+    /// (kể cả cờ Chưa chắc và Thực thể vừa bị hút mất). Trúng mà vai trò đã ghi
+    /// thì gán luôn. Trả về có nở hay không.
+    fn spawn_wanted(&mut self, person: &crate::WantedPerson) -> bool {
+        let saved_entities = self.entities.clone();
+        let saved_review = self.needs_review.clone();
+        let saved_next_id = self.next_id;
+        let id = self.insert(EntityType::Person, person.name.clone(), Vec::new(), Origin::User).id;
+        self.propagate();
+        let got = self.entities.iter().any(|e| e.id == id && !e.mentions.is_empty());
+        if !got {
+            self.entities = saved_entities;
+            self.needs_review = saved_review;
+            self.next_id = saved_next_id;
+            return false;
+        }
+        if let Some(role) = &person.role {
+            if let Ok(i) = self.index_of(id) {
+                self.entities[i].role = Some(role.clone());
+            }
+        }
+        true
     }
 
     /// Người dùng đã quyết định các Lần nhắc này thuộc Thực thể nào.

@@ -336,6 +336,8 @@ struct CaseView {
     person_redaction: Option<PersonRedaction>,
     /// Đang đánh dấu Dữ liệu chuẩn: không Đề xuất, không Che đồng loạt.
     marking_ground_truth: bool,
+    /// Người chờ Tài liệu nhắc tới (ghi tên trước, thêm Tài liệu sau).
+    wanted: Vec<WantedPersonView>,
     /// Còn gì để Xoá hết chỗ che (Thực thể, Vùng che, hay chỗ đã xoá).
     can_clear: bool,
     can_undo: bool,
@@ -350,6 +352,13 @@ struct CaseDocumentView {
     start: usize,
     end: usize,
     has_text: bool,
+}
+
+/// Người chờ Tài liệu nhắc tới: tên + vai trò do người dùng ghi trước.
+#[derive(Serialize)]
+struct WantedPersonView {
+    name: String,
+    role: Option<String>,
 }
 
 /// Kết quả Hoàn tác / Làm lại: màn Duyệt mới và các tab có Bản đã che đổi theo
@@ -383,6 +392,7 @@ fn view(review: &Review) -> CaseView {
             .collect(),
         person_redaction: ocr_done.then(|| case.person_redaction()),
         marking_ground_truth: case.marking_ground_truth(),
+        wanted: case.wanted().iter().map(|w| WantedPersonView { name: w.name.clone(), role: w.role.clone() }).collect(),
         can_clear: state.can_clear(),
         can_undo: review.can_undo(),
         can_redo: review.can_redo(),
@@ -741,6 +751,66 @@ fn edit_entity(
 #[tauri::command]
 fn set_entity_role(doc: TabId, id: EntityId, role: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
     change_case(&session, doc, |c| c.set_role(id, role.as_deref()))
+}
+
+/// Ghi tên một Người để chờ: thêm Tài liệu (hay OCR xong) nhắc tới thì tự nở
+/// thành Thực thể. Không cần OCR xong. Một lần ghi là một bước Hoàn tác.
+#[tauri::command]
+fn add_wanted_person(doc: TabId, name: String, role: Option<String>, session: State<Session>) -> CmdResult<CaseView> {
+    change(&session, doc, |s| s.case_mut().add_wanted(&name, role.as_deref()))
+}
+
+/// Bỏ một người chờ (gõ sai tên, không cần nữa).
+#[tauri::command]
+fn remove_wanted_person(doc: TabId, name: String, session: State<Session>) -> CmdResult<CaseView> {
+    change(&session, doc, |s| s.case_mut().remove_wanted(&name))
+}
+
+/// Đọc/sửa danh sách chờ của Hồ sơ: dùng Hồ sơ trong RAM nếu còn tab mở (một
+/// bước Hoàn tác, lưu kho), không thì đọc thẳng kho (Hồ sơ chưa có Tài liệu
+/// nào nên không có tab).
+fn with_case_wanted<T>(
+    app: &AppHandle,
+    case: StoredCaseId,
+    f: impl FnOnce(&mut Case) -> engine::Result<T>,
+) -> CmdResult<(T, Vec<WantedPersonView>)> {
+    let session = app.state::<Session>();
+    let to_view = |people: &[engine::WantedPerson]| {
+        people.iter().map(|w| WantedPersonView { name: w.name.clone(), role: w.role.clone() }).collect()
+    };
+    let open_doc = session.0.lock().unwrap().tabs.iter().find(|(_, t)| t.case_id == case).map(|(doc, _)| *doc);
+    if let Some(doc) = open_doc {
+        let tab = tab(&session, doc)?;
+        let mut review = tab.review.lock().unwrap();
+        let out = review.change(|s| f(s.case_mut())).map_err(to_message)?;
+        let wanted = to_view(review.state().case().wanted());
+        drop(review);
+        persist(&session, doc).map_err(to_message)?;
+        return Ok((out, wanted));
+    }
+    let reopened = session.1.open_case(case).map_err(to_message)?;
+    let mut state = reopened.review.unwrap_or_default();
+    let out = f(state.case_mut()).map_err(to_message)?;
+    session.1.set_review(case, &state).map_err(to_message)?;
+    Ok((out, to_view(state.case().wanted())))
+}
+
+/// Đọc danh sách chờ của Hồ sơ (dùng khi Hồ sơ chưa có Tài liệu nào).
+#[tauri::command]
+fn case_wanted(case: StoredCaseId, app: AppHandle) -> CmdResult<Vec<WantedPersonView>> {
+    with_case_wanted(&app, case, |_| Ok(())).map(|(_, wanted)| wanted)
+}
+
+/// Ghi tên một Người để chờ cho cả Hồ sơ (dùng khi Hồ sơ chưa có Tài liệu nào).
+#[tauri::command]
+fn add_case_wanted(case: StoredCaseId, name: String, role: Option<String>, app: AppHandle) -> CmdResult<Vec<WantedPersonView>> {
+    with_case_wanted(&app, case, |c| c.add_wanted(&name, role.as_deref())).map(|(_, wanted)| wanted)
+}
+
+/// Bỏ một người chờ của cả Hồ sơ.
+#[tauri::command]
+fn remove_case_wanted(case: StoredCaseId, name: String, app: AppHandle) -> CmdResult<Vec<WantedPersonView>> {
+    with_case_wanted(&app, case, |c| c.remove_wanted(&name)).map(|(_, wanted)| wanted)
 }
 
 /// Người dùng chọn Lần nhắc `at` là của Thực thể `to` (có thể chính Thực thể
@@ -1453,6 +1523,11 @@ fn main() {
             split_entity,
             edit_entity,
             set_entity_role,
+            add_wanted_person,
+            remove_wanted_person,
+            case_wanted,
+            add_case_wanted,
+            remove_case_wanted,
             move_mention,
             default_ground_truth_path,
             save_ground_truth,

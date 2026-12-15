@@ -31,7 +31,7 @@ mod vision;
 pub use bundled::{Bundled, locate, locate_from};
 pub use case::{
     Case, CaseDocument, DocumentId, EntityId, EntityMatch, EntityType, LabeledEntity, MentionRef, PersonRedaction,
-    SearchResult, Target,
+    SearchResult, Target, WantedPerson,
 };
 pub use eval::{Missed, Misses, Scorecard, TypeScore, misses, score};
 pub use ocr::{OcrEngine, Tesseract};
@@ -94,6 +94,12 @@ pub enum Error {
     Store(String),
     #[error("Vai trò chỉ gán được cho Người")]
     NotPerson,
+    #[error("tên người chờ không được để trống")]
+    EmptyWanted,
+    #[error("đã có người chờ {0}")]
+    DuplicateWanted(String),
+    #[error("không có người chờ {0}")]
+    UnknownWanted(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

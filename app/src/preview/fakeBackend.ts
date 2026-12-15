@@ -227,6 +227,8 @@ interface CaseState {
   loneRemoved: Set<string>;
   /** Vai trò tố tụng của Người; Thực thể khác luôn `null`. */
   roles: Map<number, string>;
+  /** Người chờ Tài liệu nhắc tới (ghi tên trước, thêm Tài liệu sau). */
+  wanted: { name: string; role: string | null }[];
   /** Lần xuất gần nhất từng Tài liệu: vân tay kế hoạch xuất lúc đó. */
   exports: Map<number, string>;
 }
@@ -244,6 +246,7 @@ function freshState(personRedaction: PersonRedaction): CaseState {
     loneConfirmed: new Set(),
     loneRemoved: new Set(),
     roles: new Map(),
+    wanted: [],
     exports: new Map(),
   };
 }
@@ -343,6 +346,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
       documents: docsOfCase(doc.caseId),
       person_redaction: null,
       marking_ground_truth: false,
+      wanted: cs.wanted,
       can_clear: doc.manual.length > 0,
       can_undo: cs.steps > 0,
       can_redo: cs.redo > 0,
@@ -399,6 +403,7 @@ function view(doc: Doc, ocrDone: boolean): CaseView {
     documents: docsOfCase(doc.caseId),
     person_redaction: cs.personRedaction,
     marking_ground_truth: cs.marking,
+    wanted: cs.wanted,
     can_clear: entities.length > 0 || doc.manual.length > 0 || (cs.removed.size > 0 && !cs.cleared),
     can_undo: cs.steps > 0,
     can_redo: cs.redo > 0,
@@ -702,6 +707,42 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
       if (r) cs!.roles.set(Number(args.id), r);
       else cs!.roles.delete(Number(args.id));
       return step();
+    }
+    case "add_wanted_person": {
+      const name = typeof args.name === "string" ? args.name.trim() : "";
+      if (!name) throw new Error("tên người chờ không được để trống");
+      if (cs!.wanted.some((w) => w.name === name)) throw new Error(`đã có người chờ ${name}`);
+      const role = typeof args.role === "string" && args.role.trim() ? args.role.trim() : null;
+      cs!.wanted.push({ name, role });
+      return step();
+    }
+    case "remove_wanted_person": {
+      const before = cs!.wanted.length;
+      cs!.wanted = cs!.wanted.filter((w) => w.name !== args.name);
+      if (cs!.wanted.length === before) throw new Error(`không có người chờ ${args.name}`);
+      return step();
+    }
+    case "case_wanted": {
+      const c = cases.get(Number(args.case));
+      if (!c) throw new Error("không có Hồ sơ");
+      return c.state.wanted;
+    }
+    case "add_case_wanted":
+    case "remove_case_wanted": {
+      const c = cases.get(Number(args.case));
+      if (!c) throw new Error("không có Hồ sơ");
+      if (cmd === "add_case_wanted") {
+        const name = typeof args.name === "string" ? args.name.trim() : "";
+        if (!name) throw new Error("tên người chờ không được để trống");
+        if (c.state.wanted.some((w) => w.name === name)) throw new Error(`đã có người chờ ${name}`);
+        const role = typeof args.role === "string" && args.role.trim() ? args.role.trim() : null;
+        c.state.wanted.push({ name, role });
+      } else {
+        const before = c.state.wanted.length;
+        c.state.wanted = c.state.wanted.filter((w) => w.name !== args.name);
+        if (c.state.wanted.length === before) throw new Error(`không có người chờ ${args.name}`);
+      }
+      return c.state.wanted;
     }
     case "remove_entity":
       cs!.removed.add(Number(args.id));

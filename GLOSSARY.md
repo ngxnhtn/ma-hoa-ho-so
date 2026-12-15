@@ -112,7 +112,7 @@ Thứ phần mềm tự nhận diện để che: một Lần nhắc kèm Nhãn c
 _Avoid_: dự đoán, prediction
 
 **Xoá hết chỗ che** (`clear`):
-Đưa cả Hồ sơ, mọi Tài liệu của nó, về như lúc vừa OCR xong: bỏ mọi Thực thể (kể cả Giữ lại), mọi Vùng che vẽ tay và Vùng che con dấu, và quên các chỗ người dùng đã xoá, nên Đề xuất và Che đồng loạt lại che được ở đó. Giữ nguyên Cách che Người và chế độ đánh dấu Dữ liệu chuẩn. Là một bước Hoàn tác.
+Đưa cả Hồ sơ, mọi Tài liệu của nó, về như lúc vừa OCR xong: bỏ mọi Thực thể (kể cả Giữ lại), mọi Vùng che vẽ tay và Vùng che con dấu, bỏ danh sách Người chờ, và quên các chỗ người dùng đã xoá, nên Đề xuất và Che đồng loạt lại che được ở đó. Giữ nguyên Cách che Người và chế độ đánh dấu Dữ liệu chuẩn. Là một bước Hoàn tác.
 _Avoid_: làm lại (là Redo), reset
 
 **Dữ liệu chuẩn** (`GroundTruth`):

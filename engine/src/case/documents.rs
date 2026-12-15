@@ -83,6 +83,7 @@ impl Case {
     pub fn add_document(&mut self, name: impl Into<String>, text: DocumentText) -> Result<DocumentId> {
         let id = self.push_document(name.into(), text.normalized().pages, true)?;
         self.propagate_after_new_entity();
+        self.check_wanted();
         Ok(id)
     }
 
@@ -109,6 +110,7 @@ impl Case {
         Arc::make_mut(&mut self.text).pages.splice(range, text.pages);
         self.entry_mut(doc)?.has_text = true;
         self.propagate_after_new_entity();
+        self.check_wanted();
         Ok(())
     }
 
@@ -171,6 +173,7 @@ impl Case {
         self.next_document = self.next_document.max(current.next_document);
         if changed {
             self.propagate_after_new_entity();
+            self.check_wanted();
         }
     }
 

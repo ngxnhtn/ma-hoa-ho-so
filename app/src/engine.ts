@@ -131,6 +131,8 @@ export interface CaseView {
   /** Vị trí các Lần nhắc của Thực thể Giữ lại: chỉ đánh dấu, không che. */
   kept_regions: LabeledRegion[];
   manual_regions: ManualRegion[];
+  /** Người chờ Tài liệu nhắc tới (ghi tên trước, thêm Tài liệu sau). */
+  wanted: WantedPersonView[];
   /** Các Tài liệu của Hồ sơ, theo thứ tự thêm vào. */
   documents: CaseDocumentInfo[];
   /** `null` khi OCR chưa xong (chưa có Hồ sơ). */
@@ -330,6 +332,23 @@ export const setKept = (doc: TabId, id: EntityId, kept: boolean) => invoke<CaseV
 /** Gán vai trò tố tụng cho Thực thể (giao diện chỉ cho Người); rỗng thì xoá. Một lần gán là một bước Hoàn tác. */
 export const setEntityRole = (doc: TabId, id: EntityId, role: string | null) =>
   invoke<CaseView>("set_entity_role", { doc, id, role });
+/** Người chờ Tài liệu nhắc tới: tên + vai trò do người dùng ghi trước. */
+export interface WantedPersonView {
+  name: string;
+  role: string | null;
+}
+/** Ghi tên một Người để chờ (dùng được khi Hồ sơ chưa có Tài liệu nào). Một lần ghi là một bước Hoàn tác. */
+export const addWantedPerson = (doc: TabId, name: string, role: string | null) =>
+  invoke<CaseView>("add_wanted_person", { doc, name, role });
+/** Bỏ một người chờ. */
+export const removeWantedPerson = (doc: TabId, name: string) => invoke<CaseView>("remove_wanted_person", { doc, name });
+/** Đọc danh sách chờ của Hồ sơ (dùng khi Hồ sơ chưa có Tài liệu nào nên không có tab). */
+export const fetchCaseWanted = (id: StoredCaseId) => invoke<WantedPersonView[]>("case_wanted", { case: id });
+/** Ghi tên một Người để chờ cho cả Hồ sơ (dùng khi Hồ sơ chưa có Tài liệu nào). */
+export const addCaseWanted = (id: StoredCaseId, name: string, role: string | null) =>
+  invoke<WantedPersonView[]>("add_case_wanted", { case: id, name, role });
+/** Bỏ một người chờ của cả Hồ sơ. */
+export const removeCaseWanted = (id: StoredCaseId, name: string) => invoke<WantedPersonView[]>("remove_case_wanted", { case: id, name });
 /** Gắn Vùng che vẽ tay `id` vào Thực thể (Vùng che rời danh sách vẽ tay). */
 export const attachManualRegion = (doc: TabId, id: string, target: Target, details?: NewEntityDetails) =>
   invoke<CaseView>("attach_manual_region", { doc, id, target, details: details ?? null });

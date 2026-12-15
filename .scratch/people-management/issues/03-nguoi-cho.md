@@ -4,7 +4,13 @@
 
 **Blocked by:** 02 (Vai trò của Người).
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- 2026-12-15, xong ticket 03: engine `WantedPerson` + add/remove/wanted, nở qua Thực thể tạm + `propagate()` (snapshot/restore khi không trúng), `check_wanted` trong add_document/set_document_text/add_wanted/catch_up, `clear` xoá cả chờ; Tauri 2 lệnh tab-scoped + 3 lệnh case-scoped (dùng khi 0 Tài liệu); frontend `WantedList` trong thẻ Người và màn chào Hồ sơ trống; fake giả lập; glossary Xoá hết ghi thêm danh sách chờ.
+- Review 2 trục: Standards 3 cứng (catch_up thiếu check, clear/can_clear quên wanted, remove/add lệch chuẩn hoá) + Spec (thiếu test Tên gọi/không dấu, flow 0 Tài liệu, store lẫn lộn, catch_up) đều đã sửa, có test chứng minh. Giữ: fold-to-existing, nút Bỏ chờ, cổng marking, preset, client check `===` (engine `fold` là chuẩn), fake không mô phỏng nở.
+- Kiểm tra: `cargo test -p engine` xanh toàn bộ (32 suites, gồm `wanted` 13 test + store round-trip lẫn lộn); `cargo check -p hoso-app`, `tsc`, `vite build` đạt; render tĩnh WantedList đúng cả hai trạng thái.
 
 - [ ] Form ghi tên + vai trò trong thẻ Người, dùng được khi Hồ sơ chưa có Tài liệu nào
 - [ ] Thêm PDF có nhắc người đã ghi (kể cả chỉ nhắc Tên gọi, hoặc OCR lệch dấu) thì Thực thể tự nở đúng vai trò, không trùng lặp khi thêm nhiều Tài liệu

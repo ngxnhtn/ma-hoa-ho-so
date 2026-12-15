@@ -948,6 +948,62 @@ input[type="radio"] {
 .role-select {
   width: 100%;
 }
+/* Người chờ: form ghi tên trên, danh sách chờ dưới (thẻ Người). */
+.wanted {
+  border-bottom: 1px solid var(--border);
+}
+.wanted-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.wanted-label {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.wanted-inputs {
+  display: flex;
+  gap: 6px;
+}
+.wanted-inputs .field:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.wanted-inputs .role-select {
+  width: auto;
+  max-width: 45%;
+}
+.wanted-list {
+  margin: 0;
+  padding: 0 12px 10px;
+  list-style: none;
+}
+.wanted-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-top: 1px dashed var(--border);
+}
+.wanted-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wanted-role {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wanted-item .hint {
+  flex: 1;
+  text-align: right;
+}
 /* Tên nhãn: ô tối như ô che trên trang. */
 .label-chip {
   flex: none;
@@ -1450,6 +1506,7 @@ input[type="radio"] {
   flex: 1;
   place-items: center;
   padding: 24px;
+  overflow: auto;
   background: var(--sunken);
 }
 .welcome-card {
