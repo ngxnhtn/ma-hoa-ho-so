@@ -15,13 +15,13 @@ Câu hỏi:
 - [x] Ở màn chi tiết Thực thể, Lần nhắc Chưa chắc hiện ngay câu hỏi đó thay cho nút "Đúng"
 
 Duyệt lần lượt:
-- [x] Còn chỗ Chưa chắc thì đầu thẻ Thực thể có thanh báo hổ phách "N chỗ chưa chắc là của ai", nút "Duyệt N chỗ"
+- [x] Còn chỗ Chưa chắc thì dải cảnh báo hổ phách "N chỗ chưa chắc là của ai" ngay dưới thanh công cụ, bấm để mở thẻ Chưa chắc ở cột phải (thay thanh báo đầu thẻ Thực thể, 2026-12-14)
 - [x] Chế độ hỏi từng câu: trang nhảy tới và tô chỗ đó, phím 1–4 để chọn, chọn xong sang câu sau, "Bỏ qua", tiến độ 1/3; hết thì báo "Đã duyệt xong" rồi về danh sách
 - [x] Bỏ chip "Cần duyệt" (thanh báo là lối vào)
 
 Hiện rõ:
 - [x] Trên trang: chỗ Chưa chắc là ô hổ phách viền đứt, có dấu "?" ở góc; bấm thì mở câu hỏi của chỗ đó
-- [x] Danh sách: dòng Thực thể có chỗ Chưa chắc có vạch hổ phách bên trái và chữ "1 chỗ chưa chắc". Tab Thực thể có huy hiệu "⚠ N"; thanh trạng thái ghi "N chỗ chưa chắc"
+- [x] Danh sách: dòng Thực thể có chỗ Chưa chắc có vạch hổ phách bên trái và chữ "1 chỗ chưa chắc". Thẻ Chưa chắc có huy hiệu số chỗ; thanh trạng thái ghi "N chỗ chưa chắc"
 
 Xuất:
 - [x] Xuất Bản đã che khi còn chỗ Chưa chắc thì hỏi lại: các chỗ này vẫn được che, nhưng có thể sai Tên nhãn; [Duyệt trước] [Vẫn xuất]. Xuất tất cả hỏi một lần, kể tên các Tài liệu còn chỗ Chưa chắc
@@ -49,5 +49,5 @@ Kiểm tra:
   - Preview: thêm "Lê Văn Bình", nên 4 chữ "Bình" đứng riêng là chỗ Chưa chắc; bản xem thử chuyển, bỏ, tách được các chỗ này.
   - Đã soát trên preview: thanh báo, vạch ở dòng, huy hiệu tab, thanh trạng thái, ô "?" trên trang; "Duyệt 4 chỗ" → phím 2 chuyển sang Lê Văn Bình (ô thành "Người #7"), tự sang câu sau, trang nhảy theo; hết câu thì "Đã duyệt xong"; bấm ô "?" mở đúng câu hỏi; màn chi tiết hiện câu hỏi dưới mỗi Lần nhắc Chưa chắc.
   - Sửa khi soát: lớp `.review` của chế độ hỏi trùng `.mention-item.review` làm vỡ hàng Lần nhắc; đổi thành `.review-mode` và `.mention-item.uncertain`.
-- 2026-12-14, dời lối vào duyệt khỏi đầu thẻ Thực thể: dải cảnh báo ngay dưới thanh công cụ (cả dải là một nút) mở thẻ Chưa chắc riêng ở cột phải (Thực thể | Chưa chắc | Tìm để che), duyệt từng câu ngay trong cột, trang nhảy theo câu hỏi mà không che văn bản. Thẻ Chưa chắc chữ hổ phách đậm kèm huy hiệu số chỗ; bấm ô "?" trên trang, nút ở thanh trạng thái hay "Duyệt trước" khi xuất đều mở đúng câu. `Dialog` thêm `className` và `footer` tuỳ chọn (giữ cho Đề xuất che, Cài đặt). Kiểm tra: `pnpm build` đạt; render tĩnh ribbon và wizard với dữ liệu giả cho markup đúng.
+- 2026-12-14, dời lối vào duyệt khỏi đầu thẻ Thực thể: dải cảnh báo ngay dưới thanh công cụ (cả dải là một nút) mở thẻ Chưa chắc riêng ở cột phải (Thực thể | Người | Chưa chắc | Tìm để che), duyệt từng câu ngay trong cột, trang nhảy theo câu hỏi mà không che văn bản. Thẻ Chưa chắc chữ hổ phách đậm kèm huy hiệu số chỗ; bấm ô "?" trên trang, nút ở thanh trạng thái hay "Duyệt trước" khi xuất đều mở đúng câu. `Dialog` thêm `className` và `footer` tuỳ chọn (giữ cho Đề xuất che, Cài đặt). Kiểm tra: `pnpm build` đạt; render tĩnh ribbon và wizard với dữ liệu giả cho markup đúng.
 - Chưa thử được trên preview: nút "Duyệt trước" khi xuất (hộp hỏi giả của preview luôn trả lời nút đồng ý).
