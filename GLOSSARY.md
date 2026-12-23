@@ -31,7 +31,7 @@ Số hiệu của một văn bản tố tụng (bản án, thụ lý, quyết đ
 Doanh nghiệp, hợp tác xã, ngân hàng hay tổ chức khác không phải cơ quan nhà nước (cơ quan nhà nước thì địa danh trong tên là **Khu vực**). Cả cụm tên bị che, kể cả chi nhánh; Tên nhãn giữ nguyên loại hình như trong văn bản và thay tên riêng bằng chữ cái đầu của nó, viết hoa không dấu, theo Nghị quyết 03/2017/NQ-HĐTP: "Công ty TNHH Bình Minh" → `Công ty TNHH B`, "Hợp tác xã Tân Tiến" → `Hợp tác xã T`. Trùng chữ cái thì thêm số theo thứ tự xuất hiện (`B1`, `B2`).
 
 **Con dấu, chữ ký**:
-Nhãn che của Vùng che không gắn Lần nhắc đặt lên hình con dấu (tròn, dấu giáp lai, dấu treo), dấu tên, dấu chức danh hoặc chữ ký (thường đóng đè lên nhau, một Vùng che cho cả hai), do người dùng vẽ tay hoặc phần mềm tự đặt lên vệt đỏ có hình con dấu. Vùng che in chữ `Con dấu, chữ ký`, không đánh số; không phải Thực thể nên không có Giá trị gốc và không vào Bảng đối chiếu.
+Nhãn che của Vùng che không gắn Lần nhắc đặt lên hình con dấu (tròn, dấu giáp lai, dấu treo), dấu tên, dấu chức danh hoặc chữ ký (thường đóng đè lên nhau, một Vùng che cho cả hai), do người dùng vẽ tay hoặc phần mềm tự đặt lên vệt đỏ có hình con dấu. Vùng che mang nhãn này tẩy mực đỏ trong vùng thành màu giấy thay vì tô đặc, nên chữ đen bên dưới vẫn đọc được; không in chữ `Con dấu, chữ ký`, không đánh số; không phải Thực thể nên không có Giá trị gốc và không vào Bảng đối chiếu.
 
 **Nhãn che tự đặt** (`category`):
 Tên người dùng tự đặt cho một Thực thể có Nhãn che Khác, dùng làm phần chữ của Tên nhãn: `Trường học #1`, `Ngày sinh #1`.
@@ -57,7 +57,7 @@ Việc tìm mọi Lần nhắc khác của các Thực thể đã có (Đề xu�
 _Avoid_: Lan truyền
 
 **Vùng che** (`RedactionRegion`):
-Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay và Vùng che con dấu do Đề xuất đặt thì không gắn với Lần nhắc nào. Vùng che vẽ tay mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
+Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong **Bản đã che**; riêng Vùng che mang Nhãn che Con dấu, chữ ký thì tẩy mực đỏ thành màu giấy thay vì tô đặc. Phần lớn Vùng che sinh ra từ một Lần nhắc; Vùng che vẽ tay và Vùng che con dấu do Đề xuất đặt thì không gắn với Lần nhắc nào. Vùng che vẽ tay mặc định là ô đen không chữ (trừ khi mang Nhãn che Con dấu, chữ ký).
 _Avoid_: box, highlight
 
 **Tên nhãn** (`Label`):
@@ -92,11 +92,11 @@ _Avoid_: highlight, màu nhãn
 Bước bắt buộc trong đó người dùng xem, sửa, gộp, tách, thêm, xoá Thực thể, Lần nhắc và Tên nhãn, và chọn Thực thể cho các Lần nhắc Chưa chắc, trước khi xuất.
 
 **Bản đã che** (`RedactedOutput`):
-PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che, kèm lớp chữ tìm kiếm được, trong đó thông tin bị che đã thay bằng Tên nhãn.
+PDF đầu ra gồm ảnh trang đã tô đặc pixel tại các Vùng che (riêng Vùng che Con dấu, chữ ký thì tẩy mực đỏ thành màu giấy, để lộ chữ đen bên dưới), kèm lớp chữ tìm kiếm được, trong đó thông tin bị che bằng Vùng che tô đặc đã thay bằng Tên nhãn.
 _Avoid_: bản mã hoá (phần mềm không mã hoá gì cả)
 
 **Mẫu xuất** (`ExportChoice`; engine nhận `ExportOptions`):
-Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắng 1-bit), độ phân giải tối đa (không bao giờ nét hơn bản scan) và chất lượng JPEG. Có sẵn Giữ nguyên (mặc định: màu, độ phân giải gốc), Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng, 300dpi), hoặc Tuỳ chỉnh. Chọn trong Cài đặt, áp cho mọi lần xuất. Vùng che tô đặc ở mọi Mẫu xuất.
+Cách ghi ảnh trang của Bản đã che: kiểu màu (Màu, Xám, Đen trắng 1-bit), độ phân giải tối đa (không bao giờ nét hơn bản scan) và chất lượng JPEG. Có sẵn Giữ nguyên (mặc định: màu, độ phân giải gốc), Cân bằng (xám, 200dpi), Nhẹ nhất (đen trắng, 300dpi), hoặc Tuỳ chỉnh. Chọn trong Cài đặt, áp cho mọi lần xuất. Vùng che tô đặc ở mọi Mẫu xuất; Vùng che Con dấu, chữ ký cũng tẩy mực đỏ ở mọi Mẫu xuất.
 _Avoid_: nén mạnh, chế độ nén
 
 **Bảng đối chiếu** (`ReferenceTable`):

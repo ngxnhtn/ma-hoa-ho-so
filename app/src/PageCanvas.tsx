@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Circle, Layer, Rect, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import {
-  SEAL_LABEL,
   type EntityId,
   type LabeledRegion,
   type ManualRegion,
@@ -13,6 +12,7 @@ import {
   type Rect as PtRect,
   type RedactionRegion,
 } from "./engine";
+import { SEAL_STROKE } from "./entityTypeColors";
 import { redactionColor } from "./redactionColors";
 
 interface Props {
@@ -156,9 +156,9 @@ export function PageCanvas(p: Props) {
                 else shapeRefs.current.delete(r.id);
               }}
               {...toScreen(r, s)}
-              fill="rgba(0,0,0,0.6)"
-              stroke={r.id === p.selectedId ? "#e11d48" : "black"}
-              strokeWidth={1}
+              fill={r.seal ? "transparent" : "rgba(0,0,0,0.6)"}
+              stroke={r.seal ? SEAL_STROKE : r.id === p.selectedId ? "#e11d48" : "black"}
+              strokeWidth={r.seal && r.id === p.selectedId ? 2 : 1}
               draggable
               onMouseDown={(e) => {
                 e.cancelBubble = true;
@@ -181,11 +181,6 @@ export function PageCanvas(p: Props) {
               }}
             />
           ))}
-          {p.regions
-            .filter((r) => r.seal)
-            .map((r) => (
-              <LabelText key={`l${r.id}`} rect={r} label={SEAL_LABEL} scale={s} />
-            ))}
           {draft && <Rect {...toScreen(normalize(draft, p.info), s)} fill="rgba(0,0,0,0.4)" stroke="#e11d48" dash={[4, 3]} />}
           <Transformer
             ref={trRef}
@@ -202,7 +197,7 @@ export function PageCanvas(p: Props) {
   );
 }
 
-/** Màu chỗ Chưa chắc (hổ phách), như `--warn` trong styles.css. */
+/** Màu chỗ Chưa chắc (hổ phách), như `--warn-strong` trong styles.css. */
 const UNCERTAIN_STROKE = "#b45309";
 
 /**

@@ -17,17 +17,19 @@ pub struct ManualRegion {
     pub id: String,
     #[serde(flatten)]
     pub region: RedactionRegion,
-    /// Mang Nhãn che Con dấu, chữ ký: Bản đã che in [`SEAL_LABEL`]. Không thì
-    /// là ô đen không chữ.
+    /// Mang Nhãn che Con dấu, chữ ký: Bản đã che tẩy mực đỏ trong vùng thành màu
+    /// giấy (chữ đen bên dưới vẫn đọc được), không in chữ. Không thì là ô đen
+    /// không chữ.
     #[serde(default)]
     pub seal: bool,
 }
 
-/// Tên nhãn của Vùng che mang Nhãn che Con dấu, chữ ký (không đánh số).
+/// Tên của Nhãn che Con dấu, chữ ký (không đánh số, không in lên Bản đã che).
 pub const SEAL_LABEL: &str = "Con dấu, chữ ký";
 
 impl ManualRegion {
-    /// Vùng che trong Bản đã che, kèm Tên nhãn nếu có.
+    /// Vùng che trong Bản đã che; Vùng con dấu mang `SEAL_LABEL` để nhận ra
+    /// (không in lên ảnh).
     fn labeled(&self) -> LabeledRegion {
         LabeledRegion::new(self.region, self.seal.then(|| SEAL_LABEL.to_string()), None)
     }
@@ -108,8 +110,8 @@ impl ReviewState {
         cleared != *self
     }
 
-    /// Những gì các Bản đã che tô đặc, trên cả Hồ sơ (trang của Hồ sơ): Vùng che
-    /// vẽ tay cộng các Thực thể.
+    /// Những gì Bản đã che xử lý, trên cả Hồ sơ (trang của Hồ sơ): Vùng che vẽ
+    /// tay cộng các Thực thể.
     pub fn redaction_plan(&self) -> RedactionPlan {
         self.case.redaction_plan_with(self.labeled_manual_regions())
     }
@@ -119,6 +121,28 @@ impl ReviewState {
     /// che vẽ tay, không có lớp chữ.
     pub fn redaction_plan_for(&self, doc: DocumentId) -> Result<RedactionPlan> {
         self.case.document_plan(doc, self.labeled_manual_regions())
+    }
+
+    /// Vân tay đã lưu có khớp kế hoạch xuất hiện tại của Tài liệu `doc` không,
+    /// nhận cả vân tay theo cách tính cũ cho Vùng che Con dấu, chữ ký (tô đặc,
+    /// in Tên nhãn, bỏ chữ dưới vùng), để hồ sơ đã xuất trước bản tẩy mực đỏ
+    /// không bị báo "đã sửa sau lần xuất" oan.
+    pub fn matches_export_for(&self, doc: DocumentId, stored: &str) -> bool {
+        let legacy = || {
+            self.case
+                .legacy_seal_document_plan(doc, self.labeled_manual_regions())
+                .is_ok_and(|p| p.matches_export(stored))
+        };
+        self.redaction_plan_for(doc).is_ok_and(|p| p.matches_export(stored)) || legacy()
+    }
+
+    /// Vân tay đã lưu có khớp cách tính cũ cho Vùng che Con dấu, chữ ký không
+    /// (chỉ xét kế hoạch cũ, bỏ qua kế hoạch hiện tại): dùng khi mở Hồ sơ để
+    /// nâng vân tay cũ lên cách tính mới.
+    pub fn matches_legacy_seal_export(&self, doc: DocumentId, stored: &str) -> bool {
+        self.case
+            .legacy_seal_document_plan(doc, self.labeled_manual_regions())
+            .is_ok_and(|p| p.matches_export(stored))
     }
 
     fn labeled_manual_regions(&self) -> Vec<LabeledRegion> {

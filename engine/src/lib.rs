@@ -18,6 +18,7 @@ mod ocr;
 mod organization;
 mod output;
 mod plan;
+mod red_ink;
 mod reference_table;
 mod review;
 mod search;
@@ -117,7 +118,8 @@ pub struct PageInfo {
     pub native_dpi: f32,
 }
 
-/// Hình chữ nhật sẽ bị tô đặc trong Bản đã che.
+/// Hình chữ nhật trên ảnh trang sẽ bị tô đặc trong Bản đã che; riêng Vùng che
+/// Con dấu, chữ ký thì tẩy mực đỏ thành màu giấy.
 /// JSON phẳng: `{page, x, y, width, height}`.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RedactionRegion {
@@ -267,7 +269,8 @@ impl Engine {
     }
 
     /// Xuất Bản đã che (ADR-0001): mỗi trang được dựng thành một ảnh ở độ phân
-    /// giải gốc, tô đặc pixel tại các Vùng che, vẽ Nhãn, rồi ghi vào một PDF mới cùng
+    /// giải gốc, tô đặc pixel tại các Vùng che (riêng Vùng che Con dấu, chữ ký
+    /// thì tẩy mực đỏ thành màu giấy), vẽ Nhãn, rồi ghi vào một PDF mới cùng
     /// lớp chữ ẩn của kế hoạch. Không sao chép object, metadata hay lớp chữ nào
     /// từ file gốc.
     pub fn redact(&self, document: &Document, plan: &RedactionPlan) -> Result<Vec<u8>> {
@@ -296,17 +299,39 @@ impl Engine {
             let dpi = options.max_dpi.map_or(info.native_dpi, |m| m.min(info.native_dpi)).min(MAX_EXPORT_DPI);
             let mut img = render(&page, dpi)?;
             let px_per_pt = img.width() as f32 / info.width_pt;
-            let on_page = plan.regions.iter().filter(|r| r.region.page == index);
-            for r in on_page.clone() {
+            let on_page: Vec<&LabeledRegion> =
+                plan.regions.iter().filter(|r| r.region.page == index).collect();
+            let (seals, solids): (Vec<_>, Vec<_>) = on_page.into_iter().partition(|r| r.is_seal());
+            let source_words =
+                plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
+            // Chữ của chính con dấu (OCR đọc được trên mực đỏ) thôi không nằm
+            // trong lớp chữ ẩn; chữ đen của Tài liệu bên dưới vẫn còn.
+            let words: Vec<Word> = if seals.is_empty() {
+                source_words.to_vec()
+            } else {
+                source_words
+                    .iter()
+                    .filter(|w| {
+                        !seals.iter().any(|r| {
+                            w.is_under(&r.region.rect)
+                                && red_ink::word_lies_on_red_ink(&img, &w.bbox, &r.region.rect, px_per_pt)
+                        })
+                    })
+                    .cloned()
+                    .collect()
+            };
+            for r in &seals {
+                red_ink::erase_red_ink(&mut img, &r.region.rect, px_per_pt);
+            }
+            for r in &solids {
                 fill(&mut img, &r.region.rect, px_per_pt, r.color.fill());
             }
-            for r in on_page {
+            for r in &solids {
                 if let Some(text) = &r.label {
                     label::draw(&mut img, &r.region.rect.scaled(px_per_pt), text, px_per_pt, r.color.text());
                 }
             }
-            let words = plan.text.as_ref().and_then(|t| t.pages.get(index)).map_or(&[][..], |p| &p.words[..]);
-            out.add_page(&info, &img, words, options)?;
+            out.add_page(&info, &img, &words, options)?;
             progress(index + 1, count);
         }
         Ok(out.finish())
@@ -331,13 +356,10 @@ const MAX_EXPORT_DPI: f32 = 600.0;
 
 /// Tô đặc Vùng che bằng màu `color`; làm tròn ra ngoài để không sót mép chữ.
 fn fill(img: &mut RgbImage, r: &Rect, px_per_pt: f32, color: [u8; 3]) {
-    let x0 = (r.x * px_per_pt).floor().max(0.0) as u32;
-    let y0 = (r.y * px_per_pt).floor().max(0.0) as u32;
-    let x1 = ((r.right() * px_per_pt).ceil() as u32).min(img.width());
-    let y1 = ((r.bottom() * px_per_pt).ceil() as u32).min(img.height());
+    let bounds = red_ink::pixel_bounds(img, r, px_per_pt);
     let fill = image::Rgb(color);
-    for y in y0..y1 {
-        for x in x0..x1 {
+    for y in bounds.y0..bounds.y1 {
+        for x in bounds.x0..bounds.x1 {
             img.put_pixel(x, y, fill);
         }
     }

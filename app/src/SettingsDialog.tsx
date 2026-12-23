@@ -101,7 +101,8 @@ export function SettingsDialog(p: Props) {
       <section className="dialog-section">
         <h3>Bản đã che</h3>
         <p className="hint" style={{ marginBottom: 10 }}>
-          Cho mọi lần xuất sau khi đổi, cả Xuất tất cả. Vùng che luôn tô đặc; ảnh không bao giờ nét hơn bản scan.
+          Cho mọi lần xuất sau khi đổi, cả Xuất tất cả. Vùng che Thực thể luôn tô đặc; Vùng che Con dấu, chữ ký tẩy mực
+          đỏ thành màu giấy. Ảnh không bao giờ nét hơn bản scan.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {EXPORT_CHOICES.map((o) => (

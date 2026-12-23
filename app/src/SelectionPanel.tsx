@@ -34,14 +34,18 @@ export function SelectionPanel(p: Props) {
           <SquareDashed size={14} />
           Đang chọn · Vùng che vẽ tay
         </div>
-        <label className="check" style={{ marginBottom: 6 }} title={`Bản đã che in “${SEAL_LABEL}”, không đánh số`}>
+        <label
+          className="check"
+          style={{ marginBottom: 6 }}
+          title={`Tẩy mực đỏ trong vùng thành màu giấy, không in “${SEAL_LABEL}”`}
+        >
           <input type="checkbox" checked={p.region.seal ?? false} onChange={(e) => p.onSealChange(e.target.checked)} />
           <span className="type-dot" style={{ background: SEAL_COLOR }} />
           {SEAL_LABEL}
         </label>
         <p className="hint" style={{ marginBottom: 8 }}>
-          Che hình con dấu, chữ ký thì đánh dấu ô trên. Che chữ thì gắn vào Thực thể để có Tên nhãn. Không làm gì thì
-          vẫn bị che, là ô đen không chữ.
+          Đánh dấu ô trên để tẩy mực đỏ (con dấu, chữ ký) trong vùng thành màu giấy; chữ đen bên dưới vẫn đọc được.
+          Che chữ thì gắn vào Thực thể để có Tên nhãn. Không làm gì thì vẫn bị che, là ô đen không chữ.
         </p>
         {p.caseReady ? (
           <TargetPicker

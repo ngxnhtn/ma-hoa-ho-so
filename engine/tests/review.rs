@@ -275,38 +275,72 @@ fn a_hand_drawn_region_is_unlabeled_until_marked_con_dau_chu_ky() {
     let over_words = ManualRegion { id: "a".into(), region: region(0, (45.0, 98.0, 70.0, 16.0)), seal: false };
     review.change(|s| Ok(s.add_manual_region(over_words.clone()))).unwrap();
     assert_eq!(review.state().redaction_plan().regions[0].label, None, "mặc định là ô đen không chữ");
+    assert_eq!(text_layer_words(&review)[0], "Ông", "Vùng che thường bỏ chữ bên dưới khỏi lớp chữ");
 
     act(&mut review, "gắn Con dấu, chữ ký", |s| Ok(s.update_manual_region(seal(over_words.clone()))));
 
     let plan = review.state().redaction_plan();
     assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
+    assert!(plan.regions[0].is_seal());
     let words = text_layer_words(&review);
-    assert_eq!(words[..2], ["Con dấu, chữ ký", "Ông"], "chữ dưới Vùng che thay bằng Tên nhãn: {words:?}");
+    assert_eq!(words[..2], ["Thẩm", "phán:"], "Vùng con dấu không in nhãn và giữ chữ OCR bên dưới: {words:?}");
+    assert!(!words.iter().any(|w| w == "Con dấu, chữ ký"));
 
     act(&mut review, "bỏ Con dấu, chữ ký", |s| Ok(s.update_manual_region(over_words.clone())));
 
     assert_eq!(review.state().redaction_plan().regions[0].label, None, "lại là ô đen không chữ");
-    assert_eq!(text_layer_words(&review)[0], "Ông", "chữ dưới Vùng che vẫn bị bỏ khỏi lớp chữ");
+    assert_eq!(text_layer_words(&review)[0], "Ông", "chữ dưới Vùng che lại bị bỏ khỏi lớp chữ");
 }
 
 #[test]
-fn the_text_layer_reads_con_dau_chu_ky_even_where_ocr_found_no_words() {
+fn a_seal_region_adds_no_label_to_the_text_layer() {
     let mut review = opened();
+    let before = text_layer_words(&review);
     // Chữ ký là hình: OCR không đọc ra chữ nào ở chỗ này (dưới các dòng chữ).
     review.change(|s| Ok(s.add_manual_region(seal(drawn("a", 50.0))))).unwrap();
 
     let words = text_layer_words(&review);
-    assert_eq!(words.iter().filter(|w| *w == "Con dấu, chữ ký").count(), 1, "{words:?}");
-    assert_eq!(words.last().map(String::as_str), Some("Con dấu, chữ ký"), "đứng sau các dòng chữ phía trên");
+    assert_eq!(words, before, "Vùng con dấu không chèn chữ Con dấu, chữ ký vào lớp chữ");
+    assert!(!words.iter().any(|w| w == "Con dấu, chữ ký"));
 }
 
 #[test]
-fn con_dau_chu_ky_is_printed_even_before_ocr_finishes() {
+fn a_seal_region_is_not_widened_for_a_label() {
     let (mut review, doc) = awaiting_ocr();
-    review.change(|s| Ok(s.add_manual_region(seal(drawn("a", 50.0))))).unwrap();
+    let marked = seal(drawn("a", 50.0));
+    review.change(|s| Ok(s.add_manual_region(marked.clone()))).unwrap();
 
     let plan = review.state().redaction_plan_for(doc).unwrap();
+    assert_eq!(plan.regions[0].region, marked.region, "Vùng con dấu không nới cho vừa chữ nhãn");
+    assert!(plan.regions[0].is_seal());
     assert_eq!(plan.regions[0].label.as_deref(), Some("Con dấu, chữ ký"));
+}
+
+#[test]
+fn an_export_made_before_red_ink_removal_still_matches_the_same_review() {
+    let mut review = opened();
+    let doc = case(&review).documents()[0].id;
+    // Vùng đủ rộng cho chữ nhãn nên cách cũ và cách mới cùng một hình chữ nhật;
+    // chỉ lớp chữ khác: cách cũ thêm từ "Con dấu, chữ ký" vào cuối.
+    let marked = seal(ManualRegion { id: "a".into(), region: region(0, (50.0, 300.0, 200.0, 40.0)), seal: true });
+    review.change(|s| Ok(s.add_manual_region(marked))).unwrap();
+
+    let current = review.state().redaction_plan_for(doc).unwrap();
+    let mut old_text = current.text.clone().expect("có lớp chữ");
+    let last_line = old_text.pages[0].words.last().map_or(0, |w| w.line);
+    old_text.pages[0].words.push(engine::Word {
+        text: "Con dấu, chữ ký".into(),
+        bbox: current.regions[0].region.rect,
+        confidence: 100.0,
+        line: last_line,
+    });
+    let old = engine::RedactionPlan { regions: current.regions.clone(), text: Some(old_text) };
+    let stored = old.fingerprint();
+
+    assert_ne!(stored, current.fingerprint());
+    assert!(review.state().matches_export_for(doc, &stored), "không báo 'đã sửa sau lần xuất' oan");
+    assert!(review.state().matches_legacy_seal_export(doc, &stored));
+    assert!(!review.state().matches_export_for(doc, "không-phải-vân-tay"));
 }
 
 /// Con dấu tìm thấy trên trang đầu, ở chỗ trống dưới các dòng chữ.

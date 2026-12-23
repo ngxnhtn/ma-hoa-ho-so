@@ -115,7 +115,7 @@ export interface LabeledRegion {
  */
 export interface ManualRegion extends RedactionRegion {
   id: string;
-  /** Mang Nhãn che Con dấu, chữ ký: Bản đã che in {@link SEAL_LABEL}. Không có: ô đen không chữ. */
+  /** Mang Nhãn che Con dấu, chữ ký: Bản đã che tẩy mực đỏ trong vùng thành màu giấy (chữ đen bên dưới vẫn đọc được), không in Tên nhãn. Không có: ô đen không chữ. */
   seal?: boolean;
 }
 

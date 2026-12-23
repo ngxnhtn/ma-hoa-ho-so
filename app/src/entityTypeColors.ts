@@ -15,3 +15,8 @@ export const TYPE_COLOR: Record<EntityType, string> = {
 
 /** Màu của Nhãn che Con dấu, chữ ký (chỉ có ở Vùng che không gắn Thực thể). */
 export const SEAL_COLOR = "var(--t-seal)";
+/**
+ * Cùng màu `--t-seal` dạng hex cho Konva: canvas không đọc được biến CSS.
+ * Phải khớp `--t-seal` trong styles.css.
+ */
+export const SEAL_STROKE = "#db2777";

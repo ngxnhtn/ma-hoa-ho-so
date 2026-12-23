@@ -776,8 +776,19 @@ impl Case {
 
     /// Như [`Case::redaction_plan_for`], với Vùng che vẽ tay có thể mang Tên nhãn.
     pub(crate) fn document_plan(&self, doc: DocumentId, manual: Vec<LabeledRegion>) -> Result<RedactionPlan> {
+        self.document_plan_with(doc, manual, false)
+    }
+
+    /// Kế hoạch xuất theo cách tính cũ cho Vùng che Con dấu, chữ ký (tô đặc,
+    /// nới vùng cho vừa chữ, lớp chữ thay bằng Tên nhãn): chỉ để nhận ra vân
+    /// tay lần xuất cũ của hồ sơ đã xuất trước bản tẩy mực đỏ.
+    pub(crate) fn legacy_seal_document_plan(&self, doc: DocumentId, manual: Vec<LabeledRegion>) -> Result<RedactionPlan> {
+        self.document_plan_with(doc, manual, true)
+    }
+
+    fn document_plan_with(&self, doc: DocumentId, manual: Vec<LabeledRegion>, legacy_seals: bool) -> Result<RedactionPlan> {
         let pages = self.document_pages(doc)?;
-        let whole = self.redaction_plan_with(manual);
+        let whole = self.redaction_plan_with_style(manual, legacy_seals);
         let regions = whole
             .regions
             .into_iter()
@@ -791,10 +802,14 @@ impl Case {
         Ok(RedactionPlan { regions, text })
     }
 
-    /// Như [`Case::redaction_plan`], nhưng Vùng che vẽ tay có thể mang Tên nhãn
-    /// (Con dấu, chữ ký): Vùng che đó được nới cho vừa chữ, và lớp chữ đọc ra Tên
-    /// nhãn ở chỗ đó.
+    /// Như [`Case::redaction_plan`], nhưng Vùng che vẽ tay có thể mang Nhãn che
+    /// Con dấu, chữ ký: Vùng này không nới cho vừa chữ, không in Tên nhãn, và
+    /// lớp chữ giữ các từ OCR bên dưới.
     pub(crate) fn redaction_plan_with(&self, manual: Vec<LabeledRegion>) -> RedactionPlan {
+        self.redaction_plan_with_style(manual, false)
+    }
+
+    fn redaction_plan_with_style(&self, manual: Vec<LabeledRegion>, legacy_seals: bool) -> RedactionPlan {
         // Thực thể Giữ lại: không che, chữ vẫn ở lớp chữ.
         let mut entities: Vec<LabeledEntity> = self.entities().into_iter().filter(|e| !e.kept).collect();
         // Che Tên gọi: Lần nhắc của Người chỉ còn phần bị che, họ và tên đệm ở lại
@@ -822,12 +837,14 @@ impl Case {
             }
         }
         regions.extend(manual.into_iter().map(|mut r| {
-            if let (Some(text), Some(page)) = (&r.label, self.text.pages.get(r.region.page)) {
+            if (legacy_seals || !r.is_seal())
+                && let (Some(text), Some(page)) = (&r.label, self.text.pages.get(r.region.page))
+            {
                 r.region.rect = label::fit(&r.region.rect, text, page.width_pt);
             }
             r
         }));
-        let text = text_layer(&self.text, &entities, &regions);
+        let text = text_layer(&self.text, &entities, &regions, legacy_seals);
         RedactionPlan { regions, text: Some(text) }
     }
 

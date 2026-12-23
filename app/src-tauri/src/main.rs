@@ -1217,9 +1217,10 @@ async fn open_case(id: StoredCaseId, ocr_engine: OcrChoice, app: AppHandle) -> C
                 }
             }
         }
-        // Hồ sơ đã xuất từ bản trước khi có Màu che: vân tay xuất cũ khớp cách
-        // tính cũ (không màu) — ghi lại theo cách mới ngay khi mở, để sau này đổi
-        // Màu che vẫn báo "Đã sửa sau lần xuất" chứ không dính vân tay cũ mãi.
+        // Hồ sơ đã xuất từ bản trước khi có Màu che hoặc trước khi tẩy mực đỏ
+        // con dấu: vân tay xuất cũ khớp cách tính cũ — ghi lại theo cách mới
+        // ngay khi mở, để sau này đổi gì vẫn báo "Đã sửa sau lần xuất" chứ
+        // không dính vân tay cũ mãi.
         {
             let review = review.lock().unwrap();
             let state = review.state();
@@ -1227,7 +1228,10 @@ async fn open_case(id: StoredCaseId, ocr_engine: OcrChoice, app: AppHandle) -> C
                 let engine::store::ExportInfo::Exported { fingerprint } = &stored.export else { continue };
                 let Ok(plan) = state.redaction_plan_for(engine.id) else { continue };
                 let current = plan.fingerprint();
-                if fingerprint != &current && fingerprint == &plan.legacy_fingerprint() {
+                if fingerprint != &current
+                    && (fingerprint == &plan.legacy_fingerprint()
+                        || state.matches_legacy_seal_export(engine.id, fingerprint))
+                {
                     session.1.set_exported(stored.id, &current).map_err(to_message)?;
                 }
             }
@@ -1419,9 +1423,8 @@ fn case_export_status(id: StoredCaseId, session: State<Session>) -> CmdResult<Ca
     let mut modified = 0;
     for (stored, engine) in reopened.documents.iter().zip(&engine_docs) {
         let engine::store::ExportInfo::Exported { fingerprint } = &stored.export else { continue };
-        let plan = state.redaction_plan_for(engine.id).map_err(to_message)?;
         exported += 1;
-        modified += usize::from(!plan.matches_export(fingerprint));
+        modified += usize::from(!state.matches_export_for(engine.id, fingerprint));
     }
     Ok(CaseExportSummary { total: reopened.documents.len(), exported, modified })
 }
@@ -1468,13 +1471,13 @@ struct ExportStatusView {
 fn export_status(doc: TabId, session: State<Session>) -> CmdResult<ExportStatusView> {
     let tab = tab(&session, doc)?;
     let review = tab.review.lock().unwrap();
-    let plan = review.state().redaction_plan_for(tab.case_doc).map_err(to_message)?;
     let stored = session.1.export_fingerprint(tab.store_doc).map_err(to_message)?;
     Ok(match stored {
         None => ExportStatusView { exported: false, modified_since_export: false },
-        Some(fingerprint) => {
-            ExportStatusView { exported: true, modified_since_export: !plan.matches_export(&fingerprint) }
-        }
+        Some(fingerprint) => ExportStatusView {
+            exported: true,
+            modified_since_export: !review.state().matches_export_for(tab.case_doc, &fingerprint),
+        },
     })
 }
 
